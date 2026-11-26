@@ -12,7 +12,7 @@ Requires Python 3.11+ and pip. Open the extracted project folder in your termina
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
@@ -60,6 +60,7 @@ The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar d
 - `GET /api/business` — catalog and active mode
 - `GET /api/appointments` — local demo dashboard data
 - `GET /api/health` — health check
+- `GET /metrics` — process-local Prometheus metrics
 
 FastAPI passes each browser message to the conversation layer, which calls the agent and commits draft and appointment changes through SQLite. The system serves a single fictional business. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
 
@@ -78,6 +79,10 @@ A successful appointment change, draft update, and receipt for a keyed request c
 
 Use one application worker for the local MVP. Requests in the same session run one at a time, and requests from other sessions can proceed while inference runs. The unauthenticated dashboard is for loopback use with synthetic data.
 
+## Local observability
+
+The local start command disables Uvicorn access logs so the structured application events provide request diagnostics without logging raw URLs. [Log correlation, metrics, and benchmark commands](docs/OBSERVABILITY.md)
+
 ## Local validation
 
 The audited Windows workspace is `C:\dev\coding\barber-ai-mvp`. The installed virtual environment used Python 3.14.5. `pip check` reported no broken requirements.
@@ -88,7 +93,7 @@ Use a separate SQLite path for manual conversations. The FastAPI module initiali
 $barberPriorDb = $env:DB_PATH
 $env:DB_PATH = Join-Path ([System.IO.Path]::GetTempPath()) ("barber-audit-" + [guid]::NewGuid() + ".db")
 try {
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+    .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 } finally {
     $env:DB_PATH = $barberPriorDb
 }

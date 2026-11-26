@@ -3,10 +3,12 @@ import json
 from contextlib import contextmanager
 from sqlite3 import Connection
 from threading import Lock
+from time import perf_counter
 from typing import Iterator
 
 from .agent import Agent
 from .booking import BookingStore
+from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
 
 
 class ChatConflict(ValueError):
@@ -55,45 +57,80 @@ class ConversationStore:
                     self.sessions[session_id] = lock, count - 1
 
     def reply(self, session_id: str, message: str, request_id: str | None) -> str:
+        started = perf_counter()
+        outcome = 'storage_error'
         message = message.strip()
         message_hash = hashlib.sha256(message.encode()).hexdigest() if request_id else None
-        with self.hold_session(session_id):
-            if request_id is not None:
-                with self.store.connect() as db:
-                    cached = self.receipt(db, session_id, request_id, message_hash)
-                if cached is not None:
-                    return cached
+        try:
+            with self.hold_session(session_id):
+                if request_id is not None:
+                    with self.store.connect() as db:
+                        cached = self.receipt(db, session_id, request_id, message_hash)
+                    if cached is not None:
+                        outcome = 'replay'
+                        return self.replay(cached)
 
-            try:
-                parsed = self.agent.interpret(message)
-            except Exception:
-                with self.store.connect(write=True) as db:
+                try:
+                    parsed = self.agent.interpret(message)
+                except Exception:
+                    with self.store.connect(write=True) as db:
+                        cached = self.receipt(db, session_id, request_id, message_hash)
+                        if cached is not None:
+                            outcome = 'replay'
+                            return self.replay(cached)
+                        prior = self.load(db, session_id)
+                        state = prior.copy()
+                        self.agent.disarm(state)
+                        recovered = state != prior
+                        if recovered:
+                            self.save(db, session_id, state)
+                    if recovered:
+                        state_transition(self.stage(prior), self.stage(state))
+                        conversation_event('recovery')
+                    outcome = 'provider_error'
+                    raise
+
+                # Inference is finished. Publish booking outcomes when SQLite commits.
+                with booking_transaction(), self.store.connect(write=True) as db:
                     cached = self.receipt(db, session_id, request_id, message_hash)
                     if cached is not None:
-                        return cached
+                        outcome = 'replay'
+                        return self.replay(cached)
                     prior = self.load(db, session_id)
                     state = prior.copy()
-                    self.agent.disarm(state)
+                    reply = self.agent.apply(session_id, parsed, state, db=db)
                     if state != prior:
                         self.save(db, session_id, state)
-                raise
+                    if request_id is not None:
+                        db.execute(
+                            'INSERT INTO chat_receipts(session_id, request_id, message_hash, reply) VALUES (?, ?, ?, ?)',
+                            (session_id, request_id, message_hash, reply),
+                        )
 
-            # Inference has completed. Commit the action, draft and receipt together.
-            with self.store.connect(write=True) as db:
-                cached = self.receipt(db, session_id, request_id, message_hash)
-                if cached is not None:
-                    return cached
-                prior = self.load(db, session_id)
-                state = prior.copy()
-                reply = self.agent.apply(session_id, parsed, state, db=db)
-                if state != prior:
-                    self.save(db, session_id, state)
-                if request_id is not None:
-                    db.execute(
-                        'INSERT INTO chat_receipts(session_id, request_id, message_hash, reply) VALUES (?, ?, ?, ?)',
-                        (session_id, request_id, message_hash, reply),
-                    )
+                state_transition(self.stage(prior), self.stage(state))
+                if prior and parsed.get('intent') == 'reset':
+                    conversation_event('recovery')
+                outcome = 'success'
                 return reply
+        except ChatConflict:
+            outcome = 'conflict'
+            raise
+        finally:
+            turn_result(outcome, perf_counter() - started)
+
+    @staticmethod
+    def replay(reply: str) -> str:
+        bypass('replay')
+        conversation_event('replay')
+        return reply
+
+    @staticmethod
+    def stage(state: dict) -> str:
+        if state.get('pending_cancel'):
+            return 'pending_cancellation'
+        if state.get('pending_book'):
+            return 'pending_booking'
+        return 'collecting' if state else 'empty'
 
     @staticmethod
     def receipt(

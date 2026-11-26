@@ -2,13 +2,14 @@ import os
 import logging
 from pathlib import Path
 from uuid import UUID
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from .booking import BookingStore, BUSINESS
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
+from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
 
 ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
@@ -25,6 +26,14 @@ def create_app(db_path=None, mode=None):
     store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')))
     conversations = ConversationStore(store, Agent(store, mode))
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
+    metrics = Telemetry()
+    configure_logging()
+    app.add_middleware(RequestTelemetryMiddleware, telemetry=metrics)
+
+    @app.get('/metrics', include_in_schema=False)
+    def scrape_metrics():
+        return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8')
+
     @app.get('/api/business')
     def business(): return {'business':BUSINESS,'mode':mode}
     @app.get('/api/health')

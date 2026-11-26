@@ -4,7 +4,10 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, date, time, timedelta
 from pathlib import Path
+from time import perf_counter
 from zoneinfo import ZoneInfo
+
+from . import telemetry
 
 TZ = ZoneInfo('America/Sao_Paulo')
 SERVICES = {'corte': {'name':'Corte de cabelo', 'price':45, 'minutes':30},
@@ -20,6 +23,35 @@ def now():
 
 class BookingError(ValueError):
     pass
+
+class BookingConflict(BookingError):
+    pass
+
+
+class BookingDuplicate(BookingConflict):
+    pass
+
+
+@contextmanager
+def _measure_booking(operation: str) -> Iterator[None]:
+    started = perf_counter()
+    outcome = 'storage_error'
+    try:
+        yield
+    except BookingDuplicate:
+        outcome = 'duplicate'
+        raise
+    except BookingConflict:
+        outcome = 'conflict'
+        raise
+    except BookingError:
+        outcome = 'rejected'
+        raise
+    else:
+        outcome = 'success'
+    finally:
+        telemetry.booking_result(operation, outcome, perf_counter() - started)
+
 
 class BookingStore:
     def __init__(self, path):
@@ -86,26 +118,48 @@ class BookingStore:
             start += timedelta(minutes=30)
         return slots
     def book(self, customer_id, service, day, professional, hour, *, db: sqlite3.Connection | None = None):
-        d = self.bounds(service, day)
-        if professional not in PROS: raise BookingError('Profissional inválido.')
-        try: t = time.fromisoformat(hour)
-        except (ValueError, TypeError): raise BookingError('Horário inválido.')
-        start = datetime.combine(d,t)
-        end = start + timedelta(minutes=SERVICES[service]['minutes'])
-        if d.weekday()==6 or t.tzinfo or t.minute not in (0,30) or t.second or t.microsecond or t < time(9) or end > datetime.combine(d,time(20)) or start <= now():
-            raise BookingError('Horário fora do expediente ou indisponível.')
-        # Serialize competing writers: check and insert in the same transaction.
-        with self.connect(write=True, db=db) as db:
-            existing = db.execute("SELECT 1 FROM appointments WHERE status='confirmed' AND (professional=? OR customer_id=?) AND start_at < ? AND end_at > ?",(professional,customer_id,end.isoformat(),start.isoformat())).fetchone()
-            if existing: raise BookingError('Esse horário acabou de ficar indisponível. Escolha outro.')
-            cursor = db.execute('INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',(customer_id,service,professional,start.isoformat(),end.isoformat(),SERVICES[service]['price']))
-            return dict(db.execute('SELECT * FROM appointments WHERE id=?',(cursor.lastrowid,)).fetchone())
+        with _measure_booking('book'):
+            d = self.bounds(service, day)
+            if professional not in PROS: raise BookingError('Profissional inválido.')
+            try: t = time.fromisoformat(hour)
+            except (ValueError, TypeError): raise BookingError('Horário inválido.')
+            start = datetime.combine(d,t)
+            end = start + timedelta(minutes=SERVICES[service]['minutes'])
+            if d.weekday()==6 or t.tzinfo or t.minute not in (0,30) or t.second or t.microsecond or t < time(9) or end > datetime.combine(d,time(20)) or start <= now():
+                raise BookingError('Horário fora do expediente ou indisponível.')
+            # Serialize competing writers: check and insert in the same transaction.
+            with self.connect(write=True, db=db) as db:
+                existing = db.execute(
+                    """
+                    SELECT customer_id, service, professional, start_at
+                    FROM appointments
+                    WHERE status='confirmed' AND (professional=? OR customer_id=?)
+                        AND start_at < ? AND end_at > ?
+                    """,
+                    (professional, customer_id, end.isoformat(), start.isoformat()),
+                ).fetchall()
+                if existing:
+                    exact_match = (customer_id, service, professional, start.isoformat())
+                    error = BookingDuplicate if any(tuple(row) == exact_match for row in existing) else BookingConflict
+                    raise error('Esse horário acabou de ficar indisponível. Escolha outro.')
+                cursor = db.execute('INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',(customer_id,service,professional,start.isoformat(),end.isoformat(),SERVICES[service]['price']))
+                return dict(db.execute('SELECT * FROM appointments WHERE id=?',(cursor.lastrowid,)).fetchone())
     def list(self, customer_id=None, *, db: sqlite3.Connection | None = None):
         with self.connect(db=db) as db:
             if customer_id is None: rows = db.execute('SELECT * FROM appointments ORDER BY start_at,id').fetchall()
             else: rows = db.execute('SELECT * FROM appointments WHERE customer_id=? ORDER BY start_at,id',(customer_id,)).fetchall()
             return [dict(r) for r in rows]
     def cancel(self, customer_id, appointment_id, *, db: sqlite3.Connection | None = None):
-        with self.connect(write=True, db=db) as db:
-            cursor = db.execute("UPDATE appointments SET status='cancelled' WHERE id=? AND customer_id=? AND status='confirmed' AND start_at>?",(appointment_id,customer_id,now().isoformat()))
-            if cursor.rowcount != 1: raise BookingError('Agendamento não encontrado, encerrado ou já cancelado.')
+        with _measure_booking('cancel'), self.connect(write=True, db=db) as db:
+            cursor = db.execute(
+                """UPDATE appointments SET status='cancelled'
+                   WHERE id=? AND customer_id=? AND status='confirmed' AND start_at>?""",
+                (appointment_id, customer_id, now().isoformat()),
+            )
+            if cursor.rowcount != 1:
+                cancelled = db.execute(
+                    "SELECT 1 FROM appointments WHERE id=? AND customer_id=? AND status='cancelled'",
+                    (appointment_id, customer_id),
+                ).fetchone()
+                error = BookingDuplicate if cancelled else BookingError
+                raise error('Agendamento não encontrado, encerrado ou já cancelado.')
