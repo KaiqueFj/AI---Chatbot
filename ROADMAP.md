@@ -1,0 +1,39 @@
+# Barber AI roadmap
+
+This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [README](README.md).
+
+## 1. Local MVP and validation
+
+- [x] Serve a Brazilian Portuguese web chat and local appointment dashboard through FastAPI.
+- [x] Provide services, prices, opening hours, and professionals from the fictional business catalog. Calculate availability from the booking rules and SQLite appointments.
+- [x] Create, list, and cancel SQLite appointments. Require explicit confirmation for writes and prevent overlapping appointments.
+- [x] Verify the real Ollama flow with `qwen2.5:3b`, including booking, cancellation, SQLite persistence, and provider failures without demo fallback.
+- [x] Add offline Brazilian Portuguese conversation evaluations and an opt-in live Ollama test. Cover date corrections, spoken times, ambiguous cancellations, repeated confirmations, and malformed model replies. The verified baseline was 39 passing tests, including live Ollama.
+
+## 2. Conversation reliability
+
+- [x] Persist booking and cancellation drafts across restarts. Save a request receipt in the same SQLite transaction as each appointment change so a repeated request can replay its original reply.
+- [x] Serialize turns for the same session while allowing separate sessions to proceed independently. Have the web chat send a request ID per turn and verify retry, rollback, restart, and compatibility with existing SQLite appointments. The combined offline and live suite passed 48 tests.
+- [ ] **Next** — Measure API and inference latency, provider errors, and booking outcomes with lightweight logging and metrics.
+- [ ] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery.
+- [ ] Add appointment rescheduling and a human handoff workflow.
+
+## 3. Product experience
+
+- [ ] Improve the responsive chat and add an appointment calendar.
+- [ ] Add business configuration for services, professionals, opening hours, and booking rules.
+- [ ] Add customer history, persistent conversation history, and administrative analytics.
+
+## 4. SaaS foundation
+
+- [ ] Add authentication, verified customer identity, tenant isolation, and tenant-specific business configuration.
+- [ ] Evaluate PostgreSQL and introduce schema migrations for the production data store.
+- [ ] Define data retention, secrets management, usage limits, and audit requirements.
+- [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
+
+## 5. WhatsApp and production pilot
+
+- [ ] Add the official WhatsApp adapter, verify webhook signatures, and deduplicate inbound messages.
+- [ ] Add outbound replies, templates, reminders, and onboarding.
+- [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.
+- [ ] Review privacy and security requirements before deploying a pilot with real customer data.

@@ -1,0 +1,79 @@
+from datetime import datetime
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from openai.resources.chat.completions import Completions
+
+from app import agent, booking
+from app.booking import BookingStore
+from app.main import create_app
+
+MODEL = 'qwen2.5:3b'
+BASE_URL = 'http://127.0.0.1:11434/v1'
+
+
+def test_live_ollama_portuguese_booking_and_cancellation(pytestconfig, monkeypatch, tmp_path):
+    if not pytestconfig.getoption('--live-ollama'):
+        pytest.skip('Pass --live-ollama to exercise the local model')
+
+    monkeypatch.setenv('AI_MODEL', MODEL)
+    monkeypatch.setenv('OLLAMA_BASE_URL', BASE_URL)
+    monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+
+    # Use a Monday morning so the availability scenario works any day of the week.
+    def monday():
+        return datetime(2026, 11, 23, 9)
+
+    monkeypatch.setattr(agent, 'now', monday)
+    monkeypatch.setattr(booking, 'now', monday)
+
+    calls = []
+    original = Completions.create
+
+    def trace(completions, *args, **kwargs):
+        response = original(completions, *args, **kwargs)
+        calls.append((str(completions._client.base_url).rstrip('/'), response.model))
+        return response
+
+    monkeypatch.setattr(Completions, 'create', trace)
+    path = tmp_path / 'live.db'
+    store = BookingStore(path)
+    session_id = str(uuid4())
+
+    with TestClient(create_app(path, 'ollama')) as client:
+        def send(message, expected, *, provider=True, request_id=None):
+            call_count = len(calls)
+            response = client.post('/api/chat', json={
+                'session_id': session_id, 'message': message, 'request_id': request_id or str(uuid4()),
+            })
+            assert response.status_code == 200, (message, response.text)
+            assert response.json()['mode'] == 'ollama'
+            assert expected in response.json()['reply'], (message, response.json()['reply'])
+            assert calls[call_count:] == ([(BASE_URL, MODEL)] if provider else [])
+            return response.json()['reply']
+
+        send('qnt fica corte?', 'Corte de cabelo: R$ 45', provider=False)
+        send('opa, tem horário amanhã dps das 18h?', 'Qual serviço deseja')
+        request_id = str(uuid4())
+        original_reply = send('queria aparar os pelos do rosto', '18:00 com Pedro', request_id=request_id)
+        assert send(
+            'queria aparar os pelos do rosto', '18:00 com Pedro', provider=False, request_id=request_id,
+        ) == original_reply
+        send('na vdd quero sexta', '18:00 com Pedro')
+        send('sete e meia da noite com Pedro', 'Confirmar Barba com Pedro no dia 2026-11-27 às 19:30')
+        assert store.list() == []
+        send('sim', 'Agendamento confirmado', provider=False)
+        send('sim', 'Ainda não há', provider=False)
+        appointment, = store.list()
+        assert appointment['service'] == 'barba'
+        assert appointment['professional'] == 'Pedro'
+        assert appointment['start_at'] == '2026-11-27T19:30:00'
+        assert appointment['status'] == 'confirmed'
+        send(f"cancela meu horário #{appointment['id']}", 'Responda “sim”')
+        assert store.list()[0]['status'] == 'confirmed'
+        send('sim', 'Agendamento cancelado', provider=False)
+
+    cancelled, = BookingStore(path).list()
+    assert cancelled['id'] == appointment['id']
+    assert cancelled['status'] == 'cancelled'

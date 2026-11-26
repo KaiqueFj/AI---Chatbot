@@ -1,0 +1,17 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import pytest
+
+
+def pytest_addoption(parser):
+    parser.addoption('--live-ollama', action='store_true', help='Run the local Ollama conversation test')
+
+
+def pytest_configure(config):
+    # app.main constructs its default SQLite store at import time.
+    database = TemporaryDirectory(prefix='barber-tests-')
+    config.add_cleanup(database.cleanup)
+    env = pytest.MonkeyPatch()
+    env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
+    config.add_cleanup(env.undo)

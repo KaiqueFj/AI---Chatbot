@@ -1,0 +1,111 @@
+import os
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime, date, time, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+TZ = ZoneInfo('America/Sao_Paulo')
+SERVICES = {'corte': {'name':'Corte de cabelo', 'price':45, 'minutes':30},
+            'barba': {'name':'Barba', 'price':35, 'minutes':30},
+            'combo': {'name':'Cabelo e barba', 'price':70, 'minutes':60}}
+PROS = ['Lucas', 'Pedro']
+BUSINESS = {'name':'Barbearia Demo', 'hours':'Segunda a sábado, 09h às 20h',
+            'address':'Endereço fictício — ambiente de demonstração', 'professionals':PROS,
+            'services':SERVICES}
+
+def now():
+    return datetime.now(TZ).replace(tzinfo=None)
+
+class BookingError(ValueError):
+    pass
+
+class BookingStore:
+    def __init__(self, path):
+        self.path = str(path)
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self.connect() as db:
+            db.execute('''CREATE TABLE IF NOT EXISTS appointments (
+                id INTEGER PRIMARY KEY, customer_id TEXT NOT NULL, service TEXT NOT NULL,
+                professional TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL,
+                price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed')''')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_slots ON appointments(professional, start_at, end_at)')
+    @contextmanager
+    def connect(
+        self, *, write: bool = False, db: sqlite3.Connection | None = None
+    ) -> Iterator[sqlite3.Connection]:
+        if db is not None:
+            # The outer transaction owns commit and rollback for a borrowed connection.
+            if write and not db.in_transaction:
+                raise ValueError('Booking writes require an active transaction.')
+            yield db
+            return
+
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            if write:
+                db.execute('BEGIN IMMEDIATE')
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+    def bounds(self, service, day):
+        if service not in SERVICES: raise BookingError('Serviço inválido.')
+        try: d = date.fromisoformat(day)
+        except (ValueError, TypeError): raise BookingError('Data inválida.')
+        today = now().date()
+        if not today <= d <= today + timedelta(days=60):
+            raise BookingError('Escolha uma data entre hoje e os próximos 60 dias.')
+        return d
+    def available(self, service, day, professional=None, after=None, *, customer_id=None, db: sqlite3.Connection | None = None):
+        d = self.bounds(service, day)
+        if professional and professional not in PROS: raise BookingError('Profissional inválido.')
+        if d.weekday() == 6: return []
+        if after:
+            try: minimum = time.fromisoformat(after)
+            except (ValueError, TypeError): raise BookingError('Horário inválido.')
+            if minimum.tzinfo is not None: raise BookingError('Horário inválido.')
+        else: minimum = time(9)
+        start = datetime.combine(d, time(9))
+        close = datetime.combine(d, time(20))
+        duration = timedelta(minutes=SERVICES[service]['minutes'])
+        slots = []
+        with self.connect(db=db) as db:
+            rows = db.execute("SELECT professional,customer_id,start_at,end_at FROM appointments WHERE status='confirmed' AND start_at < ? AND end_at > ?",(close.isoformat(), start.isoformat())).fetchall()
+        while start + duration <= close:
+            end = start + duration
+            if start > now() and start.time() >= minimum:
+                for p in ([professional] if professional else PROS):
+                    if not any((r['professional']==p or r['customer_id']==customer_id) and r['start_at'] < end.isoformat() and r['end_at'] > start.isoformat() for r in rows):
+                        slots.append({'time':start.strftime('%H:%M'),'professional':p})
+            start += timedelta(minutes=30)
+        return slots
+    def book(self, customer_id, service, day, professional, hour, *, db: sqlite3.Connection | None = None):
+        d = self.bounds(service, day)
+        if professional not in PROS: raise BookingError('Profissional inválido.')
+        try: t = time.fromisoformat(hour)
+        except (ValueError, TypeError): raise BookingError('Horário inválido.')
+        start = datetime.combine(d,t)
+        end = start + timedelta(minutes=SERVICES[service]['minutes'])
+        if d.weekday()==6 or t.tzinfo or t.minute not in (0,30) or t.second or t.microsecond or t < time(9) or end > datetime.combine(d,time(20)) or start <= now():
+            raise BookingError('Horário fora do expediente ou indisponível.')
+        # Serialize competing writers: check and insert in the same transaction.
+        with self.connect(write=True, db=db) as db:
+            existing = db.execute("SELECT 1 FROM appointments WHERE status='confirmed' AND (professional=? OR customer_id=?) AND start_at < ? AND end_at > ?",(professional,customer_id,end.isoformat(),start.isoformat())).fetchone()
+            if existing: raise BookingError('Esse horário acabou de ficar indisponível. Escolha outro.')
+            cursor = db.execute('INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',(customer_id,service,professional,start.isoformat(),end.isoformat(),SERVICES[service]['price']))
+            return dict(db.execute('SELECT * FROM appointments WHERE id=?',(cursor.lastrowid,)).fetchone())
+    def list(self, customer_id=None, *, db: sqlite3.Connection | None = None):
+        with self.connect(db=db) as db:
+            if customer_id is None: rows = db.execute('SELECT * FROM appointments ORDER BY start_at,id').fetchall()
+            else: rows = db.execute('SELECT * FROM appointments WHERE customer_id=? ORDER BY start_at,id',(customer_id,)).fetchall()
+            return [dict(r) for r in rows]
+    def cancel(self, customer_id, appointment_id, *, db: sqlite3.Connection | None = None):
+        with self.connect(write=True, db=db) as db:
+            cursor = db.execute("UPDATE appointments SET status='cancelled' WHERE id=? AND customer_id=? AND status='confirmed' AND start_at>?",(appointment_id,customer_id,now().isoformat()))
+            if cursor.rowcount != 1: raise BookingError('Agendamento não encontrado, encerrado ou já cancelado.')
