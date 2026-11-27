@@ -22,6 +22,11 @@ class Message(BaseModel):
     request_id: UUID | None = None
 
 
+class CustomerHistoryRequest(BaseModel):
+    session_id: UUID
+    before_id: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
+
+
 class HandoffResolution(BaseModel):
     ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
 
@@ -65,23 +70,30 @@ def create_app(db_path=None, mode=None):
     def appointments():
         # Local demo only, intentionally no authentication. Do not expose publicly.
         return {'appointments':[{k:v for k,v in a.items() if k!='customer_id'} for a in store.list()]}
-    def require_local_dashboard(request: Request) -> None:
+    def require_local_browser(request: Request) -> None:
         loopback = {'localhost', '127.0.0.1', '::1'}
         if (request.client is None or request.client.host not in loopback
                 or request.url.hostname not in loopback):
-            raise HTTPException(403, 'A fila está disponível apenas no painel local.')
+            raise HTTPException(403, 'Este recurso está disponível apenas no ambiente local.')
         origin = request.headers.get('origin')
         if origin is not None and origin != str(request.base_url).rstrip('/'):
             raise HTTPException(403, 'Origem inválida.')
 
+    @app.post('/api/customer/appointments')
+    def customer_appointments(body: CustomerHistoryRequest, request: Request, response: Response):
+        require_local_browser(request)
+        appointments, next_before_id = store.customer_history(str(body.session_id), body.before_id)
+        response.headers['Cache-Control'] = 'no-store'
+        return {'appointments': appointments, 'next_before_id': next_before_id}
+
     @app.get('/api/handoffs')
     def open_handoffs(request: Request):
-        require_local_dashboard(request)
+        require_local_browser(request)
         return {'requests': conversations.handoffs.open_requests()}
 
     @app.post('/api/handoffs/resolve', status_code=204)
     def resolve_handoff(body: HandoffResolution, request: Request):
-        require_local_dashboard(request)
+        require_local_browser(request)
         if not conversations.handoffs.resolve(body.ticket_id):
             raise HTTPException(404, 'Pedido de atendimento não encontrado.')
         return Response(status_code=204)

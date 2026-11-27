@@ -76,6 +76,12 @@ AI modes use validated JSON intent extraction through a Chat Completions endpoin
 
 The sample business opens Monday–Saturday, 09:00–20:00, has two professionals and three services. Booking durations and overlap checks are enforced server-side; the same client cannot double-book themselves. Appointments and structured conversation drafts persist in `data/appointments.db` by default. The browser transcript is kept for the current page. The demo uses a browser session ID and has no identity verification.
 
+### My appointments
+
+Open **Meus horários** in the chat to view appointments linked to the current browser session. The list shows confirmed and canceled appointments in creation order, newest first. Use **Carregar anteriores** to reach older appointments. You can still type `meus agendamentos` in the chat.
+
+This history is available through the local browser and reuses the appointments in SQLite. The browser session is a demo identifier, so a different browser profile or clearing site data means losing access through the original session. Continue to use only fictional customer data.
+
 ### Follow up on availability
 
 After the assistant lists availability, reply `a primeira opção`, `a segunda opção`, or `a terceira opção` to select that option's time and professional. If several professionals are offered at the same time, the order shown determines the ordinal. The assistant checks current SQLite availability before presenting the proposal. Send `sim` only after checking the proposed details.

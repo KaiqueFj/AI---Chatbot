@@ -64,6 +64,7 @@ class BookingStore:
                 professional TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL,
                 price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed')''')
             db.execute('CREATE INDEX IF NOT EXISTS idx_slots ON appointments(professional, start_at, end_at)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_customer_history ON appointments(customer_id, id)')
     @contextmanager
     def connect(
         self, *, write: bool = False, db: sqlite3.Connection | None = None
@@ -240,6 +241,26 @@ class BookingStore:
                 (customer_id, now().isoformat()),
             ).fetchone()
         return self.catalog.professional(row['professional']) if row is not None else None
+
+    def customer_history(self, customer_id: str, before_id: int | None = None) -> tuple[list[dict], int | None]:
+        page_size = 25
+        with self.connect() as db:
+            rows = db.execute(
+                """
+                SELECT id, service, professional, start_at, end_at, price, status
+                FROM appointments
+                WHERE customer_id = ? AND id <= ?
+                ORDER BY id DESC
+                LIMIT ?
+                """,
+                (customer_id, before_id - 1 if before_id is not None else 2**63 - 1, page_size + 1),
+            ).fetchall()
+        appointments = [
+            {**dict(row), 'service_name': self.catalog.service_name(row['service'])}
+            for row in rows[:page_size]
+        ]
+        next_before_id = rows[page_size - 1]['id'] if len(rows) > page_size else None
+        return appointments, next_before_id
 
     def list(self, customer_id=None, *, db: sqlite3.Connection | None = None):
         with self.connect(db=db) as db:

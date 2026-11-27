@@ -26,7 +26,9 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Improve the responsive chat and add a weekly appointment calendar with São Paulo dates and a daily list.
 - [x] Configure opening hours and booking rules through a validated local JSON file.
 - [x] Configure services and professionals through local JSON. Preserve quoted prices and durations across confirmation and restart.
-- [ ] Add customer history, persistent conversation history, and administrative analytics.
+- [x] Show session-scoped customer appointment history with confirmed and canceled appointments.
+- [ ] Define retention and add persistent conversation history.
+- [ ] Add administrative analytics.
 
 ## 4. SaaS foundation
 

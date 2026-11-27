@@ -128,6 +128,55 @@ async function refreshHandoffs(){
     queue.textContent='Não foi possível atualizar a fila.';
   }
 }
+const historyDialog=$('customer-history');
+const historyMore=$('history-more');
+let historyRun=0;
+let historyCursor=null;
+
+async function loadHistory(){
+  const run=historyRun;
+  const status=$('history-status');
+  historyMore.disabled=true;
+  status.textContent='Carregando seus horários…';
+  try{
+    const page=await api('/api/customer/appointments',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:session,before_id:historyCursor}),
+    });
+    if(run!==historyRun || !historyDialog.open)return;
+    $('history-appointments').append(...page.appointments.map(a=>item(
+      '#'+a.id+' · '+a.service_name,
+      formatDay(a.start_at.slice(0,10),true)+' · '+a.start_at.slice(11,16)+' · '+a.professional+' · '+money(a.price),
+      a.status==='confirmed'?'Confirmado':'Cancelado',
+    )));
+    historyCursor=page.next_before_id;
+    historyMore.hidden=historyCursor===null;
+    if(historyMore.hidden && document.activeElement===historyMore)historyDialog.querySelector('button').focus();
+    status.textContent=page.appointments.length?'':'Você ainda não tem agendamentos.';
+  }catch{
+    if(run!==historyRun || !historyDialog.open)return;
+    status.textContent='Não foi possível carregar seus horários.';
+    historyMore.textContent='Tentar novamente';
+    historyMore.hidden=false;
+  }finally{
+    if(run===historyRun)historyMore.disabled=false;
+  }
+}
+
+$('open-history').addEventListener('click',()=>{
+  historyRun++;
+  historyCursor=null;
+  historyMore.textContent='Carregar anteriores';
+  $('history-appointments').replaceChildren();
+  historyMore.hidden=true;
+  historyDialog.showModal();
+  loadHistory();
+});
+historyMore.addEventListener('click',()=>{
+  historyMore.textContent='Carregar anteriores';
+  loadHistory();
+});
+
 let busy=false;
 async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await Promise.all([refreshHandoffs(),refresh()]);}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
