@@ -23,6 +23,15 @@ def is_confirmation(message: str) -> bool:
 
 
 WEEKDAYS = ('segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo')
+BUSINESS_INFO_QUESTION = re.compile(
+    r'(?:'
+    r'qual (?:e )?(?:o )?horario de funcionamento'
+    r'|quais (?:sao )?(?:os )?servicos(?: voces oferecem)?'
+    r'|que horas (?:abrem?|fecham?)'
+    rf'|(?:voces? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
+    rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
+    r')[.!? ]*'
+)
 SPOKEN_HOURS = {
     'uma': 1, 'duas': 2, 'tres': 3, 'quatro': 4, 'cinco': 5, 'seis': 6,
     'sete': 7, 'oito': 8, 'nove': 9, 'dez': 10, 'onze': 11, 'doze': 12,
@@ -282,11 +291,13 @@ class Agent:
 
     def interpret(self, message: str) -> dict:
         # Only deterministic recognition can authorize a confirmation.
-        direct = parse_demo(message)
+        normalized = normalize(message)
+        business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
+        direct = {'intent': 'info'} if business_question else parse_demo(message)
         explicit_price = direct['intent'] == 'info' and re.search(
-            r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalize(message)
+            r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
         )
-        if direct['intent'] in ('confirm', 'reset') or explicit_price or self.mode == 'demo':
+        if direct['intent'] in ('confirm', 'reset') or business_question or explicit_price or self.mode == 'demo':
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
             return direct

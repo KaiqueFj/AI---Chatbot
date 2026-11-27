@@ -84,3 +84,43 @@ Run from the repository root. The benchmark uses a temporary SQLite database and
 | After | Ollama SDK | 5 | 2,325.38 ms | 3,494.26 ms | 13,462.87 ms |
 
 The model, prompts and inference settings were unchanged. These sequential runs did not control background load or model warm state, so the difference does not establish a speedup or isolate instrumentation overhead. The final verification passed 55 offline tests and the separate live Ollama test.
+
+### Compare cold and warm Ollama calls
+
+Run from the repository root with `qwen2.5:3b` installed in Ollama at `http://127.0.0.1:11434`. Wait until the chat and any other clients are idle before running this benchmark. It unloads the target model before each measurement pair if the model is already loaded. [Ollama Local FAQ](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately)
+
+```powershell
+.\.venv\Scripts\python.exe scripts/benchmark_local.py --cold-warm
+.\.venv\Scripts\python.exe scripts/benchmark_local.py --cold-warm --rounds 3
+```
+
+The default is one round over three classifier cases. Before each sample, the script checks model residency through `/api/ps`. The cold call starts with the model absent from Ollama's running list. OS caches remain uncontrolled. The warm call repeats the same prompt while the model is resident, so Ollama may reuse the prompt prefix. [Ollama running models API](https://docs.ollama.com/api/ps)
+
+Each sample reports SDK wall-clock time, input and output token counts when available, and its outcome. A response that fails the expected intent or service check is a classification failure. Aggregates include only passing samples, and the command exits with an error if any sample fails. Add `--live-ollama` to run the Demo timing and live conversation test after the cold/warm measurements pass.
+
+### Recorded prompt comparison
+
+The original production prompt and a shorter candidate ran the same three cases. Each case had one cold sample and one identical warm sample. The classifier schema, model and sampling settings stayed fixed.
+
+| Prompt | Cold median | Warm median | Median input tokens | Median output tokens | Classifier checks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original | 15.71 s | 3.35 s | 183 | 15 | 6/6 |
+| Shorter candidate | 25.76 s | 5.25 s | 138 | 18 | 6/6 |
+
+The shorter prompt also passed the live booking and cancellation flow. It used fewer input tokens and took longer in both timing groups, so the application keeps the original prompt. The sample is small, with uncontrolled system load and OS cache state.
+
+### Measure standalone business questions
+
+```powershell
+.\.venv\Scripts\python.exe scripts/benchmark_local.py --business-info
+```
+
+This sends three synthetic questions to the FastAPI chat route in Ollama mode and reports elapsed time, actual SDK call count, and whether the reply matches the business catalog. It uses a temporary SQLite database. Before the bypass, all three questions made one Ollama call and returned a different reply from the expected catalog response. After the bypass, all three returned the catalog response with zero calls.
+
+| Question | Before | After |
+| --- | ---: | ---: |
+| Saturday opening | 10,187.77 ms | 37.04 ms |
+| Opening hours | 5,792.85 ms | 19.87 ms |
+| Available services | 6,536.36 ms | 19.65 ms |
+
+This is a single observation per question. The routing rule applies to standalone questions. Booking availability, mixed hours-and-booking requests and indirect service descriptions continue through the provider.

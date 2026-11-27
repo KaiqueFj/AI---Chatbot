@@ -15,8 +15,8 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Persist booking and cancellation drafts across restarts. Save a request receipt in the same SQLite transaction as each appointment change so a repeated request can replay its original reply.
 - [x] Serialize turns for the same session while allowing separate sessions to proceed independently. Have the web chat send a request ID per turn and verify retry, rollback, restart, and compatibility with existing SQLite appointments. The combined offline and live suite passed 48 tests.
 - [x] Measure API, inference, conversation and booking outcomes with local metrics and correlated JSON logs. The baseline and verification runs are in the [observability guide](docs/OBSERVABILITY.md).
-- [ ] **Next** — Use the reproducible benchmark to evaluate cold versus warm inference, prompt size and avoidable model calls.
-- [ ] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery.
+- [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
+- [ ] **Next** — Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery.
 - [ ] Add appointment rescheduling and a human handoff workflow.
 
 ## 3. Product experience
