@@ -17,6 +17,24 @@ Copy-Item .env.example .env
 
 Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
 
+## Business hours and booking rules
+
+The default schedule is Monday through Saturday, 09:00–20:00, with a start time every 30 minutes and a 60-day booking horizon. To change it, save a UTF-8 JSON file and set `BUSINESS_SCHEDULE_PATH=./business-schedule.json` in `.env`, then restart the server. Relative paths start at the directory you launch Uvicorn from.
+
+```json
+{
+  "weekdays": [1, 2, 3, 4, 5],
+  "opens_at": "10:00",
+  "closes_at": "19:30",
+  "slot_minutes": 15,
+  "booking_horizon_days": 30
+}
+```
+
+Weekdays run from Monday (0) to Sunday (6). All listed days use the same hours in São Paulo time. Slots start at opening, and the full service must fit before or at closing. The booking horizon includes its last day. Set it to 0 to accept bookings for today only. Omitted fields use the defaults. A missing or invalid configured file prevents startup.
+
+The chat, local agenda, booking, and rescheduling use the configured hours. Existing appointments keep their stored time, duration, and price when the file changes. Pending bookings and reschedules are checked against the current schedule before confirmation.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.

@@ -8,13 +8,14 @@ from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from . import telemetry
+from .schedule import ScheduleSettings
 
 TZ = ZoneInfo('America/Sao_Paulo')
 SERVICES = {'corte': {'name':'Corte de cabelo', 'price':45, 'minutes':30},
             'barba': {'name':'Barba', 'price':35, 'minutes':30},
             'combo': {'name':'Cabelo e barba', 'price':70, 'minutes':60}}
 PROS = ['Lucas', 'Pedro']
-BUSINESS = {'name':'Barbearia Demo', 'hours':'Segunda a sábado, 09h às 20h',
+BUSINESS = {'name':'Barbearia Demo', 'hours':ScheduleSettings().hours,
             'address':'Endereço fictício — ambiente de demonstração', 'professionals':PROS,
             'services':SERVICES}
 
@@ -54,7 +55,8 @@ def _measure_booking(operation: str) -> Iterator[None]:
 
 
 class BookingStore:
-    def __init__(self, path):
+    def __init__(self, path: str | Path, *, schedule: ScheduleSettings | None = None):
+        self.schedule = schedule if schedule is not None else ScheduleSettings()
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
@@ -91,31 +93,37 @@ class BookingStore:
         try: d = date.fromisoformat(day)
         except (ValueError, TypeError): raise BookingError('Data inválida.')
         today = now().date()
-        if not today <= d <= today + timedelta(days=60):
-            raise BookingError('Escolha uma data entre hoje e os próximos 60 dias.')
+        horizon = self.schedule.booking_horizon_days
+        if not today <= d <= today + timedelta(days=horizon):
+            if horizon == 0:
+                raise BookingError('Escolha a data de hoje.')
+            days = 'o próximo dia' if horizon == 1 else f'os próximos {horizon} dias'
+            raise BookingError(f'Escolha uma data entre hoje e {days}.')
         return d
     def available(self, service, day, professional=None, after=None, *, customer_id=None, db: sqlite3.Connection | None = None, exclude_id: int | None = None, duration: timedelta | None = None):
         d = self.bounds(service, day)
         if professional and professional not in PROS: raise BookingError('Profissional inválido.')
-        if d.weekday() == 6: return []
+        if d.weekday() not in self.schedule.weekdays: return []
         if after:
             try: minimum = time.fromisoformat(after)
             except (ValueError, TypeError): raise BookingError('Horário inválido.')
             if minimum.tzinfo is not None: raise BookingError('Horário inválido.')
-        else: minimum = time(9)
-        start = datetime.combine(d, time(9))
-        close = datetime.combine(d, time(20))
+        else: minimum = self.schedule.opens_at
+        start = datetime.combine(d, self.schedule.opens_at)
+        close = datetime.combine(d, self.schedule.closes_at)
+        interval = timedelta(minutes=self.schedule.slot_minutes)
+        current = now()
         duration = duration or timedelta(minutes=SERVICES[service]['minutes'])
         slots = []
         with self.connect(db=db) as db:
             rows = db.execute("SELECT professional,customer_id,start_at,end_at FROM appointments WHERE status='confirmed' AND start_at < ? AND end_at > ? AND id IS NOT ?",(close.isoformat(), start.isoformat(), exclude_id)).fetchall()
         while start + duration <= close:
             end = start + duration
-            if start > now() and start.time() >= minimum:
+            if start > current and start.time() >= minimum:
                 for p in ([professional] if professional else PROS):
                     if not any((r['professional']==p or r['customer_id']==customer_id) and r['start_at'] < end.isoformat() and r['end_at'] > start.isoformat() for r in rows):
                         slots.append({'time':start.strftime('%H:%M'),'professional':p})
-            start += timedelta(minutes=30)
+            start += interval
         return slots
     def _validate_slot(self, service, day, professional, hour, duration=None):
         d = self.bounds(service, day)
@@ -127,8 +135,11 @@ class BookingStore:
             raise BookingError('Horário inválido.') from None
         start = datetime.combine(d, t)
         end = start + (duration or timedelta(minutes=SERVICES[service]['minutes']))
-        if (d.weekday() == 6 or t.tzinfo or t.minute not in (0, 30) or t.second or t.microsecond
-                or t < time(9) or end > datetime.combine(d, time(20)) or start <= now()):
+        opening = datetime.combine(d, self.schedule.opens_at)
+        closing = datetime.combine(d, self.schedule.closes_at)
+        interval = timedelta(minutes=self.schedule.slot_minutes)
+        if (d.weekday() not in self.schedule.weekdays or t.tzinfo or start < opening
+                or (start - opening) % interval or end > closing or start <= now()):
             raise BookingError('Horário fora do expediente ou indisponível.')
         return start.isoformat(), end.isoformat()
 

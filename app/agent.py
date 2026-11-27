@@ -360,8 +360,8 @@ def _usage_tokens(usage: object, field: str) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def info():
-    return f"{BUSINESS['name']} — {BUSINESS['hours']}.\n"+'\n'.join(f"• {v['name']}: R$ {v['price']} ({v['minutes']} min)" for v in SERVICES.values())+'\n'+BUSINESS['address']+'\nProfissionais: Lucas e Pedro.'
+def info(hours: str = BUSINESS['hours']) -> str:
+    return f"{BUSINESS['name']} — {hours}.\n"+'\n'.join(f"• {v['name']}: R$ {v['price']} ({v['minutes']} min)" for v in SERVICES.values())+'\n'+BUSINESS['address']+'\nProfissionais: Lucas e Pedro.'
 
 
 def describe(a):
@@ -429,7 +429,7 @@ class Agent:
             return 'Para confirmar, responda exatamente “sim” ou “confirmar”.'
         if intent=='reset':
             state.clear(); return 'Tudo bem. Como posso ajudar?'
-        if intent=='info': return info()
+        if intent=='info': return info(self.store.schedule.hours)
         if intent in ('handoff', 'clarify_handoff'):
             telemetry.conversation_event('clarification')
             return 'Quer atendimento humano? Envie “quero falar com um atendente”.'

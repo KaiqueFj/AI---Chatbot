@@ -14,4 +14,5 @@ def pytest_configure(config):
     config.add_cleanup(database.cleanup)
     env = pytest.MonkeyPatch()
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
+    env.setenv('BUSINESS_SCHEDULE_PATH', '')
     config.add_cleanup(env.undo)

@@ -9,6 +9,7 @@ from dotenv import load_dotenv
 from .booking import BookingStore, BUSINESS
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
+from .schedule import load_schedule
 from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
 
 ROOT=Path(__file__).resolve().parent.parent
@@ -27,7 +28,8 @@ class HandoffResolution(BaseModel):
 def create_app(db_path=None, mode=None):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
-    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')))
+    schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
+    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')), schedule=schedule)
     conversations = ConversationStore(store, Agent(store, mode))
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
@@ -39,7 +41,7 @@ def create_app(db_path=None, mode=None):
         return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8')
 
     @app.get('/api/business')
-    def business(): return {'business':BUSINESS,'mode':mode}
+    def business(): return {'business':{**BUSINESS,'hours':schedule.hours},'mode':mode}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')

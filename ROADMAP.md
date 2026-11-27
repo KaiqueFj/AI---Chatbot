@@ -24,7 +24,8 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 ## 3. Product experience
 
 - [x] Improve the responsive chat and add a weekly appointment calendar with São Paulo dates and a daily list.
-- [ ] Add business configuration for services, professionals, opening hours, and booking rules.
+- [x] Configure opening hours and booking rules through a validated local JSON file.
+- [ ] Add business configuration for services and professionals.
 - [ ] Add customer history, persistent conversation history, and administrative analytics.
 
 ## 4. SaaS foundation
