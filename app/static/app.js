@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const session=localStorage.getItem('barber-ai-session')||crypto.randomUUID();
 localStorage.setItem('barber-ai-session',session);
 const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-function bubble(text,kind='bot'){const div=document.createElement('div');div.className='bubble '+kind;div.textContent=text;$('messages').append(div);$('messages').scrollTop=$('messages').scrollHeight;return div;}
+function bubble(text,kind='bot',target=$('messages')){const div=document.createElement('div');div.className='bubble '+kind;div.textContent=text;target.append(div);if(target.id==='messages')target.scrollTop=target.scrollHeight;return div;}
 async function api(path,options,retryTransport=false){
   const read=async()=>{
     const res=await fetch(path,options);
@@ -177,7 +177,33 @@ historyMore.addEventListener('click',()=>{
   loadHistory();
 });
 
+const conversationDialog=$('conversation-history');
+const openConversationHistory=$('open-conversation-history');
+let conversationHistoryRun=0;
+openConversationHistory.addEventListener('click',async()=>{
+  const run=++conversationHistoryRun;
+  const status=$('conversation-history-status');
+  const turns=$('conversation-turns');
+  turns.replaceChildren();
+  status.textContent='Carregando histórico…';
+  conversationDialog.showModal();
+  try{
+    const page=await api('/api/customer/conversation',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:session}),
+    });
+    if(run!==conversationHistoryRun || !conversationDialog.open)return;
+    for(const turn of page.turns){
+      bubble(turn.message,'user',turns);
+      bubble(turn.reply,'bot',turns);
+    }
+    status.textContent=page.turns.length?'':'Ainda não há mensagens salvas.';
+  }catch{
+    if(run===conversationHistoryRun && conversationDialog.open)status.textContent='Não foi possível carregar o histórico.';
+  }
+});
+
 let busy=false;
 async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await Promise.all([refreshHandoffs(),refresh()]);}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
-(async()=>{bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');try{const data=await api('/api/business');services=data.business.services;const hours=$('business-hours');hours.textContent=data.business.hours;hours.hidden=!data.business.hours;$('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];$('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));await refreshHandoffs();await refresh();}catch(e){$('mode').textContent='Offline';bubble(e.message);}})();
+(async()=>{bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');try{const data=await api('/api/business');services=data.business.services;openConversationHistory.hidden=!data.conversation_history_enabled;const hours=$('business-hours');hours.textContent=data.business.hours;hours.hidden=!data.business.hours;$('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];$('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));await refreshHandoffs();await refresh();}catch(e){$('mode').textContent='Offline';bubble(e.message);}})();

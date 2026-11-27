@@ -9,6 +9,7 @@ from typing import Iterator
 from .agent import Agent
 from .booking import BookingStore
 from .handoff import HandoffStore
+from .history import ConversationHistory
 from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
 
 
@@ -20,13 +21,15 @@ class ChatConflict(ValueError):
 
 
 class ConversationStore:
-    def __init__(self, store: BookingStore, agent: Agent):
+    def __init__(self, store: BookingStore, agent: Agent, *, history_enabled: bool = False):
+        self.history_enabled = history_enabled
         self.store = store
         self.agent = agent
         self.handoffs = HandoffStore(store)
         self.sessions: dict[str, tuple[Lock, int]] = {}
         self.sessions_lock = Lock()
         with store.connect(write=True) as db:
+            ConversationHistory.initialize(db)
             db.execute("""
                 CREATE TABLE IF NOT EXISTS chat_drafts (
                     session_id TEXT PRIMARY KEY,
@@ -43,6 +46,12 @@ class ConversationStore:
                     PRIMARY KEY (session_id, request_id)
                 )
             """)
+
+    def history(self, session_id: str) -> list[dict[str, str]]:
+        if not self.history_enabled:
+            return []
+        with self.store.connect() as db:
+            return ConversationHistory.read(db, session_id)
 
     @contextmanager
     def hold_session(self, session_id: str) -> Iterator[None]:
@@ -111,6 +120,8 @@ class ConversationStore:
                         reply = self.agent.apply(session_id, parsed, state, db=db)
                     if state != prior:
                         self.save(db, session_id, state)
+                    if self.history_enabled:
+                        ConversationHistory.record(db, session_id, message, reply)
                     if request_id is not None:
                         db.execute(
                             'INSERT INTO chat_receipts(session_id, request_id, message_hash, reply) VALUES (?, ?, ?, ?)',

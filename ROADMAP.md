@@ -27,13 +27,14 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Configure opening hours and booking rules through a validated local JSON file.
 - [x] Configure services and professionals through local JSON. Preserve quoted prices and durations across confirmation and restart.
 - [x] Show session-scoped customer appointment history with confirmed and canceled appointments.
-- [ ] Define retention and add persistent conversation history.
+- [x] Add opt-in local conversation history with session isolation and limits of seven days and 30 successful turns.
 - [ ] Add administrative analytics.
 
 ## 4. SaaS foundation
 
 - [ ] Add authentication, verified customer identity, tenant isolation, and tenant-specific business configuration.
-- [ ] Evaluate PostgreSQL and introduce schema migrations for the production data store.
+- [ ] Move persistence to PostgreSQL and introduce versioned schema migrations. Validate booking atomicity, concurrency, and idempotency against PostgreSQL.
+- [ ] After PostgreSQL is verified, migrate to Supabase. Validate the connection, migrations, data transfer, and booking behavior before switching environments.
 - [ ] Define data retention, secrets management, usage limits, and audit requirements.
 - [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
 

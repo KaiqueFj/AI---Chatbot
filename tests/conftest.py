@@ -16,4 +16,5 @@ def pytest_configure(config):
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
     env.setenv('BUSINESS_SCHEDULE_PATH', '')
     env.setenv('BUSINESS_CATALOG_PATH', '')
+    env.setenv('CONVERSATION_HISTORY_ENABLED', '0')
     config.add_cleanup(env.undo)

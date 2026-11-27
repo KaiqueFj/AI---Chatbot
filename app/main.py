@@ -22,8 +22,11 @@ class Message(BaseModel):
     request_id: UUID | None = None
 
 
-class CustomerHistoryRequest(BaseModel):
+class SessionRequest(BaseModel):
     session_id: UUID
+
+
+class CustomerHistoryRequest(SessionRequest):
     before_id: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
@@ -37,7 +40,10 @@ def create_app(db_path=None, mode=None):
     schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
     catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
     store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')), schedule=schedule, catalog=catalog)
-    conversations = ConversationStore(store, Agent(store, mode))
+    history_setting = os.getenv('CONVERSATION_HISTORY_ENABLED', '0')
+    if history_setting not in {'0', '1'}:
+        raise ValueError('CONVERSATION_HISTORY_ENABLED must be 0 or 1')
+    conversations = ConversationStore(store, Agent(store, mode), history_enabled=history_setting == '1')
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
     configure_logging()
@@ -52,7 +58,7 @@ def create_app(db_path=None, mode=None):
         return {'business': {
             **BUSINESS, 'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
-        }, 'mode': mode}
+        }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')
@@ -85,6 +91,12 @@ def create_app(db_path=None, mode=None):
         appointments, next_before_id = store.customer_history(str(body.session_id), body.before_id)
         response.headers['Cache-Control'] = 'no-store'
         return {'appointments': appointments, 'next_before_id': next_before_id}
+
+    @app.post('/api/customer/conversation')
+    def customer_conversation(body: SessionRequest, request: Request, response: Response):
+        require_local_browser(request)
+        response.headers['Cache-Control'] = 'no-store'
+        return {'turns': conversations.history(str(body.session_id))}
 
     @app.get('/api/handoffs')
     def open_handoffs(request: Request):

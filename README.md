@@ -74,13 +74,19 @@ AI modes use validated JSON intent extraction through a Chat Completions endpoin
 5. `Meus agendamentos` — see your bookings.
 6. `Cancelar 1` (substitute your actual ID), then `sim`.
 
-The sample business opens Monday–Saturday, 09:00–20:00, has two professionals and three services. Booking durations and overlap checks are enforced server-side; the same client cannot double-book themselves. Appointments and structured conversation drafts persist in `data/appointments.db` by default. The browser transcript is kept for the current page. The demo uses a browser session ID and has no identity verification.
+The sample business opens Monday–Saturday, 09:00–20:00, has two professionals and three services. Booking durations and overlap checks are enforced server-side; the same client cannot double-book themselves. Appointments and structured conversation drafts persist in `data/appointments.db` by default. The chat transcript is kept in the current page by default. The demo uses a browser session ID and has no identity verification.
 
 ### My appointments
 
 Open **Meus horários** in the chat to view appointments linked to the current browser session. The list shows confirmed and canceled appointments in creation order, newest first. Use **Carregar anteriores** to reach older appointments. You can still type `meus agendamentos` in the chat.
 
 This history is available through the local browser and reuses the appointments in SQLite. The browser session is a demo identifier, so a different browser profile or clearing site data means losing access through the original session. Continue to use only fictional customer data.
+
+### Optional conversation history
+
+Set `CONVERSATION_HISTORY_ENABLED=1` in `.env` and restart to enable **Histórico da conversa** for local tests with fictional messages. The dialog shows the last 30 successful turns for the current browser session, up to seven days old. Saved replies are capped at 4,000 characters. A replay with the same request ID does not create another turn. The transcript is separate from the messages on the current page and is never sent back to the model.
+
+History is off by default. Disabling it stops new transcript writes and hides saved turns. Expired transcript rows are removed at startup or on the next successful history write. While the server is idle, expired rows may still exist on disk and are excluded from reads. This rule applies to transcript rows only. Appointment records, booking drafts, and request receipts retain their existing lifecycles.
 
 ### Follow up on availability
 
