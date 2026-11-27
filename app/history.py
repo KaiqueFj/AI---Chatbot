@@ -1,5 +1,6 @@
-from sqlite3 import Connection
 from time import time
+
+from .database import DatabaseConnection
 
 
 MAX_TURNS = 30
@@ -9,11 +10,11 @@ MAX_REPLY_LENGTH = 4000
 
 class ConversationHistory:
     @staticmethod
-    def expire(db: Connection) -> None:
+    def expire(db: DatabaseConnection) -> None:
         db.execute('DELETE FROM chat_history WHERE created_at <= ?', (int(time()) - RETENTION_SECONDS,))
 
     @staticmethod
-    def record(db: Connection, session_id: str, message: str, reply: str) -> None:
+    def record(db: DatabaseConnection, session_id: str, message: str, reply: str) -> None:
         ConversationHistory.expire(db)
         if len(reply) > MAX_REPLY_LENGTH:
             reply = reply[:MAX_REPLY_LENGTH - 1] + '…'
@@ -23,16 +24,16 @@ class ConversationHistory:
         )
         db.execute(
             """
-            DELETE FROM chat_history WHERE session_id = ? AND id IN (
+            DELETE FROM chat_history WHERE session_id = ? AND id < (
                 SELECT id FROM chat_history WHERE session_id = ?
-                ORDER BY id DESC LIMIT -1 OFFSET ?
+                ORDER BY id DESC LIMIT 1 OFFSET ?
             )
             """,
-            (session_id, session_id, MAX_TURNS),
+            (session_id, session_id, MAX_TURNS - 1),
         )
 
     @staticmethod
-    def read(db: Connection, session_id: str) -> list[dict[str, str]]:
+    def read(db: DatabaseConnection, session_id: str) -> list[dict[str, str]]:
         rows = db.execute(
             """
             SELECT message, reply FROM chat_history

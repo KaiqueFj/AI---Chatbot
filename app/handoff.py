@@ -1,7 +1,8 @@
 import re
-from sqlite3 import Connection
+from datetime import datetime, timezone
 
 from .booking import BookingStore
+from .database import DatabaseConnection
 
 
 REQUEST = re.compile(
@@ -17,7 +18,7 @@ class HandoffStore:
     def __init__(self, store: BookingStore):
         self.store = store
 
-    def request(self, db: Connection, session_id: str) -> int:
+    def request(self, db: DatabaseConnection, session_id: str) -> int:
         db.execute(
             """INSERT INTO handoff_requests(session_id) VALUES (?)
                ON CONFLICT(session_id) WHERE resolved_at IS NULL DO NOTHING""",
@@ -33,13 +34,17 @@ class HandoffStore:
             rows = db.execute(
                 'SELECT id, created_at FROM handoff_requests WHERE resolved_at IS NULL ORDER BY id',
             ).fetchall()
-        return [dict(row) for row in rows]
+        requests = [dict(row) for row in rows]
+        for request in requests:
+            if isinstance(request['created_at'], datetime):
+                request['created_at'] = request['created_at'].astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        return requests
 
     def resolve(self, ticket_id: int) -> bool:
         with self.store.connect(write=True) as db:
             return db.execute(
                 """UPDATE handoff_requests
-                   SET resolved_at=coalesce(resolved_at, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+                   SET resolved_at=coalesce(resolved_at, ?)
                    WHERE id=?""",
-                (ticket_id,),
+                (datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), ticket_id),
             ).rowcount == 1

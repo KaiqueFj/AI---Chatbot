@@ -5,7 +5,7 @@ from psycopg import Connection, sql
 from psycopg.pq import TransactionStatus
 
 
-SCHEMA = 'barber'
+from .database import POSTGRES_SCHEMA
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
         """
@@ -67,7 +67,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
 )
 
 
-def migrate(db: Connection, schema: str = SCHEMA) -> int:
+def migrate(db: Connection, schema: str = POSTGRES_SCHEMA) -> int:
     if db.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError('PostgreSQL migration requires an idle connection.')
 
@@ -98,7 +98,7 @@ def main() -> None:
             version = migrate(db)
     except (psycopg.Error, ValueError) as exc:
         raise SystemExit(f'PostgreSQL migration failed ({type(exc).__name__}).') from None
-    print(f'PostgreSQL schema {SCHEMA} is at version {version}.')
+    print(f'PostgreSQL schema {POSTGRES_SCHEMA} is at version {version}.')
 
 
 if __name__ == '__main__':

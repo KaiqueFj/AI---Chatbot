@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from . import telemetry
 from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
+from .database import DatabaseConnection, POSTGRES_SCHEMA, PostgresDatabase
 from .migrations import migrate
 from .schedule import ScheduleSettings
 
@@ -53,23 +54,33 @@ def _measure_booking(operation: str) -> Iterator[None]:
 
 class BookingStore:
     def __init__(
-        self, path: str | Path, *, schedule: ScheduleSettings | None = None, catalog: Catalog = DEFAULT_CATALOG,
+        self, path: str | Path | None = None, *, schedule: ScheduleSettings | None = None,
+        catalog: Catalog = DEFAULT_CATALOG, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA,
     ):
+        if (path is None) == (postgres_dsn is None):
+            raise ValueError('Configure exactly one database backend.')
         self.catalog = catalog
         self.schedule = schedule if schedule is not None else ScheduleSettings()
-        self.path = str(path)
-        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self.connect(write=True) as db:
-            migrate(db)
+        self.path = str(path) if path is not None else None
+        self.postgres = PostgresDatabase(postgres_dsn, postgres_schema) if postgres_dsn is not None else None
+        if self.path is not None:
+            Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+            with self.connect(write=True) as db:
+                migrate(db)
     @contextmanager
     def connect(
-        self, *, write: bool = False, db: sqlite3.Connection | None = None
-    ) -> Iterator[sqlite3.Connection]:
+        self, *, write: bool = False, db: DatabaseConnection | None = None
+    ) -> Iterator[DatabaseConnection]:
         if db is not None:
             # The outer transaction owns commit and rollback for a borrowed connection.
             if write and not db.in_transaction:
                 raise ValueError('Booking writes require an active transaction.')
             yield db
+            return
+
+        if self.postgres is not None:
+            with self.postgres.connect(write=write) as postgres:
+                yield postgres
             return
 
         db = sqlite3.connect(self.path, timeout=10)
@@ -107,7 +118,7 @@ class BookingStore:
             days = 'o próximo dia' if horizon == 1 else f'os próximos {horizon} dias'
             raise BookingError(f'Escolha uma data entre hoje e {days}.')
         return d
-    def available(self, service, day, professional=None, after=None, *, customer_id=None, db: sqlite3.Connection | None = None, exclude_id: int | None = None, duration: timedelta | None = None):
+    def available(self, service, day, professional=None, after=None, *, customer_id=None, db: DatabaseConnection | None = None, exclude_id: int | None = None, duration: timedelta | None = None):
         duration = duration if duration is not None else timedelta(minutes=self._service_terms(service).minutes)
         d = self._booking_date(day)
         professionals = (self._professional(professional),) if professional else self.catalog.professionals
@@ -123,9 +134,17 @@ class BookingStore:
         current = now()
         slots = []
         with self.connect(db=db) as db:
-            rows = db.execute("SELECT professional,customer_id,start_at,end_at FROM appointments WHERE status='confirmed' AND start_at < ? AND end_at > ? AND id IS NOT ?",(close.isoformat(), start.isoformat(), exclude_id)).fetchall()
+            rows = db.execute(
+                """
+                SELECT professional, customer_id, start_at, end_at
+                FROM appointments
+                WHERE status='confirmed' AND start_at < ? AND end_at > ?
+                    AND (CAST(? AS BIGINT) IS NULL OR id <> ?)
+                """,
+                (close.isoformat(), start.isoformat(), exclude_id, exclude_id),
+            ).fetchall()
         professional_keys = [(name, normalize(name)) for name in professionals]
-        bookings = [(normalize(row['professional']), row) for row in rows]
+        bookings = [(normalize(row['professional']), self._appointment_row(row)) for row in rows]
         while start + duration <= close:
             end = start + duration
             if start > current and start.time() >= minimum:
@@ -158,21 +177,30 @@ class BookingStore:
             """
             SELECT customer_id, service, professional, start_at
             FROM appointments
-            WHERE status='confirmed' AND start_at < ? AND end_at > ? AND id IS NOT ?
+            WHERE status='confirmed' AND start_at < ? AND end_at > ?
+                AND (CAST(? AS BIGINT) IS NULL OR id <> ?)
             """,
-            (end, start, exclude_id),
+            (end, start, exclude_id, exclude_id),
         ).fetchall()
         key = normalize(professional)
-        conflicts = [(row, normalize(row['professional'])) for row in existing]
+        conflicts = [(BookingStore._appointment_row(row), normalize(row['professional'])) for row in existing]
         if any(row['customer_id'] == customer_id or booked_key == key for row, booked_key in conflicts):
             duplicate = any((row['customer_id'], row['service'], booked_key, row['start_at'])
                             == (customer_id, service, key, start) for row, booked_key in conflicts)
             error = BookingDuplicate if duplicate else BookingConflict
             raise error('Esse horário acabou de ficar indisponível. Escolha outro.')
 
+    @staticmethod
+    def _appointment_row(row) -> dict:
+        appointment = dict(row)
+        for field in ('start_at', 'end_at'):
+            if isinstance(appointment.get(field), datetime):
+                appointment[field] = appointment[field].isoformat()
+        return appointment
+
     def book(
         self, customer_id, service, day, professional, hour, *,
-        quote: BookingTerms | None = None, db: sqlite3.Connection | None = None,
+        quote: BookingTerms | None = None, db: DatabaseConnection | None = None,
     ):
         with _measure_booking('book'):
             current = self._service_terms(service)
@@ -181,14 +209,17 @@ class BookingStore:
             start, end = self._validate_slot(day, hour, timedelta(minutes=terms.minutes))
             with self.connect(write=True, db=db) as db:
                 self._check_overlap(db, customer_id, service, professional, start, end)
-                cursor = db.execute(
-                    'INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',
+                row = db.execute(
+                    """
+                    INSERT INTO appointments(customer_id, service, professional, start_at, end_at, price)
+                    VALUES (?, ?, ?, ?, ?, ?) RETURNING *
+                    """,
                     (customer_id, service, professional, start, end, terms.price),
-                )
-                return dict(db.execute('SELECT * FROM appointments WHERE id=?', (cursor.lastrowid,)).fetchone())
+                ).fetchone()
+                return self._appointment_row(row)
 
     def future_appointment(
-        self, customer_id: str, appointment_id: int, *, db: sqlite3.Connection | None = None,
+        self, customer_id: str, appointment_id: int, *, db: DatabaseConnection | None = None,
     ) -> dict | None:
         with self.connect(db=db) as connection:
             row = connection.execute(
@@ -196,7 +227,7 @@ class BookingStore:
                    AND status='confirmed' AND start_at>?""",
                 (customer_id, appointment_id, now().isoformat()),
             ).fetchone()
-        return dict(row) if row is not None else None
+        return self._appointment_row(row) if row is not None else None
 
     @staticmethod
     def duration(appointment: dict) -> timedelta:
@@ -204,7 +235,7 @@ class BookingStore:
 
     def reschedule(
         self, customer_id: str, appointment_id: int, day: str, professional: str, hour: str,
-        *, original_start: str, original_professional: str, db: sqlite3.Connection | None = None,
+        *, original_start: str, original_professional: str, db: DatabaseConnection | None = None,
     ) -> dict:
         with _measure_booking('reschedule'), self.connect(write=True, db=db) as connection:
             appointment = self.future_appointment(customer_id, appointment_id, db=connection)
@@ -216,14 +247,17 @@ class BookingStore:
             if (start, normalize(professional)) == (original_start, normalize(original_professional)):
                 raise BookingError('Escolha um novo horário ou profissional.')
             self._check_overlap(connection, customer_id, appointment['service'], professional, start, end, appointment_id)
-            connection.execute(
-                'UPDATE appointments SET professional=?, start_at=?, end_at=? WHERE id=? AND customer_id=?',
+            row = connection.execute(
+                """
+                UPDATE appointments SET professional=?, start_at=?, end_at=?
+                WHERE id=? AND customer_id=? RETURNING *
+                """,
                 (professional, start, end, appointment_id, customer_id),
-            )
-            return dict(connection.execute('SELECT * FROM appointments WHERE id=?', (appointment_id,)).fetchone())
+            ).fetchone()
+            return self._appointment_row(row)
 
     def last_past_professional(
-        self, customer_id: str, *, db: sqlite3.Connection | None = None,
+        self, customer_id: str, *, db: DatabaseConnection | None = None,
     ) -> str | None:
         with self.connect(db=db) as db:
             row = db.execute(
@@ -267,18 +301,18 @@ class BookingStore:
                 (customer_id, before_id - 1 if before_id is not None else 2**63 - 1, page_size + 1),
             ).fetchall()
         appointments = [
-            {**dict(row), 'service_name': self.catalog.service_name(row['service'])}
+            {**self._appointment_row(row), 'service_name': self.catalog.service_name(row['service'])}
             for row in rows[:page_size]
         ]
         next_before_id = rows[page_size - 1]['id'] if len(rows) > page_size else None
         return appointments, next_before_id
 
-    def list(self, customer_id=None, *, db: sqlite3.Connection | None = None):
+    def list(self, customer_id=None, *, db: DatabaseConnection | None = None):
         with self.connect(db=db) as db:
             if customer_id is None: rows = db.execute('SELECT * FROM appointments ORDER BY start_at,id').fetchall()
             else: rows = db.execute('SELECT * FROM appointments WHERE customer_id=? ORDER BY start_at,id',(customer_id,)).fetchall()
-            return [dict(r) for r in rows]
-    def cancel(self, customer_id, appointment_id, *, db: sqlite3.Connection | None = None):
+            return [self._appointment_row(row) for row in rows]
+    def cancel(self, customer_id, appointment_id, *, db: DatabaseConnection | None = None):
         with _measure_booking('cancel'), self.connect(write=True, db=db) as db:
             cursor = db.execute(
                 """UPDATE appointments SET status='cancelled'

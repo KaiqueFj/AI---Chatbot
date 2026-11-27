@@ -11,6 +11,7 @@ from .booking import BookingStore, BUSINESS
 from .catalog import load_catalog
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
+from .database import POSTGRES_SCHEMA
 from .schedule import load_schedule
 from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
 
@@ -35,12 +36,17 @@ class HandoffResolution(BaseModel):
     ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
 
 
-def create_app(db_path=None, mode=None):
+def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
     schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
     catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
-    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')), schedule=schedule, catalog=catalog)
+    if postgres_dsn is None and db_path is None:
+        postgres_dsn = os.getenv('BARBER_POSTGRES_DSN') or None
+    if postgres_dsn is None and db_path is None:
+        db_path = os.getenv('DB_PATH', str(ROOT/'data'/'appointments.db'))
+    store = BookingStore(db_path, schedule=schedule, catalog=catalog,
+                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
     history_setting = os.getenv('CONVERSATION_HISTORY_ENABLED', '0')
     if history_setting not in {'0', '1'}:
         raise ValueError('CONVERSATION_HISTORY_ENABLED must be 0 or 1')

@@ -1,7 +1,6 @@
 import os
 import re
 from datetime import timedelta, date
-from sqlite3 import Connection
 from time import perf_counter
 from typing import Literal
 
@@ -9,6 +8,7 @@ from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validat
 from . import telemetry
 from .handoff import REQUEST as HANDOFF_REQUEST
 from .booking import BUSINESS, BookingError, now
+from .database import DatabaseConnection
 from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
 
 
@@ -437,7 +437,7 @@ class Agent:
             return {'intent': 'clarify_handoff'}
         return parsed
 
-    def apply(self, customer_id: str, parsed: dict, state: dict, *, db: Connection | None = None) -> str:
+    def apply(self, customer_id: str, parsed: dict, state: dict, *, db: DatabaseConnection | None = None) -> str:
         intent = parsed.get('intent')
         catalog = self.store.catalog
         offered = _offered_slots(state.pop('offered_slots', None))

@@ -6,7 +6,7 @@ See the [project roadmap](ROADMAP.md) for verified milestones and planned work.
 
 ## Run on Windows (PowerShell)
 
-Requires Python 3.11+ and pip. Open the extracted project folder in your terminal.
+Requires Python 3.11+, SQLite 3.35+ when using SQLite, and pip. Open the extracted project folder in your terminal.
 
 ```powershell
 py -3 -m venv .venv
@@ -61,17 +61,26 @@ A pending booking keeps the price and duration shown in its confirmation prompt,
 
 The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
 
-The app still runs on SQLite. The PostgreSQL baseline is applied separately to a dedicated `barber` schema. Use a disposable local database for development:
+### Optional PostgreSQL backend
+
+SQLite is the default. To run against a disposable PostgreSQL 17 database, start the test service from PowerShell. If you already have a disposable local PostgreSQL container, use its connection string and skip the Compose command.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-postgres.txt
-$env:BARBER_POSTGRES_DSN = 'postgresql://USER:PASSWORD@127.0.0.1:55432/DBNAME'
-.\.venv\Scripts\python.exe -m app.postgres_migrations
-$env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_DSN
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py
+$env:BARBER_POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+docker compose -f compose.postgres-test.yml up -d --wait
+$env:BARBER_POSTGRES_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Use test credentials locally and keep them out of Git. Integration tests create and clean up randomly named schemas on the loopback database. PostgreSQL keeps appointment times as São Paulo wall-clock values and records receipt and handoff timestamps with time zones. The next step is to connect the app to PostgreSQL and validate booking transactions and SQLite data import. Supabase follows that verification.
+Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The app applies migrations to its dedicated `barber` schema on startup. To apply schema migrations on their own, run `python -m app.postgres_migrations` with `BARBER_POSTGRES_DSN` set.
+
+```powershell
+$env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_DSN
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py
+```
+
+Keep connection strings out of Git. The integration tests require a loopback database and use temporary schemas. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database. SQLite data import is a separate step before Supabase.
 
 ## Modes
 

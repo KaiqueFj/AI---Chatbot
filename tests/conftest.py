@@ -1,5 +1,7 @@
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import pytest
 
@@ -15,7 +17,39 @@ def pytest_configure(config):
     config.add_cleanup(database.cleanup)
     env = pytest.MonkeyPatch()
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
+    env.setenv('BARBER_POSTGRES_DSN', '')
     env.setenv('BUSINESS_SCHEDULE_PATH', '')
     env.setenv('BUSINESS_CATALOG_PATH', '')
     env.setenv('CONVERSATION_HISTORY_ENABLED', '0')
     config.add_cleanup(env.undo)
+
+
+@pytest.fixture
+def postgres(pytestconfig):
+    if not pytestconfig.getoption('--postgres'):
+        pytest.skip('Pass --postgres to exercise the local PostgreSQL database')
+
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    dsn = os.getenv('BARBER_TEST_POSTGRES_DSN')
+    if not dsn:
+        pytest.fail('BARBER_TEST_POSTGRES_DSN is required with --postgres')
+    connection_args = conninfo_to_dict(dsn)
+    if (connection_args.get('host') != '127.0.0.1'
+            or connection_args.get('hostaddr', '127.0.0.1') != '127.0.0.1'
+            or connection_args.get('service')):
+        pytest.fail('PostgreSQL tests require a disposable database on 127.0.0.1')
+
+    dsn = make_conninfo(dsn, hostaddr='127.0.0.1')
+    schema = 'barber_test_' + uuid4().hex
+
+    def connect():
+        return psycopg.connect(dsn, hostaddr='127.0.0.1', connect_timeout=5, autocommit=True)
+
+    try:
+        yield connect, schema, dsn
+    finally:
+        with connect() as db:
+            db.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(schema)))

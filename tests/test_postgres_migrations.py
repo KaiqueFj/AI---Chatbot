@@ -1,39 +1,7 @@
-import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from uuid import uuid4
 
 import pytest
-
-
-@pytest.fixture
-def postgres(pytestconfig):
-    if not pytestconfig.getoption('--postgres'):
-        pytest.skip('Pass --postgres to exercise the local PostgreSQL database')
-
-    import psycopg
-    from psycopg import sql
-    from psycopg.conninfo import conninfo_to_dict
-
-    dsn = os.getenv('BARBER_TEST_POSTGRES_DSN')
-    if not dsn:
-        pytest.fail('BARBER_TEST_POSTGRES_DSN is required with --postgres')
-    connection_args = conninfo_to_dict(dsn)
-    if (connection_args.get('host') != '127.0.0.1'
-            or connection_args.get('hostaddr', '127.0.0.1') != '127.0.0.1'
-            or connection_args.get('service')):
-        pytest.fail('PostgreSQL tests require a disposable database on 127.0.0.1')
-
-    schema = 'barber_test_' + uuid4().hex
-
-    def connect():
-        return psycopg.connect(dsn, hostaddr='127.0.0.1', connect_timeout=5, autocommit=True)
-
-    try:
-        yield connect, schema
-    finally:
-        with connect() as db:
-            db.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(schema)))
 
 
 def set_schema(db, schema):
@@ -49,7 +17,7 @@ def versions(db):
 def test_concurrent_migrations_initialize_one_version_and_preserve_records(postgres):
     from app.postgres_migrations import migrate
 
-    connect, schema = postgres
+    connect, schema, _ = postgres
 
     def initialize():
         with connect() as db:
@@ -88,7 +56,7 @@ def test_failed_migration_rolls_back_ddl_and_version(postgres, monkeypatch):
 
     from app import postgres_migrations
 
-    connect, schema = postgres
+    connect, schema, _ = postgres
     with connect() as db:
         postgres_migrations.migrate(db, schema)
         monkeypatch.setattr(postgres_migrations, 'MIGRATIONS', (*postgres_migrations.MIGRATIONS, (
@@ -109,7 +77,7 @@ def test_schema_rejects_duplicate_receipts_and_open_handoffs(postgres):
 
     from app.postgres_migrations import migrate
 
-    connect, schema = postgres
+    connect, schema, _ = postgres
     with connect() as db:
         migrate(db, schema)
         set_schema(db, schema)
@@ -131,7 +99,7 @@ def test_schema_rejects_duplicate_receipts_and_open_handoffs(postgres):
 def test_newer_schema_version_is_rejected(postgres):
     from app.postgres_migrations import migrate
 
-    connect, schema = postgres
+    connect, schema, _ = postgres
     with connect() as db:
         migrate(db, schema)
         set_schema(db, schema)

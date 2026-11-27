@@ -1,13 +1,13 @@
 import hashlib
 import json
 from contextlib import contextmanager
-from sqlite3 import Connection
 from threading import Lock
 from time import perf_counter
 from typing import Iterator
 
 from .agent import Agent
 from .booking import BookingStore
+from .database import DatabaseConnection
 from .handoff import HandoffStore
 from .history import ConversationHistory
 from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
@@ -139,7 +139,7 @@ class ConversationStore:
 
     @staticmethod
     def receipt(
-        db: Connection, session_id: str, request_id: str | None, message_hash: str | None,
+        db: DatabaseConnection, session_id: str, request_id: str | None, message_hash: str | None,
     ) -> str | None:
         if request_id is None:
             return None
@@ -154,12 +154,15 @@ class ConversationStore:
         return row['reply']
 
     @staticmethod
-    def load(db: Connection, session_id: str) -> DraftState:
+    def load(db: DatabaseConnection, session_id: str) -> DraftState:
         row = db.execute('SELECT state FROM chat_drafts WHERE session_id=?', (session_id,)).fetchone()
-        return json.loads(row['state']) if row is not None else {}
+        if row is None:
+            return {}
+        state = row['state']
+        return json.loads(state) if isinstance(state, str) else state
 
     @staticmethod
-    def save(db: Connection, session_id: str, state: DraftState) -> None:
+    def save(db: DatabaseConnection, session_id: str, state: DraftState) -> None:
         if state:
             db.execute(
                 'INSERT INTO chat_drafts(session_id, state) VALUES (?, ?) '

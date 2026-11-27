@@ -35,7 +35,8 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [ ] Add authentication, verified customer identity, tenant isolation, and tenant-specific business configuration.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
-- [ ] Connect the app to PostgreSQL persistence. Validate booking atomicity, overlap checks, concurrency, idempotent retries, and import from SQLite before switching the default.
+- [x] Add opt-in PostgreSQL persistence and verify booking, rescheduling, overlap checks, transaction rollback, and idempotent retries against PostgreSQL.
+- [ ] Import and verify existing SQLite data in PostgreSQL before switching the default.
 - [ ] After PostgreSQL is verified, migrate to Supabase. Validate the connection, migrations, data transfer, and booking behavior before switching environments.
 - [ ] Define data retention, secrets management, usage limits, and audit requirements.
 - [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
