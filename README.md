@@ -80,7 +80,19 @@ $env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_DSN
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py
 ```
 
-Keep connection strings out of Git. The integration tests require a loopback database and use temporary schemas. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database. SQLite data import is a separate step before Supabase.
+Keep connection strings out of Git. The integration tests require a loopback database and use temporary schemas. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database.
+
+### Import a SQLite backup into PostgreSQL
+
+Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_DSN` set for that target, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db
+```
+
+The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, and transcript rows. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
+
+The live import tests run with `--postgres tests/test_postgres_import.py`.
 
 ## Modes
 

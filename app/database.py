@@ -8,6 +8,7 @@ if TYPE_CHECKING:
 
 
 POSTGRES_SCHEMA = 'barber'
+POSTGRES_WRITE_LOCK = 'SELECT pg_catalog.pg_advisory_xact_lock(73472415, 2)'
 
 
 class PostgresConnection:
@@ -51,5 +52,5 @@ class PostgresDatabase:
             db.execute(sql.SQL('SET LOCAL search_path TO {}').format(sql.Identifier(self._schema)))
             if write:
                 # Recheck overlaps and receipts after taking a lock shared by all app processes.
-                db.execute('SELECT pg_catalog.pg_advisory_xact_lock(73472415, 2)')
+                db.execute(POSTGRES_WRITE_LOCK)
             yield PostgresConnection(db, write=write)
