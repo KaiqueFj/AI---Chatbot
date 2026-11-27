@@ -1,5 +1,3 @@
 [agents]
-enabled = true
-max_concurrent_threads_per_session = 4
-default_subagent_model = "gpt-6.2-sol"
-default_subagent_reasoning_effort = "medium"
+max_concurrent_threads_per_session = 2
+max_depth = 1
