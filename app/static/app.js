@@ -63,7 +63,7 @@ function renderAppointments(){
   }
   const appointments=appointmentsByDate.get(selectedDay)??[];
   agenda.replaceChildren(...appointments.map(a=>item(
-    '#'+a.id+' · '+(services[a.service]?.name||a.service),
+    '#'+a.id+' · '+(Object.hasOwn(services,a.service)?services[a.service].name:a.service),
     a.start_at.slice(11,16)+' · '+a.professional,
     a.status==='confirmed'?'Confirmado':'Cancelado',
   )));

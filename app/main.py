@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, StrictInt
 from dotenv import load_dotenv
 from .booking import BookingStore, BUSINESS
+from .catalog import load_catalog
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
 from .schedule import load_schedule
@@ -29,7 +30,8 @@ def create_app(db_path=None, mode=None):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
     schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
-    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')), schedule=schedule)
+    catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
+    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')), schedule=schedule, catalog=catalog)
     conversations = ConversationStore(store, Agent(store, mode))
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
@@ -41,7 +43,11 @@ def create_app(db_path=None, mode=None):
         return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8')
 
     @app.get('/api/business')
-    def business(): return {'business':{**BUSINESS,'hours':schedule.hours},'mode':mode}
+    def business():
+        return {'business': {
+            **BUSINESS, 'hours': schedule.hours, 'professionals': catalog.professionals,
+            'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
+        }, 'mode': mode}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')

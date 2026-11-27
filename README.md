@@ -35,6 +35,28 @@ Weekdays run from Monday (0) to Sunday (6). All listed days use the same hours i
 
 The chat, local agenda, booking, and rescheduling use the configured hours. Existing appointments keep their stored time, duration, and price when the file changes. Pending bookings and reschedules are checked against the current schedule before confirmation.
 
+## Services and professionals
+
+Save a UTF-8 JSON file such as `data/business-catalog.json`, set `BUSINESS_CATALOG_PATH=./data/business-catalog.json` in `.env`, and restart the server. The file replaces the demo catalog. A missing or invalid configured file prevents startup.
+
+```json
+{
+  "services": {
+    "hidratacao": {
+      "name": "Hidratação capilar",
+      "aliases": ["hidratar o cabelo"],
+      "price": 75,
+      "minutes": 60
+    }
+  },
+  "professionals": ["Júlia Nunes", "Caio"]
+}
+```
+
+Use stable lowercase service IDs. Prices use whole reais and durations use whole minutes. In chat, customers can name a configured service or use one of its optional aliases. The current database identifies professionals by name, ignoring case and accents for availability and overlaps. Keep each professional's name stable while they have appointments. A different name identifies a different professional.
+
+A pending booking keeps the price and duration shown in its confirmation prompt, even if the catalog changes before the customer replies. Confirmation uses the current schedule, checks for overlaps using the quoted duration, and requires an active service and professional. Pending drafts created before quotes were stored need a fresh proposal. Existing appointments keep their stored price and duration and can still be rescheduled when their service is removed from the catalog.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.
@@ -166,7 +188,7 @@ try {
 
 With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Explicit price questions and standalone catalog or opening-hours questions, such as `vocês abrem no sábado?`, use the local catalog directly. If Ollama is unreachable or its response fails validation, the chat returns HTTP 502. Confirmations are handled locally by the booking state machine.
 
-The demo catalog is configured in Python. Availability, customer-scoped bookings and cancellation status are read from SQLite. Availability excludes overlaps for the selected professional and the current customer. The final insert checks for overlaps with an atomic SQLite transaction. A new message invalidates a pending confirmation unless it explicitly confirms the proposal. Successful confirmations consume their proposal. When the original request ID is reused, the server replays its reply.
+The optional JSON catalog replaces the built-in demo services and professionals. Availability, customer-scoped bookings and cancellation status are read from SQLite. Availability excludes overlaps for the selected professional and the current customer. The final insert checks for overlaps with an atomic SQLite transaction. A new message invalidates a pending confirmation unless it explicitly confirms the proposal. Successful confirmations consume their proposal. When the original request ID is reused, the server replays its reply.
 
 For a weekday such as **sexta**, the assistant selects the next matching calendar day, including today if it matches. It asks for clarification when multiple date references conflict or a spoken time such as **sete e meia** lacks a day period. Time parsing covers common phrases such as **sete e meia da noite**, and cancellation by date or time requires the customer to supply an appointment number.
 

@@ -1,19 +1,15 @@
 import os
 import re
-import unicodedata
 from datetime import timedelta, date
 from sqlite3 import Connection
 from time import perf_counter
 from typing import Literal
 
-from pydantic import BaseModel, Field, StrictInt, field_validator
+from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator
 from . import telemetry
 from .handoff import REQUEST as HANDOFF_REQUEST
-from .booking import BUSINESS, SERVICES, PROS, BookingError, now
-
-
-def normalize(s):
-    return ''.join(c for c in unicodedata.normalize('NFD',s.lower()) if unicodedata.category(c)!='Mn').strip()
+from .booking import BUSINESS, BookingError, now
+from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
 
 
 CONFIRMATION = re.compile(r'(sim|confirmo|confirmar|pode marcar|pode confirmar|ok|yes)[.! ]*')
@@ -29,6 +25,7 @@ BUSINESS_INFO_QUESTION = re.compile(
     r'qual (?:e )?(?:o )?horario de funcionamento'
     r'|quais (?:sao )?(?:os )?servicos(?: voces oferecem)?'
     r'|que horas (?:abrem?|fecham?)'
+    r'|quais (?:sao )?(?:os )?(?:barbeiros|profissionais)(?: (?:atendem|voces tem))?'
     rf'|(?:voces? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
     rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
     r')[.!? ]*'
@@ -100,7 +97,7 @@ def _offered_slots(value: object) -> list[dict[str, str]]:
     for slot in value:
         if not (
             isinstance(slot, dict)
-            and slot.get('professional') in PROS
+            and isinstance(slot.get('professional'), str)
             and isinstance(slot.get('time'), str)
             and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', slot['time'])
         ):
@@ -108,12 +105,12 @@ def _offered_slots(value: object) -> list[dict[str, str]]:
     return value
 
 
-def clock_fields(message: str) -> dict[str, str | bool]:
+def clock_fields(message: str, professionals: tuple[str, ...] = ()) -> dict[str, str | bool]:
     numeric = NUMERIC_TIME.search(message)
     spoken = SPOKEN_TIME.search(message) if numeric is None else None
     if spoken and spoken.start('hour') == 0:
-        professionals = '|'.join(professional.lower() for professional in PROS)
-        if not re.fullmatch(rf'(?: com (?:{professionals}))?[.!? ]*', message[spoken.end():]):
+        names = '|'.join(re.escape(normalize(name)) for name in professionals)
+        if not re.fullmatch(rf'(?: com (?:{names}))?[.!? ]*', message[spoken.end():]):
             spoken = None
 
     match = numeric or spoken
@@ -197,7 +194,7 @@ def grounded_booking(direct: dict, model: dict[str, str | int], message: str) ->
     return fields
 
 
-def parse_demo(message):
+def parse_demo(message: str, catalog: Catalog = DEFAULT_CATALOG) -> dict:
     s=normalize(message)
     out={}
     if CONFIRMATION.fullmatch(s): return {'intent':'confirm'}
@@ -211,19 +208,28 @@ def parse_demo(message):
     if re.search(r'meus agendamentos|minhas reservas|meus horarios',s): return {'intent':'list'}
     if HANDOFF_REQUEST.fullmatch(s): return {'intent':'handoff'}
     if re.search(r'preco|quanto|\bqnt\b|valor|servicos|endereco|funcionamento|localiza|abre|fecha',s) and not re.search(r'amanha|hoje|\bhj\b|agendar|marcar|depois|horario dispon',s): return {'intent':'info'}
-    if 'combo' in s or ('barba' in s and ('cabelo' in s or 'cort' in s)): out['service']='combo'
-    elif 'barba' in s: out['service']='barba'
-    elif 'cort' in s or 'cabelo' in s: out['service']='corte'
-    for p in PROS:
-        if p.lower() in s: out['professional']=p
+    service = catalog.explicit_service(s) if catalog is not DEFAULT_CATALOG else None
+    if service is None:
+        if 'combo' in s or ('barba' in s and ('cabelo' in s or 'cort' in s)):
+            service = 'combo'
+        elif 'barba' in s:
+            service = 'barba'
+        elif 'cort' in s or 'cabelo' in s:
+            service = 'corte'
+    if service in catalog.services:
+        out['service'] = service
+    for name in sorted(catalog.professionals, key=len, reverse=True):
+        if re.search(rf'(?<!\w){re.escape(normalize(name))}(?!\w)', s):
+            out['professional'] = name
+            break
     out.update(calendar_fields(s))
-    out.update(clock_fields(s))
+    out.update(clock_fields(s, catalog.professionals))
     if out or re.search(r'agend|marcar|dispon|horario|reserv',s): out['intent']='book'
     else: out['intent']='unknown'
     return out
 
 
-def _standalone_booking(message: str) -> dict[str, str | bool] | None:
+def _standalone_booking(message: str, catalog: Catalog) -> dict[str, str | bool] | None:
     text = message.rstrip('.!? ')
     if re.fullmatch(r'(?:opa, )?tem (?:horario|vaga) (?:hj|hoje)', text):
         return {'intent': 'book', **calendar_fields(text)}
@@ -237,7 +243,7 @@ def _standalone_booking(message: str) -> dict[str, str | bool] | None:
         text,
     )
     if service:
-        return parse_demo(service[1])
+        return parse_demo('quero agendar ' + service[1], catalog)
     return None
 
 
@@ -360,12 +366,16 @@ def _usage_tokens(usage: object, field: str) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def info(hours: str = BUSINESS['hours']) -> str:
-    return f"{BUSINESS['name']} — {hours}.\n"+'\n'.join(f"• {v['name']}: R$ {v['price']} ({v['minutes']} min)" for v in SERVICES.values())+'\n'+BUSINESS['address']+'\nProfissionais: Lucas e Pedro.'
+def info(hours: str = BUSINESS['hours'], catalog: Catalog = DEFAULT_CATALOG) -> str:
+    services = '\n'.join(
+        f'• {service.name}: R$ {service.price} ({service.minutes} min)' for service in catalog.services.values()
+    )
+    professionals = ' e '.join(catalog.professionals)
+    return f"{BUSINESS['name']} — {hours}.\n{services}\n{BUSINESS['address']}\nProfissionais: {professionals}."
 
 
-def describe(a):
-    return f"#{a['id']} — {SERVICES[a['service']]['name']} com {a['professional']} em {a['start_at'][:10]} às {a['start_at'][11:16]} — R$ {a['price']} ({'confirmado' if a['status']=='confirmed' else 'cancelado'})"
+def describe(a, catalog: Catalog) -> str:
+    return f"#{a['id']} — {catalog.service_name(a['service'])} com {a['professional']} em {a['start_at'][:10]} às {a['start_at'][11:16]} — R$ {a['price']} ({'confirmado' if a['status']=='confirmed' else 'cancelado'})"
 
 
 class Agent:
@@ -390,13 +400,20 @@ class Agent:
         # Only deterministic recognition can authorize a confirmation.
         normalized = normalize(message)
         business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
-        standalone = _reschedule_request(normalized) or _standalone_booking(normalized)
-        direct = {'intent': 'info'} if business_question else standalone or parse_demo(message)
+        catalog = self.store.catalog
+        standalone = _reschedule_request(normalized) or _standalone_booking(normalized, catalog)
+        direct = {'intent': 'info'} if business_question else standalone or parse_demo(message, catalog)
+        named_professional = direct.get('professional')
+        professional_choice = named_professional and re.fullmatch(
+            rf'(?:pode ser )?(?:com )?{re.escape(normalize(named_professional))}[.!? ]*', normalized,
+        )
+        catalog_request = (catalog is not DEFAULT_CATALOG and direct['intent'] == 'book'
+                           and (catalog.explicit_service(normalized) is not None or professional_choice))
         explicit_price = direct['intent'] == 'info' and re.search(
             r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
         )
         if (direct['intent'] in ('confirm', 'reset', 'handoff') or direct.get('follow_up')
-                or business_question or standalone is not None or explicit_price or self.mode == 'demo'):
+                or business_question or standalone is not None or explicit_price or catalog_request or self.mode == 'demo'):
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
             if direct['intent'] == 'confirm':
@@ -410,7 +427,10 @@ class Agent:
                 'intent': 'cancel', 'appointment_id': appointment_reference(normalize(message)),
             }
         if parsed['intent'] == 'book':
-            return grounded_booking(direct, parsed, normalize(message))
+            booking = grounded_booking(direct, parsed, normalized)
+            if booking.get('service') not in catalog.services:
+                booking.pop('service', None)
+            return booking
         if parsed['intent'] == 'confirm':
             return {'intent': 'needs_explicit_confirmation'}
         if parsed['intent'] == 'handoff':
@@ -419,6 +439,7 @@ class Agent:
 
     def apply(self, customer_id: str, parsed: dict, state: dict, *, db: Connection | None = None) -> str:
         intent = parsed.get('intent')
+        catalog = self.store.catalog
         offered = _offered_slots(state.pop('offered_slots', None))
         proposed_time = state.get('time') if state.get('pending_book') else None
         if intent != 'confirm':
@@ -429,13 +450,13 @@ class Agent:
             return 'Para confirmar, responda exatamente “sim” ou “confirmar”.'
         if intent=='reset':
             state.clear(); return 'Tudo bem. Como posso ajudar?'
-        if intent=='info': return info(self.store.schedule.hours)
+        if intent=='info': return info(self.store.schedule.hours, catalog)
         if intent in ('handoff', 'clarify_handoff'):
             telemetry.conversation_event('clarification')
             return 'Quer atendimento humano? Envie “quero falar com um atendente”.'
         if intent=='list':
             rows=self.store.list(customer_id, db=db)
-            return '\n'.join(map(describe,rows)) if rows else 'Você ainda não tem agendamentos.'
+            return '\n'.join(describe(row, catalog) for row in rows) if rows else 'Você ainda não tem agendamentos.'
         if intent == 'reschedule':
             state.clear()
             appointment_id = parsed.get('appointment_id')
@@ -453,7 +474,7 @@ class Agent:
                 if len(candidates) > 1:
                     telemetry.conversation_event('clarification')
                     return 'Qual agendamento quer alterar? Use “reagendar #” seguido do número.\n' + '\n'.join(
-                        describe(row) for row in candidates[:10]
+                        describe(row, catalog) for row in candidates[:10]
                     )
                 found = candidates[0] if candidates else None
             if found is None:
@@ -462,7 +483,7 @@ class Agent:
                 'reschedule_id': found['id'], 'service': found['service'], 'professional': found['professional'],
                 'original_start': found['start_at'], 'original_professional': found['professional'],
             })
-            return f'Vamos alterar {describe(found)}. Para qual dia e horário você quer mudar?'
+            return f'Vamos alterar {describe(found, catalog)}. Para qual dia e horário você quer mudar?'
         if intent=='cancel':
             appointment_id=parsed.get('appointment_id')
             if not isinstance(appointment_id, int) or isinstance(appointment_id, bool):
@@ -473,7 +494,7 @@ class Agent:
             state.clear()
             state['pending_cancel'] = appointment_id
             telemetry.confirmation_result('required')
-            return f'Cancelar {describe(found)}? Responda “sim” para confirmar.'
+            return f'Cancelar {describe(found, catalog)}? Responda “sim” para confirmar.'
         if intent == 'confirm':
             if 'pending_cancel' in state:
                 try:
@@ -491,7 +512,8 @@ class Agent:
             if moving_id is not None and state.get('pending_book') and not parsed.get('move_confirmation'):
                 telemetry.conversation_event('clarification')
                 return 'Para alterar o agendamento, responda “sim” para confirmar.'
-            if not state.pop('pending_book', None):
+            proposal = state.pop('pending_book', None)
+            if not proposal:
                 telemetry.confirmation_result('no_proposal')
                 telemetry.conversation_event('clarification')
                 return 'Ainda não há um agendamento para confirmar. Qual serviço deseja?'
@@ -502,8 +524,15 @@ class Agent:
                         original_start=state['original_start'], original_professional=state['original_professional'], db=db,
                     )
                 else:
+                    try:
+                        quote = BookingTerms.model_validate(proposal)
+                    except ValidationError:
+                        state.pop('time', None)
+                        telemetry.confirmation_result('rejected')
+                        return 'Preciso atualizar a proposta. Qual horário você prefere?'
                     appointment = self.store.book(
-                        customer_id, state['service'], state['day'], state['professional'], state['time'], db=db,
+                        customer_id, state['service'], state['day'], state['professional'], state['time'],
+                        quote=quote, db=db,
                     )
             except BookingError as exc:
                 state.pop('time', None)
@@ -514,12 +543,12 @@ class Agent:
                 raise
             state.clear()
             title = 'Agendamento alterado!' if moving_id is not None else 'Agendamento confirmado!'
-            reply = title + '\n' + describe(appointment)
+            reply = title + '\n' + describe(appointment, catalog)
             telemetry.confirmation_result('success')
             return reply
         if intent != 'book':
             telemetry.conversation_event('unsupported')
-            return 'Olá! Posso consultar preços, agendar corte ou barba, listar ou cancelar seus horários. Qual serviço você deseja?'
+            return 'Olá! Posso consultar preços, agendar um serviço, listar ou cancelar seus horários. Qual serviço você deseja?'
         moving = None
         if state.get('reschedule_id') is not None:
             moving = self.store.future_appointment(customer_id, state['reschedule_id'], db=db)
@@ -582,17 +611,21 @@ class Agent:
         if parsed.get('ambiguous_time'):
             telemetry.conversation_event('clarification')
             return 'Pode informar o horário no formato de 24 horas, como 19h30?'
-        if state.get('service') not in SERVICES:
+        if moving is None and state.get('service') not in catalog.services:
             state.pop('service', None)
             telemetry.conversation_event('clarification')
-            return 'Qual serviço deseja: corte, barba ou cabelo e barba?'
+            names = ', '.join(service.name for service in catalog.services.values())
+            return f'Qual serviço deseja? Temos {names}.'
         if not state.get('day'):
             telemetry.conversation_event('clarification')
             return 'Para qual dia? Pode dizer hoje, amanhã ou uma data (DD/MM).'
-        if state.get('professional') and state['professional'] not in PROS:
-            state.pop('professional', None)
-            telemetry.conversation_event('clarification')
-            return 'Temos Lucas e Pedro. Qual profissional prefere?'
+        if state.get('professional'):
+            professional = catalog.professional(state['professional'])
+            if professional is None:
+                state.pop('professional', None)
+                telemetry.conversation_event('clarification')
+                return f"Temos {' e '.join(catalog.professionals)}. Qual profissional prefere?"
+            state['professional'] = professional
         try:
             slots = self.store.available(
                 state['service'], state['day'], state.get('professional'),
@@ -606,7 +639,7 @@ class Agent:
             return str(exc)
         if moving and state['day'] == moving['start_at'][:10]:
             slots = [slot for slot in slots if (slot['time'], slot['professional']) !=
-                     (moving['start_at'][11:16], moving['professional'])]
+                     (moving['start_at'][11:16], catalog.professional(moving['professional']))]
         if before is not None:
             slots = [slot for slot in slots if slot['time'] < before]
         if excluded is not None:
@@ -614,7 +647,7 @@ class Agent:
         if state.get('time'):
             choices = [slot for slot in slots if slot['time'] == state['time']]
             if selected is not None:
-                choices = [slot for slot in choices if slot['professional'] == selected['professional']]
+                choices = [slot for slot in choices if normalize(slot['professional']) == normalize(selected['professional'])]
             if len(choices) > 1 and follow_up != 'any_professional':
                 telemetry.conversation_event('clarification')
                 offered_choices = choices[:MAX_OFFERED_SLOTS]
@@ -624,14 +657,16 @@ class Agent:
             if choices:
                 slot = choices[0]
                 state['professional'] = slot['professional']
-                state['pending_book'] = True
                 telemetry.confirmation_result('required')
-                service = SERVICES[state['service']]
                 if moving:
+                    state['pending_book'] = True
                     return (f"Alterar #{moving['id']} de {moving['start_at'][:10]} às {moving['start_at'][11:16]} "
                             f"com {moving['professional']} para {state['day']} às {slot['time']} "
                             f"com {slot['professional']}? Responda “sim” para confirmar.")
-                return f"Confirmar {service['name']} com {slot['professional']} no dia {state['day']} às {slot['time']}, por R$ {service['price']}? Responda “sim” para confirmar."
+                service = catalog.services[state['service']]
+                state['pending_book'] = service.terms().model_dump()
+                return (f"Confirmar {service.name} com {slot['professional']} no dia {state['day']} às {slot['time']}, "
+                        f"por R$ {service.price} ({service.minutes} min)? Responda “sim” para confirmar.")
             state.pop('time', None)
             if follow_up == 'same_professional':
                 state.pop('professional', None)
