@@ -2,9 +2,9 @@ import os
 import logging
 from pathlib import Path
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from dotenv import load_dotenv
 from .booking import BookingStore, BUSINESS
 from .agent import Agent
@@ -18,6 +18,10 @@ class Message(BaseModel):
     session_id: UUID
     message: str = Field(min_length=1,max_length=1000)
     request_id: UUID | None = None
+
+
+class HandoffResolution(BaseModel):
+    ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
 
 
 def create_app(db_path=None, mode=None):
@@ -53,6 +57,27 @@ def create_app(db_path=None, mode=None):
     def appointments():
         # Local demo only, intentionally no authentication. Do not expose publicly.
         return {'appointments':[{k:v for k,v in a.items() if k!='customer_id'} for a in store.list()]}
+    def require_local_dashboard(request: Request) -> None:
+        loopback = {'localhost', '127.0.0.1', '::1'}
+        if (request.client is None or request.client.host not in loopback
+                or request.url.hostname not in loopback):
+            raise HTTPException(403, 'A fila está disponível apenas no painel local.')
+        origin = request.headers.get('origin')
+        if origin is not None and origin != str(request.base_url).rstrip('/'):
+            raise HTTPException(403, 'Origem inválida.')
+
+    @app.get('/api/handoffs')
+    def open_handoffs(request: Request):
+        require_local_dashboard(request)
+        return {'requests': conversations.handoffs.open_requests()}
+
+    @app.post('/api/handoffs/resolve', status_code=204)
+    def resolve_handoff(body: HandoffResolution, request: Request):
+        require_local_dashboard(request)
+        if not conversations.handoffs.resolve(body.ticket_id):
+            raise HTTPException(404, 'Pedido de atendimento não encontrado.')
+        return Response(status_code=204)
+
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app
 

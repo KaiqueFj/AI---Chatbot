@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, StrictInt, field_validator
 from . import telemetry
+from .handoff import REQUEST as HANDOFF_REQUEST
 from .booking import BUSINESS, SERVICES, PROS, BookingError, now
 
 
@@ -208,7 +209,7 @@ def parse_demo(message):
     if re.search(r'\b(?:cancel|desmarc)\w*\b', s):
         return {'intent': 'cancel', 'appointment_id': appointment_reference(s)}
     if re.search(r'meus agendamentos|minhas reservas|meus horarios',s): return {'intent':'list'}
-    if re.search(r'atendente|humano|falar com alguem',s): return {'intent':'handoff'}
+    if HANDOFF_REQUEST.fullmatch(s): return {'intent':'handoff'}
     if re.search(r'preco|quanto|\bqnt\b|valor|servicos|endereco|funcionamento|localiza|abre|fecha',s) and not re.search(r'amanha|hoje|\bhj\b|agendar|marcar|depois|horario dispon',s): return {'intent':'info'}
     if 'combo' in s or ('barba' in s and ('cabelo' in s or 'cort' in s)): out['service']='combo'
     elif 'barba' in s: out['service']='barba'
@@ -237,6 +238,23 @@ def _standalone_booking(message: str) -> dict[str, str | bool] | None:
     )
     if service:
         return parse_demo(service[1])
+    return None
+
+
+def _reschedule_request(message: str) -> dict | None:
+    text = message.rstrip('.!? ')
+    direct = re.fullmatch(r'(?:quero |preciso )?(?:reagendar|remarcar)(?:\s+#?(\d{1,19}))?', text)
+    if direct:
+        number = int(direct[1]) if direct[1] else None
+        if number is None or 0 < number <= 2**63 - 1:
+            return {'intent': 'reschedule', 'appointment_id': number}
+    natural = re.fullmatch(
+        rf'(?:quero |preciso )?(?:mudar|reagendar|remarcar) (?:meu horario|meu agendamento)'
+        rf'(?: (?:de |da |do )?(hoje|hj|amanha|depois de amanha|{"|".join(WEEKDAYS)}))?',
+        text,
+    )
+    if natural:
+        return {'intent': 'reschedule', **(calendar_fields(natural[1]) if natural[1] else {})}
     return None
 
 
@@ -372,15 +390,17 @@ class Agent:
         # Only deterministic recognition can authorize a confirmation.
         normalized = normalize(message)
         business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
-        standalone = _standalone_booking(normalized)
+        standalone = _reschedule_request(normalized) or _standalone_booking(normalized)
         direct = {'intent': 'info'} if business_question else standalone or parse_demo(message)
         explicit_price = direct['intent'] == 'info' and re.search(
             r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
         )
-        if (direct['intent'] in ('confirm', 'reset') or direct.get('follow_up')
+        if (direct['intent'] in ('confirm', 'reset', 'handoff') or direct.get('follow_up')
                 or business_question or standalone is not None or explicit_price or self.mode == 'demo'):
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
+            if direct['intent'] == 'confirm':
+                direct['move_confirmation'] = re.fullmatch(r'(sim|confirmo|confirmar|pode confirmar)[.! ]*', normalized) is not None
             return direct
 
         parsed = parse_ai(message, self.mode)
@@ -393,6 +413,8 @@ class Agent:
             return grounded_booking(direct, parsed, normalize(message))
         if parsed['intent'] == 'confirm':
             return {'intent': 'needs_explicit_confirmation'}
+        if parsed['intent'] == 'handoff':
+            return {'intent': 'clarify_handoff'}
         return parsed
 
     def apply(self, customer_id: str, parsed: dict, state: dict, *, db: Connection | None = None) -> str:
@@ -408,10 +430,39 @@ class Agent:
         if intent=='reset':
             state.clear(); return 'Tudo bem. Como posso ajudar?'
         if intent=='info': return info()
-        if intent=='handoff': return 'Atendimento humano solicitado. Nesta demonstração não há equipe conectada.'
+        if intent in ('handoff', 'clarify_handoff'):
+            telemetry.conversation_event('clarification')
+            return 'Quer atendimento humano? Envie “quero falar com um atendente”.'
         if intent=='list':
             rows=self.store.list(customer_id, db=db)
             return '\n'.join(map(describe,rows)) if rows else 'Você ainda não tem agendamentos.'
+        if intent == 'reschedule':
+            state.clear()
+            appointment_id = parsed.get('appointment_id')
+            if appointment_id is not None:
+                found = self.store.future_appointment(customer_id, appointment_id, db=db)
+            else:
+                day = parsed.get('day')
+                if day == 'invalid':
+                    return 'Informe a data do agendamento ou use “reagendar #” seguido do número.'
+                candidates = [
+                    row for row in self.store.list(customer_id, db=db)
+                    if row['status'] == 'confirmed' and row['start_at'] > now().isoformat()
+                    and (not day or row['start_at'].startswith(day + 'T'))
+                ]
+                if len(candidates) > 1:
+                    telemetry.conversation_event('clarification')
+                    return 'Qual agendamento quer alterar? Use “reagendar #” seguido do número.\n' + '\n'.join(
+                        describe(row) for row in candidates[:10]
+                    )
+                found = candidates[0] if candidates else None
+            if found is None:
+                return 'Não encontrei um agendamento futuro confirmado para alterar. Consulte “meus agendamentos”.'
+            state.update({
+                'reschedule_id': found['id'], 'service': found['service'], 'professional': found['professional'],
+                'original_start': found['start_at'], 'original_professional': found['professional'],
+            })
+            return f'Vamos alterar {describe(found)}. Para qual dia e horário você quer mudar?'
         if intent=='cancel':
             appointment_id=parsed.get('appointment_id')
             if not isinstance(appointment_id, int) or isinstance(appointment_id, bool):
@@ -436,14 +487,24 @@ class Agent:
                 state.clear()
                 telemetry.confirmation_result('success')
                 return 'Agendamento cancelado.'
+            moving_id = state.get('reschedule_id')
+            if moving_id is not None and state.get('pending_book') and not parsed.get('move_confirmation'):
+                telemetry.conversation_event('clarification')
+                return 'Para alterar o agendamento, responda “sim” para confirmar.'
             if not state.pop('pending_book', None):
                 telemetry.confirmation_result('no_proposal')
                 telemetry.conversation_event('clarification')
                 return 'Ainda não há um agendamento para confirmar. Qual serviço deseja?'
             try:
-                appointment = self.store.book(
-                    customer_id, state['service'], state['day'], state['professional'], state['time'], db=db,
-                )
+                if moving_id is not None:
+                    appointment = self.store.reschedule(
+                        customer_id, moving_id, state['day'], state['professional'], state['time'],
+                        original_start=state['original_start'], original_professional=state['original_professional'], db=db,
+                    )
+                else:
+                    appointment = self.store.book(
+                        customer_id, state['service'], state['day'], state['professional'], state['time'], db=db,
+                    )
             except BookingError as exc:
                 state.pop('time', None)
                 telemetry.confirmation_result('rejected')
@@ -452,12 +513,22 @@ class Agent:
                 telemetry.confirmation_result('storage_error')
                 raise
             state.clear()
-            reply = 'Agendamento confirmado!\n' + describe(appointment)
+            title = 'Agendamento alterado!' if moving_id is not None else 'Agendamento confirmado!'
+            reply = title + '\n' + describe(appointment)
             telemetry.confirmation_result('success')
             return reply
         if intent != 'book':
             telemetry.conversation_event('unsupported')
             return 'Olá! Posso consultar preços, agendar corte ou barba, listar ou cancelar seus horários. Qual serviço você deseja?'
+        moving = None
+        if state.get('reschedule_id') is not None:
+            moving = self.store.future_appointment(customer_id, state['reschedule_id'], db=db)
+            if (moving is None or moving['start_at'] != state['original_start']
+                    or moving['professional'] != state['original_professional']):
+                state.clear()
+                return 'O agendamento original não está mais disponível para alteração. Envie um novo pedido.'
+            if parsed.get('service') and parsed['service'] != moving['service']:
+                return 'A alteração mantém o serviço original. Informe outro dia ou horário, ou diga “recomeçar”.'
         follow_up = parsed.get('follow_up')
         selected = None
         before = None
@@ -526,11 +597,16 @@ class Agent:
             slots = self.store.available(
                 state['service'], state['day'], state.get('professional'),
                 None if state.get('time') else state.get('after'), customer_id=customer_id, db=db,
+                exclude_id=moving['id'] if moving else None,
+                duration=self.store.duration(moving) if moving else None,
             )
         except BookingError as exc:
             state.pop('day', None)
             state.pop('after', None)
             return str(exc)
+        if moving and state['day'] == moving['start_at'][:10]:
+            slots = [slot for slot in slots if (slot['time'], slot['professional']) !=
+                     (moving['start_at'][11:16], moving['professional'])]
         if before is not None:
             slots = [slot for slot in slots if slot['time'] < before]
         if excluded is not None:
@@ -551,6 +627,10 @@ class Agent:
                 state['pending_book'] = True
                 telemetry.confirmation_result('required')
                 service = SERVICES[state['service']]
+                if moving:
+                    return (f"Alterar #{moving['id']} de {moving['start_at'][:10]} às {moving['start_at'][11:16]} "
+                            f"com {moving['professional']} para {state['day']} às {slot['time']} "
+                            f"com {slot['professional']}? Responda “sim” para confirmar.")
                 return f"Confirmar {service['name']} com {slot['professional']} no dia {state['day']} às {slot['time']}, por R$ {service['price']}? Responda “sim” para confirmar."
             state.pop('time', None)
             if follow_up == 'same_professional':

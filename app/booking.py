@@ -94,7 +94,7 @@ class BookingStore:
         if not today <= d <= today + timedelta(days=60):
             raise BookingError('Escolha uma data entre hoje e os próximos 60 dias.')
         return d
-    def available(self, service, day, professional=None, after=None, *, customer_id=None, db: sqlite3.Connection | None = None):
+    def available(self, service, day, professional=None, after=None, *, customer_id=None, db: sqlite3.Connection | None = None, exclude_id: int | None = None, duration: timedelta | None = None):
         d = self.bounds(service, day)
         if professional and professional not in PROS: raise BookingError('Profissional inválido.')
         if d.weekday() == 6: return []
@@ -105,10 +105,10 @@ class BookingStore:
         else: minimum = time(9)
         start = datetime.combine(d, time(9))
         close = datetime.combine(d, time(20))
-        duration = timedelta(minutes=SERVICES[service]['minutes'])
+        duration = duration or timedelta(minutes=SERVICES[service]['minutes'])
         slots = []
         with self.connect(db=db) as db:
-            rows = db.execute("SELECT professional,customer_id,start_at,end_at FROM appointments WHERE status='confirmed' AND start_at < ? AND end_at > ?",(close.isoformat(), start.isoformat())).fetchall()
+            rows = db.execute("SELECT professional,customer_id,start_at,end_at FROM appointments WHERE status='confirmed' AND start_at < ? AND end_at > ? AND id IS NOT ?",(close.isoformat(), start.isoformat(), exclude_id)).fetchall()
         while start + duration <= close:
             end = start + duration
             if start > now() and start.time() >= minimum:
@@ -117,33 +117,84 @@ class BookingStore:
                         slots.append({'time':start.strftime('%H:%M'),'professional':p})
             start += timedelta(minutes=30)
         return slots
+    def _validate_slot(self, service, day, professional, hour, duration=None):
+        d = self.bounds(service, day)
+        if professional not in PROS:
+            raise BookingError('Profissional inválido.')
+        try:
+            t = time.fromisoformat(hour)
+        except (ValueError, TypeError):
+            raise BookingError('Horário inválido.') from None
+        start = datetime.combine(d, t)
+        end = start + (duration or timedelta(minutes=SERVICES[service]['minutes']))
+        if (d.weekday() == 6 or t.tzinfo or t.minute not in (0, 30) or t.second or t.microsecond
+                or t < time(9) or end > datetime.combine(d, time(20)) or start <= now()):
+            raise BookingError('Horário fora do expediente ou indisponível.')
+        return start.isoformat(), end.isoformat()
+
+    @staticmethod
+    def _check_overlap(db, customer_id, service, professional, start, end, exclude_id=None):
+        existing = db.execute(
+            """
+            SELECT customer_id, service, professional, start_at
+            FROM appointments
+            WHERE status='confirmed' AND (professional=? OR customer_id=?)
+                AND start_at < ? AND end_at > ? AND id IS NOT ?
+            """,
+            (professional, customer_id, end, start, exclude_id),
+        ).fetchall()
+        if existing:
+            exact = (customer_id, service, professional, start)
+            error = BookingDuplicate if any(tuple(row) == exact for row in existing) else BookingConflict
+            raise error('Esse horário acabou de ficar indisponível. Escolha outro.')
+
     def book(self, customer_id, service, day, professional, hour, *, db: sqlite3.Connection | None = None):
         with _measure_booking('book'):
-            d = self.bounds(service, day)
-            if professional not in PROS: raise BookingError('Profissional inválido.')
-            try: t = time.fromisoformat(hour)
-            except (ValueError, TypeError): raise BookingError('Horário inválido.')
-            start = datetime.combine(d,t)
-            end = start + timedelta(minutes=SERVICES[service]['minutes'])
-            if d.weekday()==6 or t.tzinfo or t.minute not in (0,30) or t.second or t.microsecond or t < time(9) or end > datetime.combine(d,time(20)) or start <= now():
-                raise BookingError('Horário fora do expediente ou indisponível.')
-            # Serialize competing writers: check and insert in the same transaction.
+            start, end = self._validate_slot(service, day, professional, hour)
             with self.connect(write=True, db=db) as db:
-                existing = db.execute(
-                    """
-                    SELECT customer_id, service, professional, start_at
-                    FROM appointments
-                    WHERE status='confirmed' AND (professional=? OR customer_id=?)
-                        AND start_at < ? AND end_at > ?
-                    """,
-                    (professional, customer_id, end.isoformat(), start.isoformat()),
-                ).fetchall()
-                if existing:
-                    exact_match = (customer_id, service, professional, start.isoformat())
-                    error = BookingDuplicate if any(tuple(row) == exact_match for row in existing) else BookingConflict
-                    raise error('Esse horário acabou de ficar indisponível. Escolha outro.')
-                cursor = db.execute('INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',(customer_id,service,professional,start.isoformat(),end.isoformat(),SERVICES[service]['price']))
-                return dict(db.execute('SELECT * FROM appointments WHERE id=?',(cursor.lastrowid,)).fetchone())
+                self._check_overlap(db, customer_id, service, professional, start, end)
+                cursor = db.execute(
+                    'INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',
+                    (customer_id, service, professional, start, end, SERVICES[service]['price']),
+                )
+                return dict(db.execute('SELECT * FROM appointments WHERE id=?', (cursor.lastrowid,)).fetchone())
+
+    def future_appointment(
+        self, customer_id: str, appointment_id: int, *, db: sqlite3.Connection | None = None,
+    ) -> dict | None:
+        with self.connect(db=db) as connection:
+            row = connection.execute(
+                """SELECT * FROM appointments WHERE customer_id=? AND id=?
+                   AND status='confirmed' AND start_at>?""",
+                (customer_id, appointment_id, now().isoformat()),
+            ).fetchone()
+        return dict(row) if row is not None else None
+
+    @staticmethod
+    def duration(appointment: dict) -> timedelta:
+        return datetime.fromisoformat(appointment['end_at']) - datetime.fromisoformat(appointment['start_at'])
+
+    def reschedule(
+        self, customer_id: str, appointment_id: int, day: str, professional: str, hour: str,
+        *, original_start: str, original_professional: str, db: sqlite3.Connection | None = None,
+    ) -> dict:
+        with _measure_booking('reschedule'), self.connect(write=True, db=db) as connection:
+            appointment = self.future_appointment(customer_id, appointment_id, db=connection)
+            if (appointment is None or appointment['start_at'] != original_start
+                    or appointment['professional'] != original_professional):
+                raise BookingError('O agendamento original não está mais disponível para alteração.')
+            start, end = self._validate_slot(
+                appointment['service'], day, professional, hour, self.duration(appointment),
+            )
+            if (start, professional) == (original_start, original_professional):
+                raise BookingError('Escolha um novo horário ou profissional.')
+            self._check_overlap(connection, customer_id, appointment['service'], professional, start, end, appointment_id)
+            connection.execute(
+                'UPDATE appointments SET professional=?, start_at=?, end_at=? WHERE id=? AND customer_id=?',
+                (professional, start, end, appointment_id, customer_id),
+            )
+            return dict(connection.execute('SELECT * FROM appointments WHERE id=?', (appointment_id,)).fetchone())
+
     def last_past_professional(
         self, customer_id: str, *, db: sqlite3.Connection | None = None,
     ) -> str | None:

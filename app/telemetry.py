@@ -13,7 +13,7 @@ from uuid import uuid4
 
 
 BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 45, 60)
-ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/health',
+ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/health', '/api/handoffs', '/api/handoffs/resolve',
                     '/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc'))
 STATIC = frozenset(('/', '/index.html', '/app.js', '/style.css'))
 HTTP_LABELS = (
@@ -29,10 +29,10 @@ AI_RESULT = (*AI_LABELS, ('outcome', frozenset((
 ))))
 TURN_RESULT = (('outcome', frozenset(('success', 'replay', 'conflict', 'provider_error', 'storage_error'))),)
 BOOKING_RESULT = (
-    ('operation', frozenset(('book', 'cancel'))),
+    ('operation', frozenset(('book', 'cancel', 'reschedule'))),
     ('outcome', frozenset(('success', 'conflict', 'duplicate', 'rejected', 'storage_error'))),
 )
-STAGES = frozenset(('empty', 'collecting', 'pending_booking', 'pending_cancellation'))
+STAGES = frozenset(('empty', 'collecting', 'pending_booking', 'pending_cancellation', 'pending_reschedule'))
 SPECS = {
     'api_requests_total': ('counter', 'Completed HTTP requests.', (*HTTP_LABELS, (
         'status', frozenset(str(code) for code in range(100, 600)),
@@ -50,7 +50,7 @@ SPECS = {
     'conversation_turns_total': ('counter', 'Conversation turn outcomes.', TURN_RESULT),
     'conversation_turn_duration_seconds': ('histogram', 'Conversation duration including lock wait.', TURN_RESULT),
     'conversation_intents_total': ('counter', 'Interpreted conversation intents.', (
-        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'list', 'handoff', 'unknown',
+        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'unknown',
                              'needs_explicit_confirmation'))),
         ('source', frozenset(('provider', 'deterministic'))),
     )),
@@ -60,8 +60,8 @@ SPECS = {
     'conversation_state_transitions_total': ('counter', 'Persisted conversation state transitions.', (
         ('from_state', STAGES), ('to_state', STAGES),
     )),
-    'booking_operations_total': ('counter', 'Booking and cancellation outcomes.', BOOKING_RESULT),
-    'booking_operation_duration_seconds': ('histogram', 'Booking and cancellation operation duration.', BOOKING_RESULT),
+    'booking_operations_total': ('counter', 'Booking, cancellation and rescheduling outcomes.', BOOKING_RESULT),
+    'booking_operation_duration_seconds': ('histogram', 'Appointment operation duration.', BOOKING_RESULT),
     'booking_confirmations_total': ('counter', 'Confirmation outcomes.', (
         ('outcome', frozenset(('required', 'no_proposal', 'success', 'rejected', 'storage_error'))),
     )),

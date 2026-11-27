@@ -1,3 +1,5 @@
+import {addDays, appointmentsByDay, businessToday, formatDay, weekDays} from './calendar.js';
+
 const $=id=>document.getElementById(id);
 const session=localStorage.getItem('barber-ai-session')||crypto.randomUUID();
 localStorage.setItem('barber-ai-session',session);
@@ -10,14 +12,123 @@ async function api(path,options,retryTransport=false){
   };
   const request=read();
   const {res,body}=await (retryTransport?request.catch(()=>read()):request);
+  if(res.status===204)return;
   const data=JSON.parse(body);
   if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Erro na requisição');
   return data;
 }
 function item(title,detail,tag){const el=document.createElement('div');el.className='item';const left=document.createElement('div');const strong=document.createElement('strong');strong.textContent=title;const small=document.createElement('small');small.textContent=detail;left.append(strong,small);const right=document.createElement('span');right.className='status';right.textContent=tag;el.append(left,right);return el;}
 let services={};
-async function refresh(){const {appointments}=await api('/api/appointments');const confirmed=appointments.filter(a=>a.status==='confirmed');$('confirmed').textContent=confirmed.length;$('revenue').textContent=money(confirmed.reduce((n,a)=>n+a.price,0));$('appointments').replaceChildren(...appointments.map(a=>item('#'+a.id+' · '+(services[a.service]?.name||a.service),a.start_at.slice(0,10)+' · '+a.start_at.slice(11,16)+' · '+a.professional,a.status==='confirmed'?'Confirmado':'Cancelado')));if(!appointments.length)$('appointments').textContent='Nenhum agendamento ainda.';}
+let selectedDay=businessToday();
+let appointmentsByDate=new Map();
+let agendaStatus='loading';
+const weekdays=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+
+function renderWeek(){
+  const days=weekDays(selectedDay);
+  const today=businessToday();
+  $('week-range').textContent=formatDay(days[0])+' a '+formatDay(days[6]);
+  const buttons=days.map((day,index)=>{
+    const button=document.createElement('button');
+    const label=document.createElement('span');
+    const number=document.createElement('strong');
+    const count=document.createElement('span');
+    const appointments=appointmentsByDate.get(day)??[];
+    button.type='button';
+    button.dataset.day=day;
+    button.setAttribute('aria-pressed',String(day===selectedDay));
+    if(day===today)button.setAttribute('aria-current','date');
+    button.setAttribute('aria-label',formatDay(day,true)+
+      (agendaStatus==='ready'?', '+appointments.length+' '+(appointments.length===1?'agendamento':'agendamentos'):''));
+    label.textContent=weekdays[index];
+    number.textContent=String(Number(day.slice(-2)));
+    count.className='day-count';
+    count.textContent=agendaStatus==='ready'&&appointments.length?String(appointments.length):'';
+    button.append(label,number,count);
+    button.addEventListener('click',()=>showDay(day));
+    return button;
+  });
+  // Keep keyboard focus on the same day when rerendering the strip.
+  const active=$('calendar-week').contains(document.activeElement)?document.activeElement.dataset.day:null;
+  $('calendar-week').replaceChildren(...buttons);
+  if(active)buttons.find(button=>button.dataset.day===active)?.focus();
+}
+
+function renderAppointments(){
+  $('appointment-day').textContent=formatDay(selectedDay,true);
+  const agenda=$('appointments');
+  if(agendaStatus!=='ready'){
+    agenda.textContent=agendaStatus==='error'?'Não foi possível atualizar a agenda.':'Carregando agenda…';
+    return;
+  }
+  const appointments=appointmentsByDate.get(selectedDay)??[];
+  agenda.replaceChildren(...appointments.map(a=>item(
+    '#'+a.id+' · '+(services[a.service]?.name||a.service),
+    a.start_at.slice(11,16)+' · '+a.professional,
+    a.status==='confirmed'?'Confirmado':'Cancelado',
+  )));
+  if(!appointments.length)agenda.textContent='Nenhum agendamento neste dia.';
+}
+
+function showDay(day){
+  selectedDay=day;
+  renderWeek();
+  renderAppointments();
+}
+
+async function refresh(){
+  try{
+    const {appointments}=await api('/api/appointments');
+    appointmentsByDate=appointmentsByDay(appointments);
+    const confirmed=appointments.filter(a=>a.status==='confirmed');
+    $('confirmed').textContent=confirmed.length;
+    $('revenue').textContent=money(confirmed.reduce((total,a)=>total+a.price,0));
+    agendaStatus='ready';
+  }catch{
+    agendaStatus='error';
+    $('confirmed').textContent='—';
+    $('revenue').textContent='—';
+  }
+  showDay(selectedDay);
+}
+
+$('previous-week').addEventListener('click',()=>showDay(addDays(selectedDay,-7)));
+$('next-week').addEventListener('click',()=>showDay(addDays(selectedDay,7)));
+$('today').addEventListener('click',()=>showDay(businessToday()));
+showDay(selectedDay);
+async function refreshHandoffs(){
+  const queue=$('handoffs');
+  try{
+    const {requests}=await api('/api/handoffs');
+    const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+    queue.replaceChildren(...requests.map(request=>{
+      const entry=item('Pedido #'+request.id,format.format(new Date(request.created_at)),'Pendente');
+      const button=document.createElement('button');
+      button.type='button';
+      button.textContent='Encerrar';
+      button.addEventListener('click',async()=>{
+        button.disabled=true;
+        $('handoff-error').textContent='';
+        try{
+          await api('/api/handoffs/resolve',{
+            method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({ticket_id:request.id}),
+          });
+          await refreshHandoffs();
+        }catch(e){
+          $('handoff-error').textContent=e.message;
+          button.disabled=false;
+        }
+      });
+      entry.append(button);
+      return entry;
+    }));
+    if(!requests.length)queue.textContent='Nenhum pedido pendente.';
+  }catch{
+    queue.textContent='Não foi possível atualizar a fila.';
+  }
+}
 let busy=false;
-async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await refresh().catch(()=>{ $('appointments').textContent='Não foi possível atualizar a agenda.'; });}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
+async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await Promise.all([refreshHandoffs(),refresh()]);}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
-(async()=>{bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');try{const data=await api('/api/business');services=data.business.services;$('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];$('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));await refresh();}catch(e){$('mode').textContent='Offline';bubble(e.message);}})();
+(async()=>{bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');try{const data=await api('/api/business');services=data.business.services;$('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];$('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));await refreshHandoffs();await refresh();}catch(e){$('mode').textContent='Offline';bubble(e.message);}})();

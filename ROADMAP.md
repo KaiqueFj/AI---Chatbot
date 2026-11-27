@@ -18,12 +18,12 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
 - [x] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery. Retain the latest structured options for ordinal selection and recheck each selection against SQLite before confirmation.
 - [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
-- [ ] **Next** — Add atomic appointment rescheduling with ownership, availability checks, and explicit confirmation.
-- [ ] Add a human handoff workflow.
+- [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
+- [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
 
 ## 3. Product experience
 
-- [ ] Improve the responsive chat and add an appointment calendar.
+- [x] Improve the responsive chat and add a weekly appointment calendar with São Paulo dates and a daily list.
 - [ ] Add business configuration for services, professionals, opening hours, and booking rules.
 - [ ] Add customer history, persistent conversation history, and administrative analytics.
 

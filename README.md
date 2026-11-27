@@ -45,7 +45,7 @@ After the assistant lists availability, reply `a primeira opção`, `a segunda o
 - `qualquer barbeiro serve` lets the assistant select an available professional for a time you already gave. If you have given the service and day, it can also list available choices across professionals.
 - `hj` means `hoje`. In AI modes, descriptions such as `aparar as pontas` and `aparar os pelos faciais` can match a haircut or beard trim when the model identifies the corresponding service.
 
-These follow-ups apply to the active draft. Use the appointment number to cancel an existing booking. Rescheduling is planned in the roadmap.
+These follow-ups apply to the active draft. Use the appointment number to cancel or reschedule an existing booking.
 
 ### Correct a draft or reuse a professional
 
@@ -69,6 +69,12 @@ Use PowerShell to run the offline suite.
 
 The suite uses synthetic customers and temporary SQLite databases, including the database initialized when FastAPI is imported. The Portuguese conversation tests exercise the HTTP API and provider-response validation with scripted model replies. They check the replies and persisted rows after corrections, ambiguous requests, malformed responses, and repeated confirmations.
 
+Use Node.js to run the standalone calendar checks.
+
+```powershell
+node --test tests/test_calendar.mjs
+```
+
 To run the live conversation evaluation, start Ollama locally and make sure `qwen2.5:3b` is installed.
 
 ```powershell
@@ -82,10 +88,28 @@ The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar d
 - `POST /api/chat` — `{ "session_id": "UUID", "message": "...", "request_id": "UUID" }`. The request ID is optional.
 - `GET /api/business` — catalog and active mode
 - `GET /api/appointments` — local demo dashboard data
+- `GET /api/handoffs` — pending local handoff requests
+- `POST /api/handoffs/resolve` — close a request by `ticket_id`
 - `GET /api/health` — health check
 - `GET /metrics` — process-local Prometheus metrics
 
 FastAPI passes each browser message to the conversation layer, which calls the agent and commits draft and appointment changes through SQLite. The system serves a single fictional business. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
+
+## Reschedule an appointment
+
+Send `reagendar #1` with the appointment number from `meus agendamentos`. A request such as `preciso mudar meu horário de amanhã` starts the change when that date has exactly one future confirmed appointment in the current session. If there are several, the assistant asks which number to use.
+
+Choose a new day and time. You can also name a different professional. Review the original and proposed slots, then reply `sim`. The update preserves the appointment number, service, price, and duration. SQLite checks ownership and both professional and customer overlaps when committing. The original slot remains booked if the proposed change fails. Reuse the same request ID when retrying a confirmation with an uncertain outcome.
+
+## Browse the appointment calendar
+
+**Agenda** opens on today in São Paulo. Use the arrows to move a week, select a day to see its confirmed and cancelled appointments, and use **Hoje** to return to the current date. The totals above the calendar still cover all confirmed appointments. Booking, rescheduling, and cancellation refresh the calendar without changing the selected day.
+
+## Request human assistance
+
+Send `quero falar com um atendente` or use **Falar com atendente**. The chat returns a ticket number once it has saved the request. The same session gets one open ticket at a time. A new ticket can be opened after the previous one is closed.
+
+In the local dashboard, **Fila de atendimento** shows the ticket number and creation time. An operator can use **Encerrar** to remove the ticket from the pending queue. This demo registers and tracks requests locally. Operator notifications and replies are future work. The queue keeps a session ID internally for deduplication and shows only ticket number and time on the dashboard. Registering a handoff clears any active booking draft. Keep the queue on loopback with synthetic data.
 
 ## Conversation state and retries
 
@@ -128,6 +152,6 @@ The demo catalog is configured in Python. Availability, customer-scoped bookings
 
 For a weekday such as **sexta**, the assistant selects the next matching calendar day, including today if it matches. It asks for clarification when multiple date references conflict or a spoken time such as **sete e meia** lacks a day period. Time parsing covers common phrases such as **sete e meia da noite**, and cancellation by date or time requires the customer to supply an appointment number.
 
-The assistant uses heuristics for ambiguous language. Rescheduling, reminders, and handoff routing are planned in the [roadmap](ROADMAP.md).
+The assistant uses heuristics for ambiguous language. Reminders and external handoff routing are planned in the [roadmap](ROADMAP.md).
 
 The initial traced Ollama run used `qwen2.5:3b` over its local Chat Completions endpoint. A multi-turn booking, competing-slot rejection, appointment listing and cancellation all reached the expected SQLite state. Six provider calls took 4.9–10.4 seconds each in the final run. The price lookup and confirmations each completed in under 70 ms through the test client. The offline suite passed 19 tests with one Starlette TestClient deprecation warning. Ollama reported about 2.29 GiB of loaded model size and 0.49 GiB in VRAM. These are local observations with a small sample.

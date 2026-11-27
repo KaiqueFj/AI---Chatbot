@@ -8,6 +8,7 @@ from typing import Iterator
 
 from .agent import Agent
 from .booking import BookingStore
+from .handoff import HandoffStore
 from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
 
 
@@ -22,6 +23,7 @@ class ConversationStore:
     def __init__(self, store: BookingStore, agent: Agent):
         self.store = store
         self.agent = agent
+        self.handoffs = HandoffStore(store)
         self.sessions: dict[str, tuple[Lock, int]] = {}
         self.sessions_lock = Lock()
         with store.connect(write=True) as db:
@@ -101,7 +103,12 @@ class ConversationStore:
                         return self.replay(cached)
                     prior = self.load(db, session_id)
                     state = prior.copy()
-                    reply = self.agent.apply(session_id, parsed, state, db=db)
+                    if parsed['intent'] == 'handoff':
+                        state.clear()
+                        ticket_id = self.handoffs.request(db, session_id)
+                        reply = f'Pedido #{ticket_id} registrado na fila local de atendimento.'
+                    else:
+                        reply = self.agent.apply(session_id, parsed, state, db=db)
                     if state != prior:
                         self.save(db, session_id, state)
                     if request_id is not None:
@@ -132,7 +139,7 @@ class ConversationStore:
         if state.get('pending_cancel'):
             return 'pending_cancellation'
         if state.get('pending_book'):
-            return 'pending_booking'
+            return 'pending_reschedule' if state.get('reschedule_id') is not None else 'pending_booking'
         return 'collecting' if state else 'empty'
 
     @staticmethod

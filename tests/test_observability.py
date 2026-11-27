@@ -266,7 +266,7 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
         business = send(client, session, 'sim')
         assert business.status_code == 200
         assert 'Ainda não há' in business.json()['reply']
-        failed = send(client, session, 'Gostaria de falar com uma pessoa')
+        failed = send(client, session, 'Onde fica a barbearia?')
         assert failed.status_code == 502
         _, samples = scrape(client)
 

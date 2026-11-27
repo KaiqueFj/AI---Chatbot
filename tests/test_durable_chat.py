@@ -43,14 +43,14 @@ def test_receipt_replays_across_app_restart_without_inference(tmp_path, monkeypa
 
     def classify(message, mode):
         calls.append((message, mode))
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     monkeypatch.setattr('app.agent.parse_ai', classify)
 
-    message = 'Posso falar com uma pessoa?'
+    message = 'Onde fica a barbearia?'
     with TestClient(create_app(path, 'ollama')) as client:
         original = send(client, session, message, key)
-        assert 'Atendimento humano solicitado' in reply(original)
+        assert 'Endereço fictício' in reply(original)
 
     with TestClient(create_app(path, 'ollama')) as client:
         duplicate = send(client, session, f'  {message}  ', key)
@@ -182,12 +182,12 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
     def classify(message, mode):
         entered.set()
         assert release.wait(timeout=15)
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     monkeypatch.setattr('app.agent.parse_ai', classify)
     with TestClient(create_app(tmp_path / 'chat.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=2) as worker:
-            slow = worker.submit(send, client, slow_session, 'Posso falar com uma pessoa?')
+            slow = worker.submit(send, client, slow_session, 'Onde fica a barbearia?')
             try:
                 assert entered.wait(timeout=5)
                 fast = worker.submit(send, client, fast_session, 'Qual é o preço?')
@@ -195,7 +195,7 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
                 assert not slow.done()
             finally:
                 release.set()
-            assert 'Atendimento humano solicitado' in reply(slow.result(timeout=5))
+            assert 'Endereço fictício' in reply(slow.result(timeout=5))
 
 
 
@@ -223,13 +223,13 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
     release = Event()
     calls = []
     session, key = uuid4(), uuid4()
-    message = 'Posso falar com uma pessoa?'
+    message = 'Onde fica a barbearia?'
 
     def classify(message, mode):
         calls.append((message, mode))
         entered.set()
         assert release.wait(timeout=15)
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     def send_duplicate(client):
         duplicate_started.set()
@@ -247,7 +247,7 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
                 release.set()
             original = first.result(timeout=5)
             replay = duplicate.result(timeout=5)
-            assert 'Atendimento humano solicitado' in reply(original)
+            assert 'Endereço fictício' in reply(original)
             assert replay.status_code == 200
             assert replay.json() == original.json()
     assert calls == [(message, 'ollama')]
