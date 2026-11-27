@@ -61,7 +61,17 @@ A pending booking keeps the price and duration shown in its confirmation prompt,
 
 The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
 
-The next database step is to implement and test PostgreSQL locally, including overlap prevention, confirmation and receipt atomicity, and migration of existing data. Supabase follows after that behavior is verified.
+The app still runs on SQLite. The PostgreSQL baseline is applied separately to a dedicated `barber` schema. Use a disposable local database for development:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-postgres.txt
+$env:BARBER_POSTGRES_DSN = 'postgresql://USER:PASSWORD@127.0.0.1:55432/DBNAME'
+.\.venv\Scripts\python.exe -m app.postgres_migrations
+$env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_DSN
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py
+```
+
+Use test credentials locally and keep them out of Git. Integration tests create and clean up randomly named schemas on the loopback database. PostgreSQL keeps appointment times as São Paulo wall-clock values and records receipt and handoff timestamps with time zones. The next step is to connect the app to PostgreSQL and validate booking transactions and SQLite data import. Supabase follows that verification.
 
 ## Modes
 
