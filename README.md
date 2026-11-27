@@ -36,6 +36,17 @@ AI modes use validated JSON intent extraction through a Chat Completions endpoin
 
 The sample business opens Monday–Saturday, 09:00–20:00, has two professionals and three services. Booking durations and overlap checks are enforced server-side; the same client cannot double-book themselves. Appointments and structured conversation drafts persist in `data/appointments.db` by default. The browser transcript is kept for the current page. The demo uses a browser session ID and has no identity verification.
 
+### Follow up on availability
+
+After the assistant lists availability, reply `a primeira opção`, `a segunda opção`, or `a terceira opção` to select that option's time and professional. If several professionals are offered at the same time, the order shown determines the ordinal. The assistant checks current SQLite availability before presenting the proposal. Send `sim` only after checking the proposed details.
+
+- `esse horário não vai dar` asks for alternatives to the pending proposal.
+- `tem algo mais cedo?` looks for times before the pending proposal or, if there is no proposal, before the first time on the current availability list. The assistant asks for a reference when it has neither.
+- `qualquer barbeiro serve` lets the assistant select an available professional for a time you already gave. If you have given the service and day, it can also list available choices across professionals.
+- `hj` means `hoje`. In AI modes, descriptions such as `aparar as pontas` and `aparar os pelos faciais` can match a haircut or beard trim when the model identifies the corresponding service.
+
+These follow-ups apply to the active draft. Use the appointment number to cancel an existing booking. Rescheduling is planned in the roadmap.
+
 ## Tests
 
 Use PowerShell to run the offline suite.
@@ -66,7 +77,7 @@ FastAPI passes each browser message to the conversation layer, which calls the a
 
 ## Conversation state and retries
 
-SQLite stores the booking draft and any pending proposal by session ID. A draft can survive an app restart when the same browser session and database are used. Read the displayed proposal before confirming. If the proposal is no longer visible, send `recomeçar` to clear the draft and start again.
+SQLite stores the booking draft, pending proposal, and up to ten options from the most recent availability list by session ID. These structured details can survive an app restart when the same browser session and database are used. A new turn clears the saved list or replaces it with fresh options. A reset or provider failure clears the old options. If the list or proposal is no longer visible, ask for availability again or send `recomeçar` to clear the draft and start again. The server keeps no raw chat transcript.
 
 For each new chat message, generate a new `request_id`. To retry a request with an uncertain outcome, reuse its session ID, request ID, and message. The server compares the message after trimming leading and trailing whitespace.
 

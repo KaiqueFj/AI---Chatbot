@@ -11,6 +11,9 @@ from .booking import BookingStore
 from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
 
 
+DraftState = dict[str, str | int | bool | list[dict[str, str]]]
+
+
 class ChatConflict(ValueError):
     pass
 
@@ -125,7 +128,7 @@ class ConversationStore:
         return reply
 
     @staticmethod
-    def stage(state: dict) -> str:
+    def stage(state: DraftState) -> str:
         if state.get('pending_cancel'):
             return 'pending_cancellation'
         if state.get('pending_book'):
@@ -149,12 +152,12 @@ class ConversationStore:
         return row['reply']
 
     @staticmethod
-    def load(db: Connection, session_id: str) -> dict[str, str | int | bool]:
+    def load(db: Connection, session_id: str) -> DraftState:
         row = db.execute('SELECT state FROM chat_drafts WHERE session_id=?', (session_id,)).fetchone()
         return json.loads(row['state']) if row is not None else {}
 
     @staticmethod
-    def save(db: Connection, session_id: str, state: dict[str, str | int | bool]) -> None:
+    def save(db: Connection, session_id: str, state: DraftState) -> None:
         if state:
             db.execute(
                 'INSERT INTO chat_drafts(session_id, state) VALUES (?, ?) '

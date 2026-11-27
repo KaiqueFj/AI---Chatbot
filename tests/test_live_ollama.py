@@ -61,6 +61,11 @@ def test_live_ollama_portuguese_booking_and_cancellation(pytestconfig, monkeypat
             'queria aparar os pelos do rosto', '18:00 com Pedro', provider=False, request_id=request_id,
         ) == original_reply
         send('na vdd quero sexta', '18:00 com Pedro')
+        send('o primeiro horário tá bom', 'Confirmar Barba com Lucas no dia 2026-11-27 às 18:00', provider=False)
+        alternatives = send('esse horário não vai dar', '18:30 com Lucas', provider=False)
+        assert '18:00 com Lucas' not in alternatives
+        send('sim', 'Ainda não há', provider=False)
+        assert store.list() == []
         send('sete e meia da noite com Pedro', 'Confirmar Barba com Pedro no dia 2026-11-27 às 19:30')
         assert store.list() == []
         send('sim', 'Agendamento confirmado', provider=False)

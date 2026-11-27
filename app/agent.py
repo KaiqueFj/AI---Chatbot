@@ -48,12 +48,59 @@ SPOKEN_TIME = re.compile(
 )
 
 
-def clock_fields(message: str) -> dict[str, str | bool]:
-    numeric = re.search(
-        r'\b(?P<hour>[01]?\d|2[0-3])(?:[:h](?P<minute>[0-5]\d)|h)\b'
-        r'(?: (?:da|de) (?P<period>manha|tarde|noite|madrugada)\b)?',
-        message,
+NUMERIC_TIME = re.compile(
+    r'\b(?P<hour>[01]?\d|2[0-3])(?:[:h](?P<minute>[0-5]\d)|h)\b'
+    r'(?: (?:da|de) (?P<period>manha|tarde|noite|madrugada)\b)?'
+)
+ORDINALS = {
+    'primeiro': 1, 'primeira': 1, 'segundo': 2, 'segunda': 2, 'terceiro': 3, 'terceira': 3,
+}
+MAX_OFFERED_SLOTS = 10
+
+
+def _booking_follow_up(message: str) -> dict | None:
+    text = message.rstrip('.!? ')
+    ordinal = re.fullmatch(
+        r'(?:pode ser )?(?:o |a )?(primeir[oa]|segund[oa]|terceir[oa])'
+        r'(?: (horario|opcao))?(?: (?:ta bom|esta bom|serve|pode ser))?',
+        text,
     )
+    # Without "opção" or "horário", "segunda" still means the weekday.
+    if ordinal and (ordinal[1] != 'segunda' or ordinal[2]):
+        return {'intent': 'book', 'follow_up': 'ordinal', 'ordinal': ORDINALS[ordinal[1]]}
+    if re.fullmatch(r'(?:esse|este|aquele) horario nao (?:vai dar|serve|da|funciona)', text):
+        return {'intent': 'book', 'follow_up': 'reject_time'}
+    if re.fullmatch(r'(?:tem|teria|ha)(?: algo| algum horario| horario| alguma opcao)? mais cedo', text):
+        return {'intent': 'book', 'follow_up': 'earlier'}
+
+    delegation = re.fullmatch(
+        r'(?:qualquer (?:barbeiro|profissional)(?: serve| ta bom| esta bom)?'
+        r'|tanto faz (?:o )?(?:barbeiro|profissional))(?: (?:as )?(?P<clock>.+))?',
+        text,
+    )
+    if delegation:
+        clock = delegation['clock']
+        if clock is None or NUMERIC_TIME.fullmatch(clock):
+            return {'intent': 'book', 'follow_up': 'any_professional', **(clock_fields(clock) if clock else {})}
+    return None
+
+
+def _offered_slots(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list) or len(value) > MAX_OFFERED_SLOTS:
+        return []
+    for slot in value:
+        if not (
+            isinstance(slot, dict)
+            and slot.get('professional') in PROS
+            and isinstance(slot.get('time'), str)
+            and re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', slot['time'])
+        ):
+            return []
+    return value
+
+
+def clock_fields(message: str) -> dict[str, str | bool]:
+    numeric = NUMERIC_TIME.search(message)
     spoken = SPOKEN_TIME.search(message) if numeric is None else None
     if spoken and spoken.start('hour') == 0:
         professionals = '|'.join(professional.lower() for professional in PROS)
@@ -87,7 +134,7 @@ def clock_fields(message: str) -> dict[str, str | bool]:
 
 def calendar_fields(message: str) -> dict[str, str | bool]:
     references = list(re.finditer(
-        rf'\b(?:depois de amanha|amanha|hoje|{"|".join(WEEKDAYS)})\b'
+        rf'\b(?:depois de amanha|amanha|hoje|hj|{"|".join(WEEKDAYS)})\b'
         r'|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}(?:/\d{4})?\b',
         message,
     ))
@@ -99,7 +146,7 @@ def calendar_fields(message: str) -> dict[str, str | bool]:
 
     value = match[0]
     today = now().date()
-    offsets = {'hoje': 0, 'amanha': 1, 'depois de amanha': 2}
+    offsets = {'hoje': 0, 'hj': 0, 'amanha': 1, 'depois de amanha': 2}
     if value in offsets:
         return {'day': (today + timedelta(days=offsets[value])).isoformat()}
     if value in WEEKDAYS:
@@ -134,9 +181,9 @@ def grounded_booking(direct: dict, model: dict[str, str | int], message: str) ->
     # Accept the model's catalog mapping when the customer describes the service indirectly.
     if 'service' not in fields:
         service = model.get('service')
-        if service == 'barba' and re.search(r'\bpelos? do rosto\b', message):
+        if service == 'barba' and re.search(r'\bpelos? (?:do rosto|faciais)\b', message):
             fields['service'] = service
-        elif service == 'corte' and re.search(r'\bfranja\b', message):
+        elif service == 'corte' and re.search(r'\b(?:franja|aparar as pontas)\b', message):
             fields['service'] = service
     return fields
 
@@ -145,6 +192,8 @@ def parse_demo(message):
     s=normalize(message)
     out={}
     if CONFIRMATION.fullmatch(s): return {'intent':'confirm'}
+    if follow_up := _booking_follow_up(s):
+        return follow_up
     if re.fullmatch(r'(nao|no|voltar|recomecar|reset)[.! ]*',s): return {'intent':'reset'}
     if re.search(r'\bnao (?:(?:quero|vou|pode|preciso|e para) )?(?:cancel|desmarc)\w*\b', s):
         return {'intent': 'reset'}
@@ -152,7 +201,7 @@ def parse_demo(message):
         return {'intent': 'cancel', 'appointment_id': appointment_reference(s)}
     if re.search(r'meus agendamentos|minhas reservas|meus horarios',s): return {'intent':'list'}
     if re.search(r'atendente|humano|falar com alguem',s): return {'intent':'handoff'}
-    if re.search(r'preco|quanto|\bqnt\b|valor|servicos|endereco|funcionamento|localiza|abre|fecha',s) and not re.search(r'amanha|hoje|agendar|marcar|depois|horario dispon',s): return {'intent':'info'}
+    if re.search(r'preco|quanto|\bqnt\b|valor|servicos|endereco|funcionamento|localiza|abre|fecha',s) and not re.search(r'amanha|hoje|\bhj\b|agendar|marcar|depois|horario dispon',s): return {'intent':'info'}
     if 'combo' in s or ('barba' in s and ('cabelo' in s or 'cort' in s)): out['service']='combo'
     elif 'barba' in s: out['service']='barba'
     elif 'cort' in s or 'cabelo' in s: out['service']='corte'
@@ -283,11 +332,15 @@ class Agent:
     def disarm(state: dict) -> None:
         state.pop('pending_book', None)
         state.pop('pending_cancel', None)
+        state.pop('offered_slots', None)
 
     def reply(self, customer_id: str, message: str, state: dict) -> str:
-        if not is_confirmation(message):
+        try:
+            parsed = self.interpret(message)
+        except Exception:
             self.disarm(state)
-        return self.apply(customer_id, self.interpret(message), state)
+            raise
+        return self.apply(customer_id, parsed, state)
 
     def interpret(self, message: str) -> dict:
         # Only deterministic recognition can authorize a confirmation.
@@ -297,7 +350,8 @@ class Agent:
         explicit_price = direct['intent'] == 'info' and re.search(
             r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
         )
-        if direct['intent'] in ('confirm', 'reset') or business_question or explicit_price or self.mode == 'demo':
+        if (direct['intent'] in ('confirm', 'reset') or direct.get('follow_up')
+                or business_question or explicit_price or self.mode == 'demo'):
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
             return direct
@@ -316,6 +370,8 @@ class Agent:
 
     def apply(self, customer_id: str, parsed: dict, state: dict, *, db: Connection | None = None) -> str:
         intent = parsed.get('intent')
+        offered = _offered_slots(state.pop('offered_slots', None))
+        proposed_time = state.get('time') if state.get('pending_book') else None
         if intent != 'confirm':
             self.disarm(state)
         if intent == 'needs_explicit_confirmation':
@@ -375,6 +431,35 @@ class Agent:
         if intent != 'book':
             telemetry.conversation_event('unsupported')
             return 'Olá! Posso consultar preços, agendar corte ou barba, listar ou cancelar seus horários. Qual serviço você deseja?'
+        follow_up = parsed.get('follow_up')
+        selected = None
+        before = None
+        excluded = None
+        if follow_up == 'ordinal':
+            ordinal = parsed['ordinal']
+            if not 1 <= ordinal <= len(offered):
+                state.pop('time', None)
+                telemetry.conversation_event('clarification')
+                return 'Não encontrei essa opção na lista. Informe o dia e o horário que prefere.'
+            selected = offered[ordinal - 1]
+            state['time'] = selected['time']
+        elif follow_up == 'reject_time':
+            state.pop('time', None)
+            if proposed_time is None:
+                telemetry.conversation_event('clarification')
+                return 'Qual horário você quer trocar? Informe o dia e o horário que prefere.'
+            excluded = proposed_time
+            telemetry.conversation_event('recovery')
+        elif follow_up == 'earlier':
+            state.pop('time', None)
+            before = proposed_time or (offered[0]['time'] if offered else None)
+            if before is None:
+                telemetry.conversation_event('clarification')
+                return 'Qual horário devo usar como referência? Informe o dia e o horário que prefere.'
+            state.pop('after', None)
+            telemetry.conversation_event('recovery')
+        elif follow_up == 'any_professional':
+            state.pop('professional', None)
         if any(k in parsed for k in ('day', 'service', 'after', 'ambiguous_day', 'ambiguous_time')): state.pop('time',None)
         for k in ('service','day','professional','time','after'):
             v=parsed.get(k)
@@ -397,13 +482,29 @@ class Agent:
             state.pop('professional', None)
             telemetry.conversation_event('clarification')
             return 'Temos Lucas e Pedro. Qual profissional prefere?'
-        try: slots=self.store.available(state['service'],state['day'],state.get('professional'),None if state.get('time') else state.get('after'),customer_id=customer_id,db=db)
-        except BookingError as exc: state.pop('day',None); state.pop('after',None); return str(exc)
+        try:
+            slots = self.store.available(
+                state['service'], state['day'], state.get('professional'),
+                None if state.get('time') else state.get('after'), customer_id=customer_id, db=db,
+            )
+        except BookingError as exc:
+            state.pop('day', None)
+            state.pop('after', None)
+            return str(exc)
+        if before is not None:
+            slots = [slot for slot in slots if slot['time'] < before]
+        if excluded is not None:
+            slots = [slot for slot in slots if slot['time'] != excluded]
         if state.get('time'):
-            choices=[s for s in slots if s['time']==state['time']]
-            if len(choices) > 1:
+            choices = [slot for slot in slots if slot['time'] == state['time']]
+            if selected is not None:
+                choices = [slot for slot in choices if slot['professional'] == selected['professional']]
+            if len(choices) > 1 and follow_up != 'any_professional':
                 telemetry.conversation_event('clarification')
-                return 'Nesse horário temos '+ ' e '.join(s['professional'] for s in choices)+'. Qual prefere?'
+                offered_choices = choices[:MAX_OFFERED_SLOTS]
+                state['offered_slots'] = offered_choices
+                professionals = ' e '.join(slot['professional'] for slot in offered_choices)
+                return f'Nesse horário temos {professionals}. Qual prefere?'
             if choices:
                 slot = choices[0]
                 state['professional'] = slot['professional']
@@ -412,10 +513,18 @@ class Agent:
                 service = SERVICES[state['service']]
                 return f"Confirmar {service['name']} com {slot['professional']} no dia {state['day']} às {slot['time']}, por R$ {service['price']}? Responda “sim” para confirmar."
             state.pop('time',None)
-            return 'Esse horário não está disponível. '+self.show_slots(slots)
-        return self.show_slots(slots)
+            if selected is not None:
+                telemetry.conversation_event('recovery')
+            return 'Esse horário não está disponível. ' + self.show_slots(slots, state)
+        return self.show_slots(slots, state)
+
     @staticmethod
-    def show_slots(slots):
+    def show_slots(slots, state):
         telemetry.conversation_event('clarification')
-        if not slots: return 'Não há horários disponíveis nesse período. Informe outra data ou outro profissional.'
-        return 'Horários disponíveis (primeiras opções):\n'+'\n'.join(f"• {s['time']} com {s['professional']}" for s in slots[:10])+'\nQual horário e profissional você prefere? Pode informar outro horário também.'
+        if not slots:
+            return 'Não há horários disponíveis nesse período. Informe outra data ou outro profissional.'
+        offered = slots[:MAX_OFFERED_SLOTS]
+        state['offered_slots'] = offered
+        lines = '\n'.join(f"• {slot['time']} com {slot['professional']}" for slot in offered)
+        return ('Horários disponíveis (primeiras opções):\n' + lines
+                + '\nQual horário e profissional você prefere? Pode informar outro horário também.')
