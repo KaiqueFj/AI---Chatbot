@@ -29,23 +29,7 @@ class ConversationStore:
         self.sessions: dict[str, tuple[Lock, int]] = {}
         self.sessions_lock = Lock()
         with store.connect(write=True) as db:
-            ConversationHistory.initialize(db)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS chat_drafts (
-                    session_id TEXT PRIMARY KEY,
-                    state TEXT NOT NULL
-                )
-            """)
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS chat_receipts (
-                    session_id TEXT NOT NULL,
-                    request_id TEXT NOT NULL,
-                    message_hash TEXT NOT NULL,
-                    reply TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    PRIMARY KEY (session_id, request_id)
-                )
-            """)
+            ConversationHistory.expire(db)
 
     def history(self, session_id: str) -> list[dict[str, str]]:
         if not self.history_enabled:

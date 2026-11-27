@@ -9,21 +9,6 @@ MAX_REPLY_LENGTH = 4000
 
 class ConversationHistory:
     @staticmethod
-    def initialize(db: Connection) -> None:
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS chat_history (
-                id INTEGER PRIMARY KEY,
-                session_id TEXT NOT NULL,
-                message TEXT NOT NULL,
-                reply TEXT NOT NULL,
-                created_at INTEGER NOT NULL
-            )
-        """)
-        db.execute('CREATE INDEX IF NOT EXISTS chat_history_session ON chat_history(session_id, id)')
-        db.execute('CREATE INDEX IF NOT EXISTS chat_history_expiration ON chat_history(created_at)')
-        ConversationHistory.expire(db)
-
-    @staticmethod
     def expire(db: Connection) -> None:
         db.execute('DELETE FROM chat_history WHERE created_at <= ?', (int(time()) - RETENTION_SECONDS,))
 

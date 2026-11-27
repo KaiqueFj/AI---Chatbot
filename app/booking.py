@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from . import telemetry
 from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
+from .migrations import migrate
 from .schedule import ScheduleSettings
 
 TZ = ZoneInfo('America/Sao_Paulo')
@@ -58,14 +59,8 @@ class BookingStore:
         self.schedule = schedule if schedule is not None else ScheduleSettings()
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
-        with self.connect() as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS appointments (
-                id INTEGER PRIMARY KEY, customer_id TEXT NOT NULL, service TEXT NOT NULL,
-                professional TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL,
-                price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed')''')
-            db.execute('CREATE INDEX IF NOT EXISTS idx_slots ON appointments(professional, start_at, end_at)')
-            db.execute('CREATE INDEX IF NOT EXISTS idx_customer_history ON appointments(customer_id, id)')
-            db.execute('CREATE INDEX IF NOT EXISTS idx_appointments_start ON appointments(start_at)')
+        with self.connect(write=True) as db:
+            migrate(db)
     @contextmanager
     def connect(
         self, *, write: bool = False, db: sqlite3.Connection | None = None

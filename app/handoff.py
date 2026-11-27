@@ -16,19 +16,6 @@ class HandoffStore:
 
     def __init__(self, store: BookingStore):
         self.store = store
-        with store.connect(write=True) as db:
-            db.execute("""
-                CREATE TABLE IF NOT EXISTS handoff_requests (
-                    id INTEGER PRIMARY KEY,
-                    session_id TEXT NOT NULL,
-                    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-                    resolved_at TEXT
-                )
-            """)
-            db.execute("""
-                CREATE UNIQUE INDEX IF NOT EXISTS handoff_one_open_per_session
-                ON handoff_requests(session_id) WHERE resolved_at IS NULL
-            """)
 
     def request(self, db: Connection, session_id: str) -> int:
         db.execute(

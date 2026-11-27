@@ -57,6 +57,12 @@ Use stable lowercase service IDs. Prices use whole reais and durations use whole
 
 A pending booking keeps the price and duration shown in its confirmation prompt, even if the catalog changes before the customer replies. Confirmation uses the current schedule, checks for overlaps using the quoted duration, and requires an active service and professional. Pending drafts created before quotes were stored need a fresh proposal. Existing appointments keep their stored price and duration and can still be rescheduled when their service is removed from the catalog.
 
+## Database schema
+
+The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
+
+The next database step is to implement and test PostgreSQL locally, including overlap prevention, confirmation and receipt atomicity, and migration of existing data. Supabase follows after that behavior is verified.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.
