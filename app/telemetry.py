@@ -13,7 +13,7 @@ from uuid import uuid4
 
 
 BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 45, 60)
-ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/customer/appointments', '/api/customer/conversation', '/api/health', '/api/handoffs', '/api/handoffs/resolve',
+ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/appointments/summary', '/api/customer/appointments', '/api/customer/conversation', '/api/health', '/api/handoffs', '/api/handoffs/resolve',
                     '/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc'))
 STATIC = frozenset(('/', '/index.html', '/app.js', '/style.css'))
 HTTP_LABELS = (

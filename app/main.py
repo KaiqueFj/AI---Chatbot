@@ -1,5 +1,6 @@
 import os
 import logging
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import UUID
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -84,6 +85,15 @@ def create_app(db_path=None, mode=None):
         origin = request.headers.get('origin')
         if origin is not None and origin != str(request.base_url).rstrip('/'):
             raise HTTPException(403, 'Origem inválida.')
+
+    @app.get('/api/appointments/summary')
+    def weekly_summary(week_start: date, request: Request, response: Response):
+        require_local_browser(request)
+        week = timedelta(days=7)
+        if week_start.weekday() != 0 or week_start > date.max - week:
+            raise HTTPException(422, 'Informe uma segunda-feira válida para o início da semana.')
+        response.headers['Cache-Control'] = 'no-store'
+        return store.appointment_summary(week_start, week_start + week)
 
     @app.post('/api/customer/appointments')
     def customer_appointments(body: CustomerHistoryRequest, request: Request, response: Response):

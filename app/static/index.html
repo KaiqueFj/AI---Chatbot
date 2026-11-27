@@ -5,10 +5,6 @@
 <aside><section class="panel" aria-labelledby="agenda-heading">
   <h2 id="agenda-heading">Agenda</h2>
   <p id="business-hours" hidden></p>
-  <div class="stats">
-    <div><small>Confirmados</small><strong id="confirmed">—</strong></div>
-    <div><small>Valor agendado</small><strong id="revenue">—</strong></div>
-  </div>
   <div class="calendar-nav">
     <button id="previous-week" type="button" aria-label="Semana anterior">‹</button>
     <span id="week-range" aria-live="polite"></span>
@@ -16,6 +12,15 @@
     <button id="today" type="button">Hoje</button>
   </div>
   <div id="calendar-week" class="calendar-week" role="group" aria-label="Dias da semana"></div>
+  <section aria-labelledby="weekly-summary-title">
+    <h3 id="weekly-summary-title">Resumo da semana</h3>
+    <div class="stats">
+      <div><small>Confirmados</small><strong id="confirmed">—</strong></div>
+      <div><small>Cancelados</small><strong id="cancelled">—</strong></div>
+      <div><small>Valor agendado</small><strong id="revenue">—</strong></div>
+    </div>
+    <p id="summary-status" role="status"></p>
+  </section>
   <section aria-labelledby="appointment-day">
     <h3 id="appointment-day"></h3>
     <div id="appointments" aria-live="polite">Carregando agenda…</div>

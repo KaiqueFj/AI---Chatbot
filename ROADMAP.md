@@ -28,7 +28,7 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Configure services and professionals through local JSON. Preserve quoted prices and durations across confirmation and restart.
 - [x] Show session-scoped customer appointment history with confirmed and canceled appointments.
 - [x] Add opt-in local conversation history with session isolation and limits of seven days and 30 successful turns.
-- [ ] Add administrative analytics.
+- [x] Show weekly administrative totals for confirmed appointments, cancellations, and scheduled value.
 
 ## 4. SaaS foundation
 

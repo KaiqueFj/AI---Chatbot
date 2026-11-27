@@ -37,7 +37,10 @@ main { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: sta
 .calendar-week button[aria-current="date"] strong { text-decoration: underline; text-underline-offset: 2px; }
 .calendar-week button[aria-pressed="true"] { color: #fff; background: #174c3b; border-color: #174c3b; }
 .day-count { min-height: 1em; font-size: 10px; }
-#appointment-day { margin: 16px 0 4px; font-size: 15px; }
+#appointment-day, #weekly-summary-title { margin: 16px 0 4px; font-size: 15px; }
+#weekly-summary-title + .stats { grid-template-columns: repeat(auto-fit, minmax(min(108px, 100%), 1fr)); margin: 8px 0; }
+#weekly-summary-title + .stats strong { font-size: clamp(16px, 2vw, 22px); overflow-wrap: anywhere; }
+#summary-status { font-size: 13px; }
 @media (max-width: 820px) {
   main { grid-template-columns: minmax(0, 1fr); }
 }

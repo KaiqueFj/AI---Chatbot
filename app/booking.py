@@ -65,6 +65,7 @@ class BookingStore:
                 price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed')''')
             db.execute('CREATE INDEX IF NOT EXISTS idx_slots ON appointments(professional, start_at, end_at)')
             db.execute('CREATE INDEX IF NOT EXISTS idx_customer_history ON appointments(customer_id, id)')
+            db.execute('CREATE INDEX IF NOT EXISTS idx_appointments_start ON appointments(start_at)')
     @contextmanager
     def connect(
         self, *, write: bool = False, db: sqlite3.Connection | None = None
@@ -241,6 +242,21 @@ class BookingStore:
                 (customer_id, now().isoformat()),
             ).fetchone()
         return self.catalog.professional(row['professional']) if row is not None else None
+
+    def appointment_summary(self, start: date, end_exclusive: date) -> dict[str, int]:
+        with self.connect() as db:
+            row = db.execute(
+                """
+                SELECT
+                    COUNT(CASE WHEN status = 'confirmed' THEN 1 END) AS confirmed,
+                    COUNT(CASE WHEN status = 'cancelled' THEN 1 END) AS cancelled,
+                    COALESCE(SUM(CASE WHEN status = 'confirmed' THEN price ELSE 0 END), 0) AS scheduled_value
+                FROM appointments
+                WHERE start_at >= ? AND start_at < ?
+                """,
+                (start.isoformat(), end_exclusive.isoformat()),
+            ).fetchone()
+        return dict(row)
 
     def customer_history(self, customer_id: str, before_id: int | None = None) -> tuple[list[dict], int | None]:
         page_size = 25

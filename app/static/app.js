@@ -22,6 +22,8 @@ let services={};
 let selectedDay=businessToday();
 let appointmentsByDate=new Map();
 let agendaStatus='loading';
+let summaryWeek=null;
+let summaryRequest=0;
 const weekdays=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
 
 function renderWeek(){
@@ -70,32 +72,53 @@ function renderAppointments(){
   if(!appointments.length)agenda.textContent='Nenhum agendamento neste dia.';
 }
 
+async function refreshSummary(weekStart){
+  summaryWeek=weekStart;
+  const request=++summaryRequest;
+  const status=$('summary-status');
+  $('confirmed').textContent='—';
+  $('cancelled').textContent='—';
+  $('revenue').textContent='—';
+  status.textContent='Carregando resumo…';
+  try{
+    const summary=await api('/api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
+    if(request!==summaryRequest)return;
+    $('confirmed').textContent=summary.confirmed;
+    $('cancelled').textContent=summary.cancelled;
+    $('revenue').textContent=money(summary.scheduled_value);
+    status.textContent='';
+  }catch{
+    if(request===summaryRequest)status.textContent='Não foi possível carregar o resumo da semana.';
+  }
+}
+
 function showDay(day){
   selectedDay=day;
   renderWeek();
   renderAppointments();
+  const monday=weekDays(day)[0];
+  if(monday!==summaryWeek)refreshSummary(monday);
 }
 
 async function refresh(){
+  const summary=refreshSummary(weekDays(selectedDay)[0]);
   try{
     const {appointments}=await api('/api/appointments');
     appointmentsByDate=appointmentsByDay(appointments);
-    const confirmed=appointments.filter(a=>a.status==='confirmed');
-    $('confirmed').textContent=confirmed.length;
-    $('revenue').textContent=money(confirmed.reduce((total,a)=>total+a.price,0));
     agendaStatus='ready';
   }catch{
     agendaStatus='error';
-    $('confirmed').textContent='—';
-    $('revenue').textContent='—';
   }
-  showDay(selectedDay);
+  renderWeek();
+  renderAppointments();
+  await summary;
 }
 
 $('previous-week').addEventListener('click',()=>showDay(addDays(selectedDay,-7)));
 $('next-week').addEventListener('click',()=>showDay(addDays(selectedDay,7)));
 $('today').addEventListener('click',()=>showDay(businessToday()));
-showDay(selectedDay);
+renderWeek();
+renderAppointments();
 async function refreshHandoffs(){
   const queue=$('handoffs');
   try{

@@ -82,6 +82,12 @@ Open **Meus horários** in the chat to view appointments linked to the current b
 
 This history is available through the local browser and reuses the appointments in SQLite. The browser session is a demo identifier, so a different browser profile or clearing site data means losing access through the original session. Continue to use only fictional customer data.
 
+### Weekly agenda summary
+
+The local agenda shows confirmed and canceled appointments and **Valor agendado** for the selected Monday–Sunday week in São Paulo. The totals use each appointment's scheduled start and current status. Scheduled value adds the stored prices of confirmed appointments in that week. Payment collection is outside this summary.
+
+Navigate between weeks to compare totals. A reschedule moves the appointment to its new week, and a cancellation removes its price from the scheduled value.
+
 ### Optional conversation history
 
 Set `CONVERSATION_HISTORY_ENABLED=1` in `.env` and restart to enable **Histórico da conversa** for local tests with fictional messages. The dialog shows the last 30 successful turns for the current browser session, up to seven days old. Saved replies are capped at 4,000 characters. A replay with the same request ID does not create another turn. The transcript is separate from the messages on the current page and is never sent back to the model.
