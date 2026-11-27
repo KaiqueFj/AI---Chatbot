@@ -92,7 +92,15 @@ Stop the app before taking a SQLite backup so the backup captures the intended c
 
 The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, and transcript rows. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
 
-The live import tests run with `--postgres tests/test_postgres_import.py`.
+Before switching the app to the new database, compare the imported target with the same SQLite backup while both databases are idle:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db --verify
+```
+
+The verifier reads both databases without making changes. It reports row counts and whether the contents match for each table. A mismatch returns exit code 1, even when both databases have the same number of rows. Run it before app startup can expire old transcripts or create new records.
+
+The live import and verification tests run with `--postgres tests/test_postgres_import.py`.
 
 ## Modes
 

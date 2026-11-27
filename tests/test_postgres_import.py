@@ -22,7 +22,7 @@ def local_client(app):
 
 
 def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path, monkeypatch):
-    from app.import_sqlite import ImportRejected, import_sqlite
+    from app.import_sqlite import ImportRejected, import_sqlite, verify_sqlite
 
     _, schema, dsn = postgres
     clock = datetime(2030, 6, 3, 8)
@@ -45,6 +45,7 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
     assert import_sqlite(source, dsn, schema=schema) == {
         'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4,
     }
+    assert all(result.identical for result in verify_sqlite(source, dsn, schema=schema).values())
     assert source.read_bytes() == original_bytes
     pg_store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert pg_store.list() == original_appointments
@@ -118,3 +119,47 @@ def test_import_reads_legacy_appointments_only_database(postgres, tmp_path):
     store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert store.list()[0]['id'] == 41
     assert store.list()[0]['status'] == 'cancelled'
+
+
+def test_verification_detects_content_changes_even_when_counts_match(postgres, tmp_path, monkeypatch, capsys):
+    import sys
+
+    from psycopg import sql
+
+    from app import import_sqlite as importer
+
+    connect, schema, dsn = postgres
+    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    source = tmp_path / 'comparison.db'
+    store = BookingStore(source)
+    store.book('synthetic-owner', 'corte', '2030-06-04', 'Lucas', '10:00')
+    with store.connect(write=True) as db:
+        db.execute('INSERT INTO chat_drafts(session_id, state) VALUES (?, ?)',
+                   ('synthetic-owner', '{"pending_book":true,"professional":"Lucas"}'))
+
+    importer.import_sqlite(source, dsn, schema=schema)
+    assert all(result.identical for result in importer.verify_sqlite(source, dsn, schema=schema).values())
+    with connect() as db:
+        db.execute(sql.SQL('UPDATE {} SET price = price + 1').format(sql.Identifier(schema, 'appointments')))
+        db.execute(
+            sql.SQL("UPDATE {} SET state = jsonb_set(state, %s::text[], '1')").format(
+                sql.Identifier(schema, 'chat_drafts'),
+            ),
+            (['pending_book'],),
+        )
+
+    verification = importer.verify_sqlite
+    comparisons = verification(source, dsn, schema=schema)
+    mismatches = {table for table, result in comparisons.items() if not result.identical}
+    assert mismatches == {'appointments', 'chat_drafts'}
+    assert all(result.sqlite_rows == result.postgres_rows for result in comparisons.values())
+
+    monkeypatch.setenv('BARBER_POSTGRES_DSN', dsn)
+    monkeypatch.setattr(sys, 'argv', ['import_sqlite', '--verify', str(source)])
+    monkeypatch.setattr(importer, 'verify_sqlite', lambda path, dsn: verification(path, dsn, schema=schema))
+    with pytest.raises(SystemExit) as error:
+        importer.main()
+    assert error.value.code == 1
+    output = capsys.readouterr().out
+    assert 'appointments: SQLite 1, PostgreSQL 1 (mismatch)' in output
+    assert 'synthetic-owner' not in output and 'professional' not in output and dsn not in output

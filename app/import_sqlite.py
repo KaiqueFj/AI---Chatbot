@@ -2,8 +2,11 @@ import argparse
 import json
 import os
 import sqlite3
-from contextlib import closing
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from itertools import zip_longest
 from pathlib import Path
 
 import psycopg
@@ -24,11 +27,21 @@ TABLES = {
 }
 
 
+TEXT_KEYS = {'chat_drafts': ('session_id',), 'chat_receipts': ('session_id', 'request_id')}
+
+
+@dataclass(frozen=True)
+class TableComparison:
+    sqlite_rows: int
+    postgres_rows: int
+    identical: bool
+
+
 class ImportRejected(ValueError):
     pass
 
 
-def _destination_row(table: str, row: tuple) -> tuple:
+def _converted_row(table: str, row: tuple) -> tuple:
     if table == 'appointments':
         start, end = (datetime.fromisoformat(value) for value in row[4:6])
         if start.tzinfo is not None or end.tzinfo is not None:
@@ -38,7 +51,7 @@ def _destination_row(table: str, row: tuple) -> tuple:
         state = json.loads(row[1])
         if not isinstance(state, dict):
             raise ImportRejected('A conversation draft must contain a JSON object.')
-        return row[0], Jsonb(state)
+        return row[0], state
     if table in ('chat_receipts', 'handoff_requests'):
         first_timestamp = 4 if table == 'chat_receipts' else 2
         timestamps = []
@@ -52,9 +65,10 @@ def _destination_row(table: str, row: tuple) -> tuple:
     return row
 
 
-def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA) -> dict[str, int]:
+@contextmanager
+def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, set[str]]]:
     uri = source_path.resolve(strict=True).as_uri() + '?mode=ro'
-    with closing(sqlite3.connect(uri, uri=True)) as source, psycopg.connect(dsn, connect_timeout=5) as target:
+    with closing(sqlite3.connect(uri, uri=True)) as source:
         source.execute('BEGIN')
         version, = source.execute('PRAGMA user_version').fetchone()
         if not 0 <= version <= len(SQLITE_MIGRATIONS):
@@ -63,6 +77,11 @@ def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA)
         if 'appointments' not in present or (version != 0 and not TABLES.keys() <= present):
             raise ImportRejected('The source does not have the expected Barber AI tables.')
 
+        yield source, present
+
+
+def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA) -> dict[str, int]:
+    with _sqlite_snapshot(source_path) as (source, present), psycopg.connect(dsn, connect_timeout=5) as target:
         migrate(target, schema)
         tables = {name: sql.Identifier(schema, name) for name in TABLES}
         counts: dict[str, int] = {}
@@ -87,7 +106,10 @@ def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA)
                         )
                         with cursor.copy(statement) as copy:
                             for row in source_rows:
-                                copy.write_row(_destination_row(table, row))
+                                values = _converted_row(table, row)
+                                if table == 'chat_drafts':
+                                    values = (values[0], Jsonb(values[1]))
+                                copy.write_row(values)
                                 count += 1
 
                     imported, = target.execute(sql.SQL('SELECT count(*) FROM {}').format(tables[table])).fetchone()
@@ -103,21 +125,67 @@ def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA)
     return counts
 
 
+def _same_row(table: str, left: tuple, right: tuple) -> bool:
+    if table == 'chat_drafts':
+        # JSON's booleans and numbers are distinct, even when Python compares them equal.
+        return left[0] == right[0] and json.dumps(left[1], sort_keys=True) == json.dumps(right[1], sort_keys=True)
+    return left == right
+
+
+def verify_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA) -> dict[str, TableComparison]:
+    comparisons: dict[str, TableComparison] = {}
+    with _sqlite_snapshot(source_path) as (source, present), psycopg.connect(dsn, connect_timeout=5) as target:
+        target.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
+        for table, columns in TABLES.items():
+            keys = TEXT_KEYS.get(table, ('id',))
+            sqlite_order = ', '.join(f'{key} COLLATE BINARY' for key in keys) if table in TEXT_KEYS else 'id'
+            # Columns and order keys come from the fixed schema mappings.
+            query = f"SELECT {', '.join(columns)} FROM {table} ORDER BY {sqlite_order}"
+            sqlite_rows = source.execute(query) if table in present else ()
+            postgres_order = sql.SQL(', ').join(
+                sql.SQL('{} COLLATE "C"').format(sql.Identifier(key)) if table in TEXT_KEYS else sql.Identifier(key)
+                for key in keys
+            )
+            with target.cursor(name=f'verify_{table}') as cursor:
+                cursor.execute(sql.SQL('SELECT {} FROM {} ORDER BY {}').format(
+                    sql.SQL(', ').join(map(sql.Identifier, columns)), sql.Identifier(schema, table), postgres_order,
+                ))
+                sqlite_count = postgres_count = 0
+                identical = True
+                for left, right in zip_longest(sqlite_rows, cursor):
+                    sqlite_count += left is not None
+                    postgres_count += right is not None
+                    if left is None or right is None or not _same_row(table, _converted_row(table, left), right):
+                        identical = False
+            comparisons[table] = TableComparison(sqlite_count, postgres_count, identical)
+    return comparisons
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description='Copy a SQLite snapshot into an empty PostgreSQL schema.')
     parser.add_argument('source', type=Path, help='Path to a SQLite backup')
+    parser.add_argument('--verify', action='store_true', help='Compare a backup with an imported PostgreSQL schema')
     args = parser.parse_args()
     dsn = os.getenv('BARBER_POSTGRES_DSN')
     if not dsn:
         parser.error('Set BARBER_POSTGRES_DSN to the target PostgreSQL database.')
+    action = 'verification' if args.verify else 'import'
     try:
-        counts = import_sqlite(args.source, dsn)
+        if args.verify:
+            comparisons = verify_sqlite(args.source, dsn)
+            for table, result in comparisons.items():
+                outcome = 'match' if result.identical else 'mismatch'
+                print(f'{table}: SQLite {result.sqlite_rows}, PostgreSQL {result.postgres_rows} ({outcome})')
+            if not all(result.identical for result in comparisons.values()):
+                raise SystemExit(1)
+        else:
+            counts = import_sqlite(args.source, dsn)
+            for table, count in counts.items():
+                print(f'{table}: {count} rows imported and verified')
     except ImportRejected as exc:
-        raise SystemExit(f'SQLite import refused. {exc}') from None
+        raise SystemExit(f'SQLite {action} refused. {exc}') from None
     except (OSError, sqlite3.Error, psycopg.Error, ValueError, TypeError) as exc:
-        raise SystemExit(f'SQLite import failed ({type(exc).__name__}).') from None
-    for table, count in counts.items():
-        print(f'{table}: {count} rows imported and verified')
+        raise SystemExit(f'SQLite {action} failed ({type(exc).__name__}).') from None
 
 
 if __name__ == '__main__':
