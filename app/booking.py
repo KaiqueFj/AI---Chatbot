@@ -144,6 +144,22 @@ class BookingStore:
                     raise error('Esse horário acabou de ficar indisponível. Escolha outro.')
                 cursor = db.execute('INSERT INTO appointments(customer_id,service,professional,start_at,end_at,price) VALUES (?,?,?,?,?,?)',(customer_id,service,professional,start.isoformat(),end.isoformat(),SERVICES[service]['price']))
                 return dict(db.execute('SELECT * FROM appointments WHERE id=?',(cursor.lastrowid,)).fetchone())
+    def last_past_professional(
+        self, customer_id: str, *, db: sqlite3.Connection | None = None,
+    ) -> str | None:
+        with self.connect(db=db) as db:
+            row = db.execute(
+                """
+                SELECT professional
+                FROM appointments
+                WHERE customer_id = ? AND status = 'confirmed' AND end_at <= ?
+                ORDER BY start_at DESC, id DESC
+                LIMIT 1
+                """,
+                (customer_id, now().isoformat()),
+            ).fetchone()
+        return row['professional'] if row is not None and row['professional'] in PROS else None
+
     def list(self, customer_id=None, *, db: sqlite3.Connection | None = None):
         with self.connect(db=db) as db:
             if customer_id is None: rows = db.execute('SELECT * FROM appointments ORDER BY start_at,id').fetchall()

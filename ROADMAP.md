@@ -17,6 +17,7 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Measure API, inference, conversation and booking outcomes with local metrics and correlated JSON logs. The baseline and verification runs are in the [observability guide](docs/OBSERVABILITY.md).
 - [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
 - [x] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery. Retain the latest structured options for ordinal selection and recheck each selection against SQLite before confirmation.
+- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
 - [ ] **Next** — Add atomic appointment rescheduling with ownership, availability checks, and explicit confirmation.
 - [ ] Add a human handoff workflow.
 

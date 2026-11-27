@@ -124,3 +124,28 @@ This sends three synthetic questions to the FastAPI chat route in Ollama mode an
 | Available services | 6,536.36 ms | 19.65 ms |
 
 This is a single observation per question. The routing rule applies to standalone questions. Booking availability, mixed hours-and-booking requests and indirect service descriptions continue through the provider.
+
+### Compare Portuguese conversation turns
+
+Use the warm conversation benchmark from the repository root with local Ollama and `qwen2.5:3b`.
+
+```powershell
+.\.venv\Scripts\python.exe scripts/benchmark_conversation.py --rounds 2
+```
+
+Use `--workspace` to point the same script at an existing baseline checkout. Each round sends the same eight messages through FastAPI's TestClient using temporary SQLite, a fixed São Paulo clock, and synthetic drafts and history. The script preloads the local model when needed, checks residency before each turn, and verifies the provider endpoint and model on every SDK call.
+
+Each turn reports elapsed HTTP time, SDK call count and time, model token usage when available, and a semantic outcome. The checks cover the reply and persisted draft. Appointments must match the seeded data at the end of the run. The command exits with an error if a turn fails its semantic check or appointment records change. The separate live evaluation covers explicit confirmation and saved bookings.
+
+#### Recorded before and after
+
+Both runs used the same eight turns over two rounds. Ollama reported the model resident before every turn, and the seeded appointment records stayed intact.
+
+| Version | Semantic checks | SDK calls | Median HTTP turn | Median SDK call | Input tokens | Output tokens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline (`24bd4a8`) | 14/16 | 10 | 7,988.33 ms | 7,273.56 ms | 1,820 | 116 |
+| Updated | 16/16 | 0 | 33.48 ms | — | — | — |
+
+Total HTTP time was 106,954.15 ms for the baseline and 545.62 ms for the update. The baseline spent 70,607.32 ms in SDK calls. Both baseline failures were previous-professional requests. The baseline printed all measurements before a Python 3.14 logging cleanup error. The harness cleanup was then fixed.
+
+The updated workload resolved every measured phrase locally. Its SDK timing and token fields are empty because there were no provider calls. The latency comparison describes the routing change on this fixed set of turns.

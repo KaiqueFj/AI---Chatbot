@@ -47,6 +47,18 @@ After the assistant lists availability, reply `a primeira opção`, `a segunda o
 
 These follow-ups apply to the active draft. Use the appointment number to cancel an existing booking. Rescheduling is planned in the roadmap.
 
+### Correct a draft or reuse a professional
+
+These standalone phrases are handled locally.
+
+- `tem horário hj?` asks about today in São Paulo. If the service is missing, the assistant asks which one you want.
+- `queria dar um trato no cabelo` selects a haircut.
+- `na verdade prefiro sexta` changes the day of the draft. `esquece, quero só a barba` changes its service. Both phrases clear the old time and any pending confirmation. Review the fresh availability and confirm only after the assistant presents a new proposal.
+
+`com o mesmo da última vez` looks up the professional from the current session's most recent confirmed appointment whose scheduled end has passed. The elapsed appointment indicates its scheduled time only. The application keeps any service, date, and time already specified in the draft. It checks availability again and asks for confirmation if it can offer a new proposal. When no usable prior professional is available, the assistant asks you to choose a professional or time. The assistant asks for clarification if you say `o mesmo da última vez` without specifying what to repeat, or `com o mesmo barbeiro?` without saying whether you mean the current draft or the previous appointment.
+
+The lookup runs in SQLite for the current session. Appointment history stays in SQLite. The history lookup is handled entirely by the application.
+
 ## Tests
 
 Use PowerShell to run the offline suite.

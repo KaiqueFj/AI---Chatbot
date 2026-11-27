@@ -73,6 +73,14 @@ def _booking_follow_up(message: str) -> dict | None:
     if re.fullmatch(r'(?:tem|teria|ha)(?: algo| algum horario| horario| alguma opcao)? mais cedo', text):
         return {'intent': 'book', 'follow_up': 'earlier'}
 
+    named_professional = r'(?:(?:pode ser|quero) )?(?:com )?(?:o )?mesmo (?:barbeiro|profissional)'
+    if re.fullmatch(rf'(?:pode ser )?com o mesmo da ultima vez|{named_professional} da ultima vez', text):
+        return {'intent': 'book', 'follow_up': 'same_professional'}
+    if re.fullmatch(named_professional, text):
+        return {'intent': 'book', 'follow_up': 'clarify_professional'}
+    if re.fullmatch(r'(?:pode ser )?(?:o )?mesmo da ultima vez', text):
+        return {'intent': 'book', 'follow_up': 'clarify_repeat'}
+
     delegation = re.fullmatch(
         r'(?:qualquer (?:barbeiro|profissional)(?: serve| ta bom| esta bom)?'
         r'|tanto faz (?:o )?(?:barbeiro|profissional))(?: (?:as )?(?P<clock>.+))?',
@@ -194,7 +202,7 @@ def parse_demo(message):
     if CONFIRMATION.fullmatch(s): return {'intent':'confirm'}
     if follow_up := _booking_follow_up(s):
         return follow_up
-    if re.fullmatch(r'(nao|no|voltar|recomecar|reset)[.! ]*',s): return {'intent':'reset'}
+    if re.fullmatch(r'(nao|no|voltar|recomecar|reset|esquece)[.! ]*',s): return {'intent':'reset'}
     if re.search(r'\bnao (?:(?:quero|vou|pode|preciso|e para) )?(?:cancel|desmarc)\w*\b', s):
         return {'intent': 'reset'}
     if re.search(r'\b(?:cancel|desmarc)\w*\b', s):
@@ -212,6 +220,24 @@ def parse_demo(message):
     if out or re.search(r'agend|marcar|dispon|horario|reserv',s): out['intent']='book'
     else: out['intent']='unknown'
     return out
+
+
+def _standalone_booking(message: str) -> dict[str, str | bool] | None:
+    text = message.rstrip('.!? ')
+    if re.fullmatch(r'(?:opa, )?tem (?:horario|vaga) (?:hj|hoje)', text):
+        return {'intent': 'book', **calendar_fields(text)}
+    if text == 'queria dar um trato no cabelo':
+        return {'intent': 'book', 'service': 'corte'}
+    weekday = '|'.join(WEEKDAYS)
+    if re.fullmatch(rf'na (?:verdade|vdd) (?:prefiro|quero) (?:amanha|(?:{weekday})(?:-feira)?)', text):
+        return {'intent': 'book', **calendar_fields(text)}
+    service = re.fullmatch(
+        r'esquece,? quero so (?:a |o )?(barba|corte(?: de cabelo)?|cabelo(?: e barba)?|combo)',
+        text,
+    )
+    if service:
+        return parse_demo(service[1])
+    return None
 
 
 class IntentClassification(BaseModel):
@@ -346,12 +372,13 @@ class Agent:
         # Only deterministic recognition can authorize a confirmation.
         normalized = normalize(message)
         business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
-        direct = {'intent': 'info'} if business_question else parse_demo(message)
+        standalone = _standalone_booking(normalized)
+        direct = {'intent': 'info'} if business_question else standalone or parse_demo(message)
         explicit_price = direct['intent'] == 'info' and re.search(
             r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
         )
         if (direct['intent'] in ('confirm', 'reset') or direct.get('follow_up')
-                or business_question or explicit_price or self.mode == 'demo'):
+                or business_question or standalone is not None or explicit_price or self.mode == 'demo'):
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
             return direct
@@ -460,6 +487,19 @@ class Agent:
             telemetry.conversation_event('recovery')
         elif follow_up == 'any_professional':
             state.pop('professional', None)
+        elif follow_up == 'same_professional':
+            professional = self.store.last_past_professional(customer_id, db=db)
+            if professional is None:
+                state.pop('professional', None)
+                telemetry.conversation_event('clarification')
+                return 'Não encontrei um profissional de um agendamento anterior. Qual profissional você prefere?'
+            state['professional'] = professional
+        elif follow_up in ('clarify_repeat', 'clarify_professional'):
+            state.pop('time', None)
+            telemetry.conversation_event('clarification')
+            if follow_up == 'clarify_professional':
+                return 'Você quer manter o profissional da conversa atual ou marcar com o profissional da última vez?'
+            return 'Você quer repetir o mesmo serviço ou marcar com o mesmo profissional?'
         if any(k in parsed for k in ('day', 'service', 'after', 'ambiguous_day', 'ambiguous_time')): state.pop('time',None)
         for k in ('service','day','professional','time','after'):
             v=parsed.get(k)
@@ -512,7 +552,11 @@ class Agent:
                 telemetry.confirmation_result('required')
                 service = SERVICES[state['service']]
                 return f"Confirmar {service['name']} com {slot['professional']} no dia {state['day']} às {slot['time']}, por R$ {service['price']}? Responda “sim” para confirmar."
-            state.pop('time',None)
+            state.pop('time', None)
+            if follow_up == 'same_professional':
+                state.pop('professional', None)
+                telemetry.conversation_event('clarification')
+                return 'Esse profissional não está disponível nesse horário. Você prefere outro profissional ou outro horário?'
             if selected is not None:
                 telemetry.conversation_event('recovery')
             return 'Esse horário não está disponível. ' + self.show_slots(slots, state)
