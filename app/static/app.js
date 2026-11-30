@@ -1,13 +1,15 @@
 import {addDays, appointmentsByDay, businessToday, formatDay, weekDays} from './calendar.js';
 
 const $=id=>document.getElementById(id);
-const session=localStorage.getItem('barber-ai-session')||crypto.randomUUID();
-localStorage.setItem('barber-ai-session',session);
+const appBase=new URL('.',import.meta.url);
+const sessionKey=appBase.pathname==='/'?'barber-ai-session':`barber-ai-session:${appBase.pathname}`;
+const session=localStorage.getItem(sessionKey)||crypto.randomUUID();
+localStorage.setItem(sessionKey,session);
 const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 function bubble(text,kind='bot',target=$('messages')){const div=document.createElement('div');div.className='bubble '+kind;div.textContent=text;target.append(div);if(target.id==='messages')target.scrollTop=target.scrollHeight;return div;}
 async function api(path,options,retryTransport=false){
   const read=async()=>{
-    const res=await fetch(path,options);
+    const res=await fetch(new URL(path,appBase),options);
     return {res,body:await res.text()};
   };
   const request=read();
@@ -146,7 +148,7 @@ async function refreshSummary(weekStart){
   $('revenue').textContent='—';
   status.textContent='Carregando resumo…';
   try{
-    const summary=await adminApi('/api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
+    const summary=await adminApi('api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
     if(generation!==adminGeneration || request!==summaryRequest)return;
     $('confirmed').textContent=summary.confirmed;
     $('cancelled').textContent=summary.cancelled;
@@ -173,7 +175,7 @@ async function refreshAgenda(){
   const request=++agendaRequest;
   const summary=refreshSummary(weekDays(selectedDay)[0]);
   try{
-    const {appointments}=await adminApi('/api/appointments');
+    const {appointments}=await adminApi('api/appointments');
     if(generation!==adminGeneration || request!==agendaRequest)return;
     appointmentsByDate=appointmentsByDay(appointments);
     agendaStatus='ready';
@@ -197,7 +199,7 @@ async function refreshHandoffs(){
   const request=++handoffsRequest;
   const queue=$('handoffs');
   try{
-    const {requests}=await adminApi('/api/handoffs');
+    const {requests}=await adminApi('api/handoffs');
     if(generation!==adminGeneration || request!==handoffsRequest)return;
     const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
     queue.replaceChildren(...requests.map(request=>{
@@ -210,7 +212,7 @@ async function refreshHandoffs(){
         button.disabled=true;
         $('handoff-error').textContent='';
         try{
-          await adminApi('/api/handoffs/resolve',{
+          await adminApi('api/handoffs/resolve',{
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({ticket_id:request.id}),
           });
@@ -259,14 +261,14 @@ $('admin-form').addEventListener('submit',async event=>{
   status.textContent='Validando acesso…';
   try{
     if(individual){
-      const result=await api('/api/admin/sign-in',{
+      const result=await api('api/admin/sign-in',{
         ...options,method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({email,password}),
       });
       token=result?.access_token;
       if(typeof token!=='string' || !token)throw Error('Resposta de autenticação inválida.');
     }else{
-      await api('/api/admin/access',{...options,headers:{Authorization:'Bearer '+token}});
+      await api('api/admin/access',{...options,headers:{Authorization:'Bearer '+token}});
     }
     if(generation!==adminGeneration)return;
     adminToken=token;
@@ -307,7 +309,7 @@ async function loadHistory(){
   historyMore.disabled=true;
   status.textContent='Carregando seus horários…';
   try{
-    const page=await api('/api/customer/appointments',{
+    const page=await api('api/customer/appointments',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({session_id:session,before_id:historyCursor}),
     });
@@ -356,7 +358,7 @@ openConversationHistory.addEventListener('click',async()=>{
   status.textContent='Carregando histórico…';
   conversationDialog.showModal();
   try{
-    const page=await api('/api/customer/conversation',{
+    const page=await api('api/customer/conversation',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({session_id:session}),
     });
@@ -372,12 +374,18 @@ openConversationHistory.addEventListener('click',async()=>{
 });
 
 let busy=false;
-async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await refreshDashboard();}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
+async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await refreshDashboard();}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
 (async()=>{
-  bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');
+  const businessName=$('business-name');
+  const greet=name=>`Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`;
+  const greeting=bubble(greet(businessName.textContent));
   try{
-    const data=await api('/api/business');
+    const data=await api('api/business');
+    if(typeof data.business.name==='string' && data.business.name.trim()){
+      businessName.textContent=data.business.name;
+      greeting.textContent=greet(data.business.name);
+    }
     services=data.business.services;
     openConversationHistory.hidden=!data.conversation_history_enabled;
     const hours=$('business-hours');

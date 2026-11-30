@@ -268,6 +268,9 @@ class RequestTelemetryMiddleware:
             return
 
         path = scope['path']
+        root_path = scope.get('root_path', '').rstrip('/')
+        if root_path and path.startswith(root_path + '/'):
+            path = path[len(root_path):]
         measured = path != '/metrics'
         route = path if path in ROUTES else 'static' if path in STATIC else 'other'
         context = RequestContext(self.telemetry, uuid4().hex)

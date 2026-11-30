@@ -1,11 +1,14 @@
+import argparse
 import getpass
 import os
+import sys
 
 import psycopg
 from psycopg import Connection, sql
 
 from .database import POSTGRES_SCHEMA
 from .postgres_migrations import SchemaNotReady, check_schema
+from .tenants import tenant_schema
 
 
 RUNTIME_ROLE = 'barber_app'
@@ -53,20 +56,28 @@ def provision_runtime_role(
             ))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description='Provision a restricted Barber AI PostgreSQL role.')
+    parser.add_argument('--tenant', help='Create a runtime role scoped to the tenant schema.')
+    args = parser.parse_args(argv or [])
+    try:
+        schema = tenant_schema(args.tenant) if args.tenant is not None else POSTGRES_SCHEMA
+    except ValueError as exc:
+        parser.error(str(exc))
+    role = f'{schema}_app' if args.tenant is not None else RUNTIME_ROLE
     dsn = os.getenv('BARBER_POSTGRES_MIGRATION_DSN')
     if not dsn:
         raise SystemExit('Set BARBER_POSTGRES_MIGRATION_DSN to the migration administrator connection.')
-    password = getpass.getpass(f'New barber_app password (at least {MIN_PASSWORD_LENGTH} characters): ')
+    password = getpass.getpass(f'New {role} password (at least {MIN_PASSWORD_LENGTH} characters): ')
     try:
         with psycopg.connect(dsn, connect_timeout=5) as db:
-            provision_runtime_role(db, password)
+            provision_runtime_role(db, password, role=role, schema=schema)
     except (RoleSetupRejected, SchemaNotReady) as error:
         raise SystemExit(f'PostgreSQL role setup refused. {error}') from None
     except (psycopg.Error, ValueError, RuntimeError) as error:
         raise SystemExit(f'PostgreSQL role setup failed ({type(error).__name__}).') from None
-    print(f'PostgreSQL runtime role {RUNTIME_ROLE} is ready.')
+    print(f'PostgreSQL runtime role {role} is ready.')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

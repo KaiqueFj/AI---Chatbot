@@ -18,6 +18,7 @@ from .conversation import ChatConflict, ConversationStore
 from .database import POSTGRES_SCHEMA
 from .schedule import load_schedule
 from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
+from .tenants import Tenant, check_tenant_roles, load_tenants
 
 ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
@@ -45,16 +46,30 @@ class HandoffResolution(BaseModel):
     ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
 
 
-def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA):
+def create_app(
+    db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA,
+    tenant: Tenant | None = None,
+):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
-    supabase_auth = load_supabase_admin_auth()
+    if tenant is None:
+        supabase_auth = load_supabase_admin_auth()
+        name = BUSINESS['name']
+        schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
+        catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
+    else:
+        supabase_auth = load_supabase_admin_auth(user_ids=tenant.admin_user_ids)
+        if supabase_auth is None:
+            raise ValueError('Tenant mode requires Supabase admin authentication.')
+        name = tenant.name
+        schedule = load_schedule(tenant.schedule_path)
+        catalog = load_catalog(tenant.catalog_path)
+        postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
+
     admin_token = load_admin_token() if supabase_auth is None else None
     admin_mode = 'token' if admin_token is not None else 'none'
     if supabase_auth is not None:
         admin_mode = 'supabase'
-    schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
-    catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
     if postgres_dsn is None and db_path is None:
         postgres_dsn = os.getenv('BARBER_POSTGRES_DSN') or None
     if postgres_dsn is None and db_path is None:
@@ -64,7 +79,7 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
     history_setting = os.getenv('CONVERSATION_HISTORY_ENABLED', '0')
     if history_setting not in {'0', '1'}:
         raise ValueError('CONVERSATION_HISTORY_ENABLED must be 0 or 1')
-    conversations = ConversationStore(store, Agent(store, mode), history_enabled=history_setting == '1')
+    conversations = ConversationStore(store, Agent(store, mode, business_name=name), history_enabled=history_setting == '1')
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
     configure_logging()
@@ -83,7 +98,8 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
                 or request.url.hostname not in loopback):
             raise HTTPException(403, 'Este recurso está disponível apenas no ambiente local.')
         origin = request.headers.get('origin')
-        if origin is not None and origin != str(request.base_url).rstrip('/'):
+        server_origin = f'{request.url.scheme}://{request.url.netloc}'
+        if origin is not None and origin != server_origin:
             raise HTTPException(403, 'Origem inválida.')
 
     def require_local_admin(request: Request) -> None:
@@ -117,7 +133,7 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
     @app.get('/api/business')
     def business():
         return {'business': {
-            **BUSINESS, 'hours': schedule.hours, 'professionals': catalog.professionals,
+            **BUSINESS, 'name': name, 'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
             'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode}
@@ -174,4 +190,18 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app
 
-app=create_app()
+def create_application() -> FastAPI:
+    manifest = os.getenv('BARBER_TENANTS_PATH')
+    if not manifest:
+        return create_app()
+    tenants = load_tenants(Path(manifest))
+    if load_supabase_admin_auth(user_ids=tenants[0].admin_user_ids) is None:
+        raise ValueError('Tenant mode requires Supabase admin authentication.')
+    check_tenant_roles(tenants)
+    router = FastAPI(title='Barber AI tenants', docs_url=None, redoc_url=None, openapi_url=None)
+    for tenant in tenants:
+        router.mount(f'/t/{tenant.slug}', create_app(tenant=tenant))
+    return router
+
+
+app=create_application()

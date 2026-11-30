@@ -366,12 +366,12 @@ def _usage_tokens(usage: object, field: str) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def info(hours: str = BUSINESS['hours'], catalog: Catalog = DEFAULT_CATALOG) -> str:
+def info(hours: str = BUSINESS['hours'], catalog: Catalog = DEFAULT_CATALOG, *, name: str = BUSINESS['name']) -> str:
     services = '\n'.join(
         f'• {service.name}: R$ {service.price} ({service.minutes} min)' for service in catalog.services.values()
     )
     professionals = ' e '.join(catalog.professionals)
-    return f"{BUSINESS['name']} — {hours}.\n{services}\n{BUSINESS['address']}\nProfissionais: {professionals}."
+    return f"{name} — {hours}.\n{services}\n{BUSINESS['address']}\nProfissionais: {professionals}."
 
 
 def describe(a, catalog: Catalog) -> str:
@@ -379,7 +379,8 @@ def describe(a, catalog: Catalog) -> str:
 
 
 class Agent:
-    def __init__(self, store, mode='demo'):
+    def __init__(self, store, mode='demo', *, business_name: str = BUSINESS['name']):
+        self.business_name = business_name
         self.store=store
         self.mode=mode
     @staticmethod
@@ -450,7 +451,7 @@ class Agent:
             return 'Para confirmar, responda exatamente “sim” ou “confirmar”.'
         if intent=='reset':
             state.clear(); return 'Tudo bem. Como posso ajudar?'
-        if intent=='info': return info(self.store.schedule.hours, catalog)
+        if intent=='info': return info(self.store.schedule.hours, catalog, name=self.business_name)
         if intent in ('handoff', 'clarify_handoff'):
             telemetry.conversation_event('clarification')
             return 'Quer atendimento humano? Envie “quero falar com um atendente”.'

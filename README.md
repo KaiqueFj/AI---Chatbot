@@ -148,6 +148,40 @@ Open **Acesso administrativo** and sign in with that account's email and passwor
 
 This is individual access to the local single-business admin dashboard. Customer identity and tenant-scoped authorization are separate roadmap items.
 
+## Local tenant isolation
+
+Tenant mode serves each configured business at its own `/t/<slug>/` URL. Each business uses a dedicated PostgreSQL schema, a restricted database login, and its own Supabase Auth admin UUID allowlist. The app rejects elevated database roles and roles with access to another configured tenant's schema.
+
+Run the migration and role setup with `BARBER_POSTGRES_MIGRATION_DSN` set for the local PostgreSQL administrator. Repeat for each tenant slug:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.postgres_migrations --tenant oficina-a
+.\.venv\Scripts\python.exe -m app.postgres_roles --tenant oficina-a
+```
+
+For `oficina-a`, these commands create the `barber_tenant_oficina_a` schema and the `barber_tenant_oficina_a_app` login. Put that login's connection string in a Git-ignored `.env` setting such as `BARBER_TENANT_OFICINA_A_DSN`. Give each tenant a separate login and connection setting.
+
+Save a manifest such as `data/tenants.json`:
+
+```json
+{
+  "oficina-a": {
+    "name": "Barbearia A",
+    "database_env": "BARBER_TENANT_OFICINA_A_DSN",
+    "admin_user_ids": ["11111111-1111-4111-8111-111111111111"]
+  },
+  "oficina-b": {
+    "name": "Barbearia B",
+    "database_env": "BARBER_TENANT_OFICINA_B_DSN",
+    "admin_user_ids": ["22222222-2222-4222-8222-222222222222"]
+  }
+}
+```
+
+Set `BARBER_TENANTS_PATH=./data/tenants.json` alongside the existing Supabase Auth URL, publishable key, and mode. Use each business's real dev Auth UUID in its own list. Optional `schedule_path` and `catalog_path` entries resolve from the manifest directory and use the same JSON formats described above. Restart and open `http://127.0.0.1:8000/t/oficina-a/` or the corresponding URL for your tenant.
+
+Tenant mode serves application API routes only beneath configured tenant mounts. The existing single-business database stays available through the normal root app when you run without a tenant manifest. The browser keeps separate chat session IDs for different mounts. Keep the server on loopback and use synthetic records while customer identity is pending.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.

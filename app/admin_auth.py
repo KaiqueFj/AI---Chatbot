@@ -111,7 +111,7 @@ class SupabaseAdminAuth:
         return token
 
 
-def load_supabase_admin_auth() -> SupabaseAdminAuth | None:
+def load_supabase_admin_auth(*, user_ids: frozenset[UUID] | None = None) -> SupabaseAdminAuth | None:
     mode = os.getenv('BARBER_ADMIN_AUTH_MODE', '')
     if not mode:
         return None
@@ -123,8 +123,9 @@ def load_supabase_admin_auth() -> SupabaseAdminAuth | None:
     key = os.getenv('BARBER_SUPABASE_AUTH_KEY', '')
     if not PUBLISHABLE_KEY_PATTERN.fullmatch(key):
         raise ValueError('BARBER_SUPABASE_AUTH_KEY must be a Supabase publishable key.')
-    try:
-        users = frozenset(UUID(value.strip()) for value in os.getenv('BARBER_ADMIN_USER_IDS', '').split(','))
-    except ValueError:
-        raise ValueError('BARBER_ADMIN_USER_IDS must be a comma-separated list of user UUIDs.') from None
-    return SupabaseAdminAuth(url, key, users)
+    if user_ids is None:
+        try:
+            user_ids = frozenset(UUID(value.strip()) for value in os.getenv('BARBER_ADMIN_USER_IDS', '').split(','))
+        except ValueError:
+            raise ValueError('BARBER_ADMIN_USER_IDS must be a comma-separated list of user UUIDs.') from None
+    return SupabaseAdminAuth(url, key, user_ids)

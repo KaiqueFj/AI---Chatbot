@@ -1,4 +1,6 @@
+import argparse
 import os
+import sys
 
 import psycopg
 from psycopg import Connection, sql
@@ -6,6 +8,7 @@ from psycopg.errors import InvalidSchemaName, UndefinedTable
 from psycopg.pq import TransactionStatus
 
 from .database import POSTGRES_SCHEMA
+from .tenants import tenant_schema
 
 
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
@@ -105,17 +108,24 @@ def migrate(db: Connection, schema: str = POSTGRES_SCHEMA) -> int:
     return len(MIGRATIONS)
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description='Apply the Barber AI PostgreSQL schema migrations.')
+    parser.add_argument('--tenant', help='Provision the dedicated schema for a tenant slug.')
+    args = parser.parse_args(argv or [])
+    try:
+        schema = tenant_schema(args.tenant) if args.tenant is not None else POSTGRES_SCHEMA
+    except ValueError as exc:
+        parser.error(str(exc))
     dsn = os.getenv('BARBER_POSTGRES_MIGRATION_DSN')
     if not dsn:
         raise SystemExit('Set BARBER_POSTGRES_MIGRATION_DSN to the target PostgreSQL database.')
     try:
         with psycopg.connect(dsn, connect_timeout=5) as db:
-            version = migrate(db)
+            version = migrate(db, schema)
     except (psycopg.Error, ValueError) as exc:
         raise SystemExit(f'PostgreSQL migration failed ({type(exc).__name__}).') from None
-    print(f'PostgreSQL schema {POSTGRES_SCHEMA} is at version {version}.')
+    print(f'PostgreSQL schema {schema} is at version {version}.')
 
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

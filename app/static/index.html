@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Barber AI • MVP</title><link rel="stylesheet" href="style.css"></head>
 <body><header><div><small>BARBER AI / LOCAL MVP</small><h1>Recepção inteligente</h1><p>Teste o atendimento e acompanhe a agenda em tempo real.</p></div><span id="mode">Conectando…</span></header>
-<main><section class="chat"><div class="chat-head"><div class="avatar">B</div><div><strong>Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div></div><div id="messages" role="log" aria-label="Mensagens da conversa" tabindex="0"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero agendar">Agendar</button><button id="open-history" type="button" aria-haspopup="dialog">Meus horários</button><button id="open-conversation-history" type="button" aria-haspopup="dialog" hidden>Histórico da conversa</button><button type="button" data-message="Quero falar com um atendente">Falar com atendente</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form></section>
+<main><section class="chat"><div class="chat-head"><div class="avatar">B</div><div><strong id="business-name">Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div></div><div id="messages" role="log" aria-label="Mensagens da conversa" tabindex="0"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero agendar">Agendar</button><button id="open-history" type="button" aria-haspopup="dialog">Meus horários</button><button id="open-conversation-history" type="button" aria-haspopup="dialog" hidden>Histórico da conversa</button><button type="button" data-message="Quero falar com um atendente">Falar com atendente</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form></section>
 <aside>
 <section id="admin-access" class="panel" aria-labelledby="admin-access-heading" hidden>
   <h2 id="admin-access-heading">Acesso administrativo</h2>
@@ -68,4 +68,4 @@
   <div id="conversation-turns" aria-label="Mensagens salvas"></div>
   <p id="conversation-history-status" role="status"></p>
 </dialog>
-<footer>WhatsApp não conectado • SQLite local • Nenhum dado real necessário</footer><script type="module" src="app.js"></script></body></html>
+<footer>WhatsApp não conectado • Ambiente local</footer><script type="module" src="app.js"></script></body></html>
