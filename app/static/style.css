@@ -14,6 +14,18 @@
 #admin-unlock { justify-self: start; color: white; background: #174c3b; border-color: #174c3b; }
 #admin-access-status:not(:empty) { margin-top: 12px; }
 
+#customer-chat:not([hidden]) { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+#customer-access { padding: clamp(16px, 5vw, 24px); overflow: auto; }
+#customer-form { display: grid; gap: 8px; max-width: 26rem; padding: 0; }
+#customer-form label { font-weight: 650; }
+#customer-form input { width: 100%; }
+#customer-unlock, #customer-lock {
+  min-height: 44px; padding: 0 12px; border: 1px solid #ccd9cd; border-radius: 8px;
+}
+#customer-unlock { justify-self: start; color: white; background: #174c3b; border-color: #174c3b; }
+#customer-lock { margin-left: auto; color: #174c3b; background: white; }
+#customer-access-status:not(:empty) { margin-top: 12px; }
+
 .history-dialog {
   width: min(540px, calc(100% - 28px)); max-height: 85dvh; overflow: auto;
   border: 1px solid #dbe2db; border-radius: 16px; padding: 20px; color: inherit;

@@ -144,9 +144,17 @@ BARBER_SUPABASE_AUTH_KEY=sb_publishable_YOUR_KEY
 BARBER_ADMIN_USER_IDS=SUPABASE_AUTH_USER_UUID
 ```
 
-Open **Acesso administrativo** and sign in with that account's email and password. Separate multiple allowed UUIDs with commas. Every protected request verifies the user's token with Supabase Auth and checks the UUID allowlist. The page holds the access token in memory until sign-out, expiry, or reload. Provider outages deny protected requests. Chat and customer session routes stay available.
+Open **Acesso administrativo** and sign in with that account's email and password. Separate multiple allowed UUIDs with commas. Every protected request verifies the user's token with Supabase Auth and checks the UUID allowlist. The page holds the access token in memory until sign-out, expiry, or reload. Provider outages deny protected admin requests. Customer sign-in is independently configurable.
 
-This is individual access to the local single-business admin dashboard. Customer identity and tenant-scoped authorization are separate roadmap items.
+### Customer sign-in with Supabase Auth
+
+To try verified customer identity on loopback, enable **Confirm email** in the Supabase dev project's Email provider and use two fictional accounts with confirmed email addresses and passwords. Add `BARBER_CUSTOMER_AUTH_MODE=supabase` to the Git-ignored `.env` alongside the existing `BARBER_SUPABASE_AUTH_URL` and `BARBER_SUPABASE_AUTH_KEY`, then restart. Customer sign-in also requires a configured admin token or Supabase admin allowlist to protect the global dashboard. [Supabase Auth configuration](https://supabase.com/docs/guides/auth/general-configuration)
+
+Open the chat and sign in under **Acesse seu atendimento**. Make a booking with the first customer, sign out, then sign in as the second customer and check that **Meus horários** is empty. Sign back in as the first customer and verify the appointment is still there. Use **Histórico da conversa** to repeat the isolation check if transcript storage is enabled. The same flow applies to each configured `/t/<slug>/` URL.
+
+The server verifies the bearer token with Supabase before every protected customer request and uses the confirmed account UUID to scope drafts, appointments, receipts and conversation history. The browser holds the token in page memory and clears it on sign-out or reload. Supabase controls the access token's expiry. Existing browser-session records stay under their original identity. Leave `BARBER_CUSTOMER_AUTH_MODE` unset for the existing demo flow.
+
+Pilot tenant membership, self-service onboarding and account recovery are future work. In this local mode a confirmed user in the configured Supabase project can use the customer chat of each tenant. Each tenant stores that user's appointments and history separately.
 
 ## Local tenant isolation
 
@@ -203,9 +211,9 @@ The sample business opens Monday–Saturday, 09:00–20:00, has two professional
 
 ### My appointments
 
-Open **Meus horários** in the chat to view appointments linked to the current browser session. The list shows confirmed and canceled appointments in creation order, newest first. Use **Carregar anteriores** to reach older appointments. You can still type `meus agendamentos` in the chat.
+Open **Meus horários** in the chat to view appointments linked to the signed-in account or to the current browser session in demo mode. The list shows confirmed and canceled appointments in creation order, newest first. Use **Carregar anteriores** to reach older appointments. You can still type `meus agendamentos` in the chat.
 
-This history is available through the local browser and reuses the appointments in SQLite. The browser session is a demo identifier, so a different browser profile or clearing site data means losing access through the original session. Continue to use only fictional customer data.
+The history reads from the configured appointment store. In demo mode, changing browser profiles or clearing site data loses access to the original browser session. Continue to use only fictional customer data.
 
 ### Weekly agenda summary
 
@@ -215,7 +223,7 @@ Navigate between weeks to compare totals. A reschedule moves the appointment to 
 
 ### Optional conversation history
 
-Set `CONVERSATION_HISTORY_ENABLED=1` in `.env` and restart to enable **Histórico da conversa** for local tests with fictional messages. The dialog shows the last 30 successful turns for the current browser session, up to seven days old. Saved replies are capped at 4,000 characters. A replay with the same request ID does not create another turn. The transcript is separate from the messages on the current page and is never sent back to the model.
+Set `CONVERSATION_HISTORY_ENABLED=1` in `.env` and restart to enable **Histórico da conversa** for local tests with fictional messages. The dialog shows the last 30 successful turns for the current browser session or signed-in customer, up to seven days old. Saved replies are capped at 4,000 characters. A replay with the same request ID does not create another turn. The transcript is separate from the messages on the current page and is never sent back to the model.
 
 History is off by default. Disabling it stops new transcript writes and hides saved turns. Expired transcript rows are removed at startup or on the next successful history write. While the server is idle, expired rows may still exist on disk and are excluded from reads. This rule applies to transcript rows only. Appointment records, booking drafts, and request receipts retain their existing lifecycles.
 
@@ -268,15 +276,17 @@ The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar d
 
 ## API / architecture
 
-- `POST /api/chat` — `{ "session_id": "UUID", "message": "...", "request_id": "UUID" }`. The request ID is optional.
-- `GET /api/business` — catalog and active mode
+- `POST /api/chat` — `{ "session_id": "UUID", "message": "...", "request_id": "UUID" }`. The request ID is optional. In customer auth mode send `Authorization: Bearer <access_token>` and omit `session_id`.
+- `POST /api/customer/sign-in` — exchange email and password for an access token when customer auth is enabled
+- `POST /api/customer/appointments` and `POST /api/customer/conversation` — customer history. In customer auth mode send the bearer token and use an empty JSON object or include the optional `before_id` cursor for appointments.
+- `GET /api/business` — catalog, active mode and customer sign-in requirement
 - `GET /api/appointments` — local demo dashboard data
 - `GET /api/handoffs` — pending local handoff requests
 - `POST /api/handoffs/resolve` — close a request by `ticket_id`
 - `GET /api/health` — health check
 - `GET /metrics` — process-local Prometheus metrics
 
-FastAPI passes each browser message to the conversation layer, which calls the agent and commits draft and appointment changes through SQLite. The system serves a single fictional business. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
+FastAPI resolves the customer identity before passing each browser message to the conversation layer. The conversation layer calls the agent and commits draft and appointment changes through the configured SQLite or PostgreSQL store. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
 
 ## Reschedule an appointment
 

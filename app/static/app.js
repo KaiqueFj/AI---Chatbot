@@ -3,8 +3,11 @@ import {addDays, appointmentsByDay, businessToday, formatDay, weekDays} from './
 const $=id=>document.getElementById(id);
 const appBase=new URL('.',import.meta.url);
 const sessionKey=appBase.pathname==='/'?'barber-ai-session':`barber-ai-session:${appBase.pathname}`;
-const session=localStorage.getItem(sessionKey)||crypto.randomUUID();
-localStorage.setItem(sessionKey,session);
+let session;
+let customerAuthRequired=null;
+let customerToken='';
+let customerGeneration=0;
+let customerController=new AbortController();
 const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 function bubble(text,kind='bot',target=$('messages')){const div=document.createElement('div');div.className='bubble '+kind;div.textContent=text;target.append(div);if(target.id==='messages')target.scrollTop=target.scrollHeight;return div;}
 async function api(path,options,retryTransport=false){
@@ -13,7 +16,10 @@ async function api(path,options,retryTransport=false){
     return {res,body:await res.text()};
   };
   const request=read();
-  const {res,body}=await (retryTransport?request.catch(()=>read()):request);
+  const {res,body}=await (retryTransport?request.catch(error=>{
+    if(options?.signal?.aborted)throw error;
+    return read();
+  }):request);
   if(res.status===204)return;
   if(!res.ok){
     let detail;
@@ -298,21 +304,50 @@ $('admin-form').addEventListener('submit',async event=>{
 });
 $('admin-lock').addEventListener('click',()=>lockAdmin());
 
+function canUseCustomer(){
+  return customerAuthRequired===false || Boolean(customerToken);
+}
+
+function customerPayload(payload={}){
+  if(customerAuthRequired)return payload;
+  if(!session){
+    session=localStorage.getItem(sessionKey)||crypto.randomUUID();
+    localStorage.setItem(sessionKey,session);
+  }
+  return {...payload,session_id:session};
+}
+
+async function customerApi(path,payload,retryTransport=false){
+  const headers=new Headers({'Content-Type':'application/json'});
+  if(customerToken)headers.set('Authorization','Bearer '+customerToken);
+  const generation=customerGeneration;
+  try{
+    return await api(path,{
+      method:'POST',headers,body:JSON.stringify(customerPayload(payload)),
+      cache:'no-store',redirect:'error',signal:customerController.signal,
+    },retryTransport);
+  }catch(error){
+    if(customerToken && (error.status===401 || error.status===403) && generation===customerGeneration){
+      lockCustomer('Acesso encerrado. Entre novamente para continuar.');
+    }
+    throw error;
+  }
+}
+
 const historyDialog=$('customer-history');
 const historyMore=$('history-more');
 let historyRun=0;
 let historyCursor=null;
 
 async function loadHistory(){
+  if(!canUseCustomer())return;
   const run=historyRun;
   const status=$('history-status');
   historyMore.disabled=true;
   status.textContent='Carregando seus horários…';
   try{
-    const page=await api('api/customer/appointments',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:session,before_id:historyCursor}),
-    });
+    const payload=historyCursor===null?{}:{before_id:historyCursor};
+    const page=await customerApi('api/customer/appointments',payload);
     if(run!==historyRun || !historyDialog.open)return;
     $('history-appointments').append(...page.appointments.map(a=>item(
       '#'+a.id+' · '+a.service_name,
@@ -334,6 +369,7 @@ async function loadHistory(){
 }
 
 $('open-history').addEventListener('click',()=>{
+  if(!canUseCustomer())return;
   historyRun++;
   historyCursor=null;
   historyMore.textContent='Carregar anteriores';
@@ -351,6 +387,7 @@ const conversationDialog=$('conversation-history');
 const openConversationHistory=$('open-conversation-history');
 let conversationHistoryRun=0;
 openConversationHistory.addEventListener('click',async()=>{
+  if(!canUseCustomer())return;
   const run=++conversationHistoryRun;
   const status=$('conversation-history-status');
   const turns=$('conversation-turns');
@@ -358,10 +395,7 @@ openConversationHistory.addEventListener('click',async()=>{
   status.textContent='Carregando histórico…';
   conversationDialog.showModal();
   try{
-    const page=await api('api/customer/conversation',{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:session}),
-    });
+    const page=await customerApi('api/customer/conversation',{});
     if(run!==conversationHistoryRun || !conversationDialog.open)return;
     for(const turn of page.turns){
       bubble(turn.message,'user',turns);
@@ -374,20 +408,139 @@ openConversationHistory.addEventListener('click',async()=>{
 });
 
 let busy=false;
-async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await refreshDashboard();}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
+
+function welcome(){
+  const name=$('business-name').textContent;
+  bubble(`Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`);
+}
+
+function lockCustomer(message=''){
+  const chat=$('customer-chat');
+  const signOut=$('customer-lock');
+  const focused=document.activeElement;
+  const restoreFocus=chat.contains(focused) || signOut===focused
+    || historyDialog.contains(focused) || conversationDialog.contains(focused);
+  customerToken='';
+  customerGeneration++;
+  customerController.abort();
+  customerController=new AbortController();
+  historyRun++;
+  historyCursor=null;
+  conversationHistoryRun++;
+  if(historyDialog.open)historyDialog.close();
+  if(conversationDialog.open)conversationDialog.close();
+  $('history-appointments').replaceChildren();
+  $('history-status').textContent='';
+  historyMore.hidden=true;
+  historyMore.disabled=false;
+  $('conversation-turns').replaceChildren();
+  $('conversation-history-status').textContent='';
+  $('messages').replaceChildren();
+  $('message').value='';
+  $('send').disabled=false;
+  busy=false;
+
+  chat.hidden=true;
+  signOut.hidden=true;
+  $('customer-access').hidden=false;
+  $('customer-email').value='';
+  $('customer-password').value='';
+  $('customer-unlock').disabled=false;
+  $('customer-access-status').textContent=message;
+  if(restoreFocus)$('customer-email').focus();
+}
+
+$('customer-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=$('customer-unlock');
+  if(button.disabled || !customerAuthRequired || canUseCustomer())return;
+  const status=$('customer-access-status');
+  const email=$('customer-email').value.trim();
+  const passwordInput=$('customer-password');
+  const password=passwordInput.value;
+  passwordInput.value='';
+  if(!email || !password){
+    status.textContent='Informe o e-mail e a senha.';
+    return;
+  }
+
+  let generation=customerGeneration;
+  button.disabled=true;
+  status.textContent='Entrando…';
+  try{
+    const data=await api('api/customer/sign-in',{
+      method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password}),
+      cache:'no-store',redirect:'error',signal:customerController.signal,
+    });
+    if(generation!==customerGeneration)return;
+    if(typeof data?.access_token!=='string' || !data.access_token)throw Error('Resposta de autenticação inválida.');
+    customerToken=data.access_token;
+    generation=++customerGeneration;
+    const access=$('customer-access');
+    const restoreFocus=access.contains(document.activeElement);
+    $('customer-email').value='';
+    access.hidden=true;
+    $('customer-chat').hidden=false;
+    $('customer-lock').hidden=false;
+    status.textContent='';
+    welcome();
+    if(restoreFocus)$('message').focus();
+  }catch(error){
+    if(generation!==customerGeneration)return;
+    const messages={
+      401:'E-mail ou senha inválidos.',
+      403:'Confirme seu e-mail antes de entrar.',
+      429:'Muitas tentativas. Aguarde e tente novamente.',
+      503:'O serviço de autenticação está indisponível. Tente novamente.',
+    };
+    status.textContent=messages[error.status] || 'Não foi possível entrar.';
+  }finally{
+    if(generation===customerGeneration)button.disabled=false;
+  }
+});
+$('customer-lock').addEventListener('click',()=>{if(customerToken)lockCustomer();});
+
+async function send(message){
+  if(!canUseCustomer() || busy || !message.trim())return;
+  const generation=customerGeneration;
+  busy=true;
+  $('send').disabled=true;
+  bubble(message,'user');
+  $('message').value='';
+  const pending=bubble('Respondendo…');
+  try{
+    const data=await customerApi('api/chat',{request_id:crypto.randomUUID(),message},true);
+    if(generation!==customerGeneration)return;
+    pending.textContent=data.reply;
+    await refreshDashboard();
+  }catch(error){
+    if(generation===customerGeneration)pending.textContent=error.message;
+  }finally{
+    if(generation===customerGeneration){
+      busy=false;
+      $('send').disabled=false;
+      $('message').focus();
+      $('messages').scrollTop=$('messages').scrollHeight;
+    }
+  }
+}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
 (async()=>{
   const businessName=$('business-name');
-  const greet=name=>`Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`;
-  const greeting=bubble(greet(businessName.textContent));
   try{
     const data=await api('api/business');
     if(typeof data.business.name==='string' && data.business.name.trim()){
       businessName.textContent=data.business.name;
-      greeting.textContent=greet(data.business.name);
     }
     services=data.business.services;
+    customerAuthRequired=data.customer_auth_required===true;
     openConversationHistory.hidden=!data.conversation_history_enabled;
+    if(customerAuthRequired){
+      lockCustomer();
+    }else{
+      $('customer-chat').hidden=false;
+      welcome();
+    }
     const hours=$('business-hours');
     hours.textContent=data.business.hours;
     hours.hidden=!data.business.hours;

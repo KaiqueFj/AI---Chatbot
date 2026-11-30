@@ -20,6 +20,7 @@ def pytest_configure(config):
     env.setenv('BARBER_POSTGRES_DSN', '')
     env.setenv('BARBER_ADMIN_TOKEN', '')
     env.setenv('BARBER_ADMIN_AUTH_MODE', '')
+    env.setenv('BARBER_CUSTOMER_AUTH_MODE', '')
     env.setenv('BARBER_TENANTS_PATH', '')
     env.setenv('BUSINESS_SCHEDULE_PATH', '')
     env.setenv('BUSINESS_CATALOG_PATH', '')

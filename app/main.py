@@ -10,7 +10,10 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr, StrictInt
 from dotenv import load_dotenv
-from .admin_auth import NO_STORE, bearer_token, load_admin_token, load_supabase_admin_auth, require_admin_token
+from .admin_auth import (
+    NO_STORE, bearer_token, customer_unauthorized, load_admin_token, load_supabase_admin_auth,
+    load_supabase_customer_auth, require_admin_token,
+)
 from .booking import BookingStore, BUSINESS
 from .catalog import load_catalog
 from .agent import Agent
@@ -24,20 +27,20 @@ ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
 
 class Message(BaseModel):
-    session_id: UUID
+    session_id: UUID | None = None
     message: str = Field(min_length=1,max_length=1000)
     request_id: UUID | None = None
 
 
 class SessionRequest(BaseModel):
-    session_id: UUID
+    session_id: UUID | None = None
 
 
 class CustomerHistoryRequest(SessionRequest):
     before_id: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
-class AdminSignIn(BaseModel):
+class SignInRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254, pattern=r'^[^@\s]+@[^@\s]+$')
     password: SecretStr = Field(min_length=1, max_length=1024)
 
@@ -66,10 +69,13 @@ def create_app(
         catalog = load_catalog(tenant.catalog_path)
         postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
 
+    customer_auth = load_supabase_customer_auth()
     admin_token = load_admin_token() if supabase_auth is None else None
     admin_mode = 'token' if admin_token is not None else 'none'
     if supabase_auth is not None:
         admin_mode = 'supabase'
+    if customer_auth is not None and admin_mode == 'none':
+        raise ValueError('BARBER_CUSTOMER_AUTH_MODE requires configured admin authentication.')
     if postgres_dsn is None and db_path is None:
         postgres_dsn = os.getenv('BARBER_POSTGRES_DSN') or None
     if postgres_dsn is None and db_path is None:
@@ -87,7 +93,7 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def redact_sign_in_errors(request: Request, error: RequestValidationError):
-        if getattr(request.scope.get('route'), 'path', None) == '/api/admin/sign-in':
+        if getattr(request.scope.get('route'), 'path', None) in {'/api/admin/sign-in', '/api/customer/sign-in'}:
             return JSONResponse({'detail': 'Informe um e-mail e uma senha válidos.'},
                                 status_code=422, headers=NO_STORE)
         return await request_validation_exception_handler(request, error)
@@ -113,6 +119,14 @@ def create_app(
         if admin_mode != 'none':
             require_local_admin(request)
 
+    def customer_key(request: Request, session_id: UUID | None) -> str:
+        if customer_auth is not None:
+            require_local_browser(request)
+            return customer_auth.require_customer(bearer_token(request, customer_unauthorized))
+        if session_id is None:
+            raise HTTPException(422, 'Informe uma sessão válida.')
+        return str(session_id)
+
     @app.get('/metrics', include_in_schema=False, dependencies=[Depends(require_configured_admin)])
     def scrape_metrics():
         return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8',
@@ -123,10 +137,18 @@ def create_app(
         return Response(status_code=204, headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/admin/sign-in', dependencies=[Depends(require_local_browser)])
-    def admin_sign_in(body: AdminSignIn, response: Response):
+    def admin_sign_in(body: SignInRequest, response: Response):
         if supabase_auth is None:
             raise HTTPException(404, 'O acesso por e-mail não está configurado.', headers=NO_STORE)
         token = supabase_auth.sign_in(body.email, body.password.get_secret_value())
+        response.headers.update(NO_STORE)
+        return {'access_token': token}
+
+    @app.post('/api/customer/sign-in', dependencies=[Depends(require_local_browser)])
+    def customer_sign_in(body: SignInRequest, response: Response):
+        if customer_auth is None:
+            raise HTTPException(404, 'O acesso por e-mail não está configurado.', headers=NO_STORE)
+        token = customer_auth.sign_in(body.email, body.password.get_secret_value())
         response.headers.update(NO_STORE)
         return {'access_token': token}
 
@@ -136,13 +158,17 @@ def create_app(
             **BUSINESS, 'name': name, 'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
-            'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode}
+            'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
+            'customer_auth_required': customer_auth is not None}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')
-    def chat(body:Message):
+    def chat(body: Message, request: Request, response: Response):
+        owner = customer_key(request, body.session_id)
+        if customer_auth is not None:
+            response.headers.update(NO_STORE)
         try:
-            reply = conversations.reply(str(body.session_id), body.message, str(body.request_id) if body.request_id else None)
+            reply = conversations.reply(owner, body.message, str(body.request_id) if body.request_id else None)
         except ChatConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except Exception as exc:
@@ -165,16 +191,20 @@ def create_app(
 
     @app.post('/api/customer/appointments')
     def customer_appointments(body: CustomerHistoryRequest, request: Request, response: Response):
-        require_local_browser(request)
-        appointments, next_before_id = store.customer_history(str(body.session_id), body.before_id)
+        if customer_auth is None:
+            require_local_browser(request)
+        owner = customer_key(request, body.session_id)
+        appointments, next_before_id = store.customer_history(owner, body.before_id)
         response.headers['Cache-Control'] = 'no-store'
         return {'appointments': appointments, 'next_before_id': next_before_id}
 
     @app.post('/api/customer/conversation')
     def customer_conversation(body: SessionRequest, request: Request, response: Response):
-        require_local_browser(request)
-        response.headers['Cache-Control'] = 'no-store'
-        return {'turns': conversations.history(str(body.session_id))}
+        if customer_auth is None:
+            require_local_browser(request)
+        owner = customer_key(request, body.session_id)
+        response.headers.update(NO_STORE)
+        return {'turns': conversations.history(owner)}
 
     @app.get('/api/handoffs', dependencies=[Depends(require_local_admin)])
     def open_handoffs(response: Response):
