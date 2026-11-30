@@ -50,3 +50,27 @@ def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
         BookingStore(postgres_dsn=runtime, postgres_schema=schema)
     with connect() as db:
         assert db.execute(sql.SQL('SELECT version FROM {}').format(table)).fetchall() == [(99,)]
+
+
+@pytest.mark.parametrize(('password', 'message'), [
+    ('short-value', 'must contain at least 12 characters'),
+    ('twelve-value', 'runtime role already exists'),
+])
+def test_role_setup_cli_explains_known_rejections(monkeypatch, password, message):
+    from unittest.mock import MagicMock
+
+    pytest.importorskip('psycopg')
+    from app import postgres_roles
+
+    db = MagicMock()
+    db.__enter__.return_value = db
+    db.execute.return_value.fetchone.return_value = (1,)
+    monkeypatch.setenv('BARBER_POSTGRES_MIGRATION_DSN', 'synthetic-test-connection')
+    monkeypatch.setattr(postgres_roles.getpass, 'getpass', lambda prompt: password)
+    monkeypatch.setattr(postgres_roles.psycopg, 'connect', lambda *args, **kwargs: db)
+    monkeypatch.setattr(postgres_roles, 'check_schema', lambda *args: None)
+
+    with pytest.raises(SystemExit, match=message) as rejection:
+        postgres_roles.main()
+    assert password not in str(rejection.value)
+    db.pgconn.encrypt_password.assert_not_called()

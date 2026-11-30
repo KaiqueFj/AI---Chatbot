@@ -5,10 +5,11 @@ import psycopg
 from psycopg import Connection, sql
 
 from .database import POSTGRES_SCHEMA
-from .postgres_migrations import check_schema
+from .postgres_migrations import SchemaNotReady, check_schema
 
 
 RUNTIME_ROLE = 'barber_app'
+MIN_PASSWORD_LENGTH = 12
 TABLE_PRIVILEGES = {
     'schema_migrations': 'SELECT',
     'appointments': 'SELECT, INSERT, UPDATE',
@@ -20,17 +21,21 @@ TABLE_PRIVILEGES = {
 IDENTITY_TABLES = ('appointments', 'handoff_requests', 'chat_history')
 
 
+class RoleSetupRejected(ValueError):
+    pass
+
+
 def provision_runtime_role(
     db: Connection, password: str, *, role: str = RUNTIME_ROLE, schema: str = POSTGRES_SCHEMA,
 ) -> None:
-    if len(password) < 16:
-        raise ValueError('Use at least 16 characters for the runtime password.')
+    if len(password) < MIN_PASSWORD_LENGTH:
+        raise RoleSetupRejected(f'The new runtime password must contain at least {MIN_PASSWORD_LENGTH} characters.')
 
     role_name = sql.Identifier(role)
     with db.transaction():
         check_schema(db, schema)
         if db.execute('SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = %s', (role,)).fetchone():
-            raise ValueError('The runtime role already exists. Use a new dedicated role.')
+            raise RoleSetupRejected('The runtime role already exists. Use the password originally set for that login.')
 
         encoding = db.info.encoding
         verifier = db.pgconn.encrypt_password(password.encode(encoding), role.encode(encoding), b'scram-sha-256')
@@ -52,10 +57,12 @@ def main() -> None:
     dsn = os.getenv('BARBER_POSTGRES_MIGRATION_DSN')
     if not dsn:
         raise SystemExit('Set BARBER_POSTGRES_MIGRATION_DSN to the migration administrator connection.')
-    password = getpass.getpass('New barber_app password: ')
+    password = getpass.getpass(f'New barber_app password (at least {MIN_PASSWORD_LENGTH} characters): ')
     try:
         with psycopg.connect(dsn, connect_timeout=5) as db:
             provision_runtime_role(db, password)
+    except (RoleSetupRejected, SchemaNotReady) as error:
+        raise SystemExit(f'PostgreSQL role setup refused. {error}') from None
     except (psycopg.Error, ValueError, RuntimeError) as error:
         raise SystemExit(f'PostgreSQL role setup failed ({type(error).__name__}).') from None
     print(f'PostgreSQL runtime role {RUNTIME_ROLE} is ready.')

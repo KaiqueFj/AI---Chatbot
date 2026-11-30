@@ -34,7 +34,7 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 
 - [x] Add optional token-protected local administrative access for the dashboard and metrics.
 - [x] Implement individual admin sign-in with Supabase Auth and verify behavior offline with provider mocks.
-- [ ] Verify individual sign-in with an allowlisted account in the Supabase development project.
+- [x] Verify live individual admin sign-in with an allowlisted Supabase development account.
 - [ ] Add verified customer identity, tenant isolation, and tenant-specific business configuration.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
