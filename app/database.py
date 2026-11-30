@@ -33,11 +33,12 @@ class PostgresDatabase:
             import psycopg
         except ImportError:
             raise RuntimeError('Install requirements-postgres.txt to use PostgreSQL.') from None
-        from .postgres_migrations import migrate
+        from .postgres_migrations import check_schema
 
         try:
             with psycopg.connect(self._dsn, connect_timeout=5) as db:
-                migrate(db, self._schema)
+                db.execute('SET TRANSACTION READ ONLY')
+                check_schema(db, self._schema)
         except psycopg.Error as exc:
             raise RuntimeError(f'PostgreSQL initialization failed ({type(exc).__name__}).') from None
 

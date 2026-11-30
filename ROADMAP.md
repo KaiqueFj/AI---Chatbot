@@ -38,8 +38,11 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Add opt-in PostgreSQL persistence and verify booking, rescheduling, overlap checks, transaction rollback, and idempotent retries against PostgreSQL.
 - [x] Provide an atomic SQLite-to-PostgreSQL importer and verify the cutover flow with synthetic data.
 - [x] Verify cutover row contents with a read-only comparison and an isolated synthetic rehearsal.
-- [ ] Rehearse the import with the intended SQLite backup and validate the target before switching the default.
-- [ ] After PostgreSQL is verified, migrate to Supabase. Validate the connection, migrations, data transfer, and booking behavior before switching environments.
+- [x] Rehearse the intended SQLite backup import into persistent local PostgreSQL and verify all application tables.
+- [x] Switch the local app to PostgreSQL after verifying data parity, with the SQLite backup retained.
+- [x] Verify TLS, apply the schema, and complete the synthetic booking rehearsal in a Supabase development project.
+- [x] Separate PostgreSQL schema migration from app startup and verify restricted runtime access locally.
+- [ ] Provision and verify the restricted runtime role in the Supabase development project. Rehearse data transfer from local PostgreSQL before switching environments.
 - [ ] Define data retention, secrets management, usage limits, and audit requirements.
 - [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
 

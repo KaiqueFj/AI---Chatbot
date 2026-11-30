@@ -166,9 +166,10 @@ def main() -> None:
     parser.add_argument('source', type=Path, help='Path to a SQLite backup')
     parser.add_argument('--verify', action='store_true', help='Compare a backup with an imported PostgreSQL schema')
     args = parser.parse_args()
-    dsn = os.getenv('BARBER_POSTGRES_DSN')
+    setting = 'BARBER_POSTGRES_DSN' if args.verify else 'BARBER_POSTGRES_MIGRATION_DSN'
+    dsn = os.getenv(setting)
     if not dsn:
-        parser.error('Set BARBER_POSTGRES_DSN to the target PostgreSQL database.')
+        parser.error(f'Set {setting} to the target PostgreSQL database.')
     action = 'verification' if args.verify else 'import'
     try:
         if args.verify:

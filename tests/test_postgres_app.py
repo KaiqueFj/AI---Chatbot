@@ -15,8 +15,8 @@ WEDNESDAY = '2030-06-05'
 
 
 @pytest.fixture
-def backend(postgres, monkeypatch):
-    _, schema, dsn = postgres
+def backend(postgres_runtime, monkeypatch):
+    _, schema, dsn = postgres_runtime
     clock = datetime(2030, 6, 3, 8)
     monkeypatch.setattr('app.agent.now', lambda: clock)
     monkeypatch.setattr('app.booking.now', lambda: clock)

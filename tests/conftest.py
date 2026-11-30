@@ -53,3 +53,25 @@ def postgres(pytestconfig):
     finally:
         with connect() as db:
             db.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(schema)))
+
+
+@pytest.fixture
+def postgres_runtime(postgres):
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+
+    from app.postgres_migrations import migrate
+    from app.postgres_roles import provision_runtime_role
+
+    connect, schema, dsn = postgres
+    role = 'barber_test_app_' + uuid4().hex
+    password = uuid4().hex
+    with connect() as db:
+        migrate(db, schema)
+        provision_runtime_role(db, password, role=role, schema=schema)
+    try:
+        yield connect, schema, make_conninfo(dsn, user=role, password=password)
+    finally:
+        with connect() as db, db.transaction():
+            db.execute(sql.SQL('DROP OWNED BY {}').format(sql.Identifier(role)))
+            db.execute(sql.SQL('DROP ROLE {}').format(sql.Identifier(role)))

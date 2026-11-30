@@ -2,10 +2,12 @@ import os
 
 import psycopg
 from psycopg import Connection, sql
+from psycopg.errors import InvalidSchemaName, UndefinedTable
 from psycopg.pq import TransactionStatus
 
-
 from .database import POSTGRES_SCHEMA
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
         """
@@ -67,6 +69,20 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
 )
 
 
+class SchemaNotReady(RuntimeError):
+    pass
+
+
+def check_schema(db: Connection, schema: str = POSTGRES_SCHEMA) -> None:
+    table = sql.Identifier(schema, 'schema_migrations')
+    try:
+        applied = [row[0] for row in db.execute(sql.SQL('SELECT version FROM {} ORDER BY version').format(table))]
+    except (InvalidSchemaName, UndefinedTable):
+        raise SchemaNotReady('The PostgreSQL schema is missing. Run the PostgreSQL migration command first.') from None
+    if applied != list(range(1, len(MIGRATIONS) + 1)):
+        raise SchemaNotReady('The PostgreSQL schema version is incompatible. Check the applied migrations.')
+
+
 def migrate(db: Connection, schema: str = POSTGRES_SCHEMA) -> int:
     if db.info.transaction_status != TransactionStatus.IDLE:
         raise ValueError('PostgreSQL migration requires an idle connection.')
@@ -90,9 +106,9 @@ def migrate(db: Connection, schema: str = POSTGRES_SCHEMA) -> int:
 
 
 def main() -> None:
-    dsn = os.getenv('BARBER_POSTGRES_DSN')
+    dsn = os.getenv('BARBER_POSTGRES_MIGRATION_DSN')
     if not dsn:
-        raise SystemExit('Set BARBER_POSTGRES_DSN to the target PostgreSQL database.')
+        raise SystemExit('Set BARBER_POSTGRES_MIGRATION_DSN to the target PostgreSQL database.')
     try:
         with psycopg.connect(dsn, connect_timeout=5) as db:
             version = migrate(db)

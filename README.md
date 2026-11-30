@@ -69,22 +69,25 @@ SQLite is the default. To run against a disposable PostgreSQL 17 database, start
 .\.venv\Scripts\python.exe -m pip install -r requirements-postgres.txt
 $env:BARBER_POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
 docker compose -f compose.postgres-test.yml up -d --wait
-$env:BARBER_POSTGRES_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+$env:BARBER_POSTGRES_MIGRATION_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
+.\.venv\Scripts\python.exe -m app.postgres_migrations
+.\.venv\Scripts\python.exe -m app.postgres_roles
 ```
 
-Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The app applies migrations to its dedicated `barber` schema on startup. To apply schema migrations on their own, run `python -m app.postgres_migrations` with `BARBER_POSTGRES_DSN` set.
+Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The migration command creates or updates the dedicated `barber` schema. The role command prompts for a password and provisions the `barber_app` login, including access to its required tables and identity sequences. Run it once per database.
+
+Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` login before starting Uvicorn. Keep the migration credential in a separate operator shell. PostgreSQL startup checks the schema version and stops if the schema is missing or incompatible. Apply migrations with `python -m app.postgres_migrations` before starting a release that requires a new schema version.
 
 ```powershell
-$env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_DSN
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py
+$env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_MIGRATION_DSN
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py tests/test_postgres_runtime.py
 ```
 
-Keep connection strings out of Git. The integration tests require a loopback database and use temporary schemas. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database.
+Keep connection strings out of Git. The integration tests require a disposable loopback database with a test administrator that can create roles and schemas. They create temporary schemas and restricted app logins. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database.
 
 ### Import a SQLite backup into PostgreSQL
 
-Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_DSN` set for that target, run:
+Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_MIGRATION_DSN` set for that target, run:
 
 ```powershell
 .\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db
@@ -92,7 +95,7 @@ Stop the app before taking a SQLite backup so the backup captures the intended c
 
 The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, and transcript rows. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
 
-Before switching the app to the new database, compare the imported target with the same SQLite backup while both databases are idle:
+Before switching the app to the new database, set `BARBER_POSTGRES_DSN` to the target runtime connection and compare the imported data with the same SQLite backup while both databases are idle:
 
 ```powershell
 .\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db --verify
