@@ -3,10 +3,14 @@ import logging
 from datetime import date, timedelta
 from pathlib import Path
 from uuid import UUID
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, SecretStr, StrictInt
 from dotenv import load_dotenv
+from .admin_auth import NO_STORE, bearer_token, load_admin_token, load_supabase_admin_auth, require_admin_token
 from .booking import BookingStore, BUSINESS
 from .catalog import load_catalog
 from .agent import Agent
@@ -32,6 +36,11 @@ class CustomerHistoryRequest(SessionRequest):
     before_id: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
 
 
+class AdminSignIn(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r'^[^@\s]+@[^@\s]+$')
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
 class HandoffResolution(BaseModel):
     ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
 
@@ -39,6 +48,11 @@ class HandoffResolution(BaseModel):
 def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
+    supabase_auth = load_supabase_admin_auth()
+    admin_token = load_admin_token() if supabase_auth is None else None
+    admin_mode = 'token' if admin_token is not None else 'none'
+    if supabase_auth is not None:
+        admin_mode = 'supabase'
     schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
     catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
     if postgres_dsn is None and db_path is None:
@@ -56,16 +70,57 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
     configure_logging()
     app.add_middleware(RequestTelemetryMiddleware, telemetry=metrics)
 
-    @app.get('/metrics', include_in_schema=False)
+    @app.exception_handler(RequestValidationError)
+    async def redact_sign_in_errors(request: Request, error: RequestValidationError):
+        if getattr(request.scope.get('route'), 'path', None) == '/api/admin/sign-in':
+            return JSONResponse({'detail': 'Informe um e-mail e uma senha válidos.'},
+                                status_code=422, headers=NO_STORE)
+        return await request_validation_exception_handler(request, error)
+
+    def require_local_browser(request: Request) -> None:
+        loopback = {'localhost', '127.0.0.1', '::1'}
+        if (request.client is None or request.client.host not in loopback
+                or request.url.hostname not in loopback):
+            raise HTTPException(403, 'Este recurso está disponível apenas no ambiente local.')
+        origin = request.headers.get('origin')
+        if origin is not None and origin != str(request.base_url).rstrip('/'):
+            raise HTTPException(403, 'Origem inválida.')
+
+    def require_local_admin(request: Request) -> None:
+        require_local_browser(request)
+        if supabase_auth is not None:
+            supabase_auth.require_user(bearer_token(request))
+        else:
+            require_admin_token(request, admin_token)
+
+    def require_configured_admin(request: Request) -> None:
+        if admin_mode != 'none':
+            require_local_admin(request)
+
+    @app.get('/metrics', include_in_schema=False, dependencies=[Depends(require_configured_admin)])
     def scrape_metrics():
-        return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8')
+        return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8',
+                        headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/admin/access', status_code=204, dependencies=[Depends(require_local_admin)])
+    def admin_access():
+        return Response(status_code=204, headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/admin/sign-in', dependencies=[Depends(require_local_browser)])
+    def admin_sign_in(body: AdminSignIn, response: Response):
+        if supabase_auth is None:
+            raise HTTPException(404, 'O acesso por e-mail não está configurado.', headers=NO_STORE)
+        token = supabase_auth.sign_in(body.email, body.password.get_secret_value())
+        response.headers.update(NO_STORE)
+        return {'access_token': token}
 
     @app.get('/api/business')
     def business():
         return {'business': {
             **BUSINESS, 'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
-        }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled}
+        }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
+            'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')
@@ -79,22 +134,13 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
             logging.getLogger(__name__).warning('Chat failed: %s', type(exc).__name__)
             raise HTTPException(502, 'Não foi possível responder. Verifique a configuração da IA e tente novamente.') from None
         return {'reply':reply,'mode':mode}
-    @app.get('/api/appointments')
-    def appointments():
-        # Local demo only, intentionally no authentication. Do not expose publicly.
+    @app.get('/api/appointments', dependencies=[Depends(require_configured_admin)])
+    def appointments(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
         return {'appointments':[{k:v for k,v in a.items() if k!='customer_id'} for a in store.list()]}
-    def require_local_browser(request: Request) -> None:
-        loopback = {'localhost', '127.0.0.1', '::1'}
-        if (request.client is None or request.client.host not in loopback
-                or request.url.hostname not in loopback):
-            raise HTTPException(403, 'Este recurso está disponível apenas no ambiente local.')
-        origin = request.headers.get('origin')
-        if origin is not None and origin != str(request.base_url).rstrip('/'):
-            raise HTTPException(403, 'Origem inválida.')
 
-    @app.get('/api/appointments/summary')
-    def weekly_summary(week_start: date, request: Request, response: Response):
-        require_local_browser(request)
+    @app.get('/api/appointments/summary', dependencies=[Depends(require_local_admin)])
+    def weekly_summary(week_start: date, response: Response):
         week = timedelta(days=7)
         if week_start.weekday() != 0 or week_start > date.max - week:
             raise HTTPException(422, 'Informe uma segunda-feira válida para o início da semana.')
@@ -114,14 +160,13 @@ def create_app(db_path=None, mode=None, *, postgres_dsn: str | None = None, post
         response.headers['Cache-Control'] = 'no-store'
         return {'turns': conversations.history(str(body.session_id))}
 
-    @app.get('/api/handoffs')
-    def open_handoffs(request: Request):
-        require_local_browser(request)
+    @app.get('/api/handoffs', dependencies=[Depends(require_local_admin)])
+    def open_handoffs(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
         return {'requests': conversations.handoffs.open_requests()}
 
-    @app.post('/api/handoffs/resolve', status_code=204)
-    def resolve_handoff(body: HandoffResolution, request: Request):
-        require_local_browser(request)
+    @app.post('/api/handoffs/resolve', status_code=204, dependencies=[Depends(require_local_admin)])
+    def resolve_handoff(body: HandoffResolution):
         if not conversations.handoffs.resolve(body.ticket_id):
             raise HTTPException(404, 'Pedido de atendimento não encontrado.')
         return Response(status_code=204)

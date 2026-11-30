@@ -2,8 +2,30 @@
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Barber AI • MVP</title><link rel="stylesheet" href="style.css"></head>
 <body><header><div><small>BARBER AI / LOCAL MVP</small><h1>Recepção inteligente</h1><p>Teste o atendimento e acompanhe a agenda em tempo real.</p></div><span id="mode">Conectando…</span></header>
 <main><section class="chat"><div class="chat-head"><div class="avatar">B</div><div><strong>Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div></div><div id="messages" role="log" aria-label="Mensagens da conversa" tabindex="0"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero agendar">Agendar</button><button id="open-history" type="button" aria-haspopup="dialog">Meus horários</button><button id="open-conversation-history" type="button" aria-haspopup="dialog" hidden>Histórico da conversa</button><button type="button" data-message="Quero falar com um atendente">Falar com atendente</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form></section>
-<aside><section class="panel" aria-labelledby="agenda-heading">
-  <h2 id="agenda-heading">Agenda</h2>
+<aside>
+<section id="admin-access" class="panel" aria-labelledby="admin-access-heading" hidden>
+  <h2 id="admin-access-heading">Acesso administrativo</h2>
+  <form id="admin-form" method="post" autocomplete="off">
+    <fieldset id="admin-token-fields" class="admin-fields">
+      <label for="admin-token">Token de acesso</label>
+      <input id="admin-token" type="password" required autocomplete="off" spellcheck="false">
+    </fieldset>
+    <fieldset id="admin-sign-in-fields" class="admin-fields" hidden disabled>
+      <label for="admin-email">E-mail</label>
+      <input id="admin-email" type="email" minlength="3" maxlength="254" required spellcheck="false">
+      <label for="admin-password">Senha</label>
+      <input id="admin-password" type="password" maxlength="1024" required autocomplete="off">
+    </fieldset>
+    <button id="admin-unlock" type="submit">Desbloquear painel</button>
+  </form>
+  <p id="admin-access-status" role="status"></p>
+</section>
+<div id="admin-dashboard" hidden>
+<section class="panel" aria-labelledby="agenda-heading">
+  <div class="admin-heading">
+    <h2 id="agenda-heading">Agenda</h2>
+    <button id="admin-lock" type="button" hidden>Bloquear painel</button>
+  </div>
   <p id="business-hours" hidden></p>
   <div class="calendar-nav">
     <button id="previous-week" type="button" aria-label="Semana anterior">‹</button>
@@ -25,8 +47,10 @@
     <h3 id="appointment-day"></h3>
     <div id="appointments" aria-live="polite">Carregando agenda…</div>
   </section>
-  <p class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p>
-</section><section class="panel"><h2>Fila de atendimento</h2><div id="handoffs" aria-live="polite"></div><p id="handoff-error" role="status"></p></section><section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main>
+  <p id="admin-demo-hint" class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p>
+</section><section class="panel"><h2>Fila de atendimento</h2><div id="handoffs" aria-live="polite"></div><p id="handoff-error" role="status"></p></section>
+</div>
+<section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main>
 <dialog id="customer-history" class="history-dialog" aria-labelledby="history-title">
   <div class="history-header">
     <h2 id="history-title">Meus horários</h2>

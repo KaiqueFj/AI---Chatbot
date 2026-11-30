@@ -119,6 +119,35 @@ The command creates two temporary schemas, generates fresh synthetic data, compa
 
 Use `--local-only` to run the same rehearsal between two temporary schemas on the local server. Use `--source-config` to select a different Git-ignored loopback connection file. The live transfer tests run with `--postgres tests/test_postgres_transfer.py`.
 
+## Local admin access
+
+To protect the local dashboard, generate a token and store it as `BARBER_ADMIN_TOKEN` in your Git-ignored `.env`. Use this command to generate a URL-safe token:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Restart the app and use **Acesso administrativo** to unlock the agenda and handoff queue. The dashboard keeps the token in page memory and locks again when you sign out or reload. When configured, the token protects the global appointment list, weekly summary, handoff endpoints, and `/metrics`. API clients send it as `Authorization: Bearer <token>` from loopback. Chat and customer history remain available through the browser session.
+
+The existing local demo behavior applies when neither admin mode is configured. Keep this app bound to loopback and use fictional data. Individual sign-in, verified customer identity, and tenant isolation are separate roadmap items.
+
+### Individual admin sign-in with Supabase Auth
+
+For a local smoke test, create a fictional admin account in the Supabase dev project's Authentication → Users page and copy its user UUID. Use the dev project's HTTPS URL and publishable key from its Connect dialog. [Supabase Auth and API keys](https://supabase.com/docs/guides/getting-started/api-keys)
+
+Add these settings to the local, Git-ignored `.env` and restart the app:
+
+```dotenv
+BARBER_ADMIN_AUTH_MODE=supabase
+BARBER_SUPABASE_AUTH_URL=https://PROJECT_REF.supabase.co
+BARBER_SUPABASE_AUTH_KEY=sb_publishable_YOUR_KEY
+BARBER_ADMIN_USER_IDS=SUPABASE_AUTH_USER_UUID
+```
+
+Open **Acesso administrativo** and sign in with that account's email and password. Separate multiple allowed UUIDs with commas. Every protected request verifies the user's token with Supabase Auth and checks the UUID allowlist. The page holds the access token in memory until sign-out, expiry, or reload. Provider outages deny protected requests. Chat and customer session routes stay available.
+
+This is individual access to the local single-business admin dashboard. Customer identity and tenant-scoped authorization are separate roadmap items.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.
@@ -244,7 +273,7 @@ For each new chat message, generate a new `request_id`. To retry a request with 
 
 A successful appointment change, draft update, and receipt for a keyed request commit in the same SQLite transaction. Receipts retain the SHA-256 digest of the trimmed message and the reply. The raw message and browser transcript are not retained. Receipts stay in the database until explicitly removed, and there is no automatic pruning.
 
-Use one application worker for the local MVP. Requests in the same session run one at a time, and requests from other sessions can proceed while inference runs. The unauthenticated dashboard is for loopback use with synthetic data.
+Use one application worker for the local MVP. Requests in the same session run one at a time, and requests from other sessions can proceed while inference runs. Use the dashboard on loopback with synthetic data. Configure the local admin token or Supabase Auth to require administrative authorization.
 
 ## Local observability
 

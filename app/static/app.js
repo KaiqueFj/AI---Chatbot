@@ -13,9 +13,14 @@ async function api(path,options,retryTransport=false){
   const request=read();
   const {res,body}=await (retryTransport?request.catch(()=>read()):request);
   if(res.status===204)return;
-  const data=JSON.parse(body);
-  if(!res.ok)throw Error(typeof data.detail==='string'?data.detail:'Erro na requisição');
-  return data;
+  if(!res.ok){
+    let detail;
+    try{detail=JSON.parse(body)?.detail;}catch{}
+    const error=Error(typeof detail==='string'?detail:'Erro na requisição');
+    error.status=res.status;
+    throw error;
+  }
+  return JSON.parse(body);
 }
 function item(title,detail,tag){const el=document.createElement('div');el.className='item';const left=document.createElement('div');const strong=document.createElement('strong');strong.textContent=title;const small=document.createElement('small');small.textContent=detail;left.append(strong,small);const right=document.createElement('span');right.className='status';right.textContent=tag;el.append(left,right);return el;}
 let services={};
@@ -24,7 +29,65 @@ let appointmentsByDate=new Map();
 let agendaStatus='loading';
 let summaryWeek=null;
 let summaryRequest=0;
+let agendaRequest=0;
+let handoffsRequest=0;
+let adminAuthMode=null;
+let adminToken='';
+let adminGeneration=0;
+let adminController=new AbortController();
 const weekdays=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+
+function canReadAdmin(){
+  return adminAuthMode==='none' || Boolean(adminToken);
+}
+
+function lockAdmin(message=''){
+  const dashboard=$('admin-dashboard');
+  const restoreFocus=dashboard.contains(document.activeElement);
+  adminToken='';
+  adminGeneration++;
+  adminController.abort();
+  adminController=new AbortController();
+  dashboard.hidden=true;
+  $('admin-access').hidden=false;
+  $('admin-token').value='';
+  $('admin-email').value='';
+  $('admin-password').value='';
+  $('admin-unlock').disabled=false;
+  $('admin-access-status').textContent=message;
+
+  appointmentsByDate=new Map();
+  agendaStatus='loading';
+  summaryWeek=null;
+  $('confirmed').textContent='—';
+  $('cancelled').textContent='—';
+  $('revenue').textContent='—';
+  $('summary-status').textContent='';
+  $('handoffs').replaceChildren();
+  $('handoff-error').textContent='';
+  renderWeek();
+  renderAppointments();
+  if(restoreFocus)$(adminAuthMode==='supabase'?'admin-email':'admin-token').focus();
+}
+
+async function adminApi(path,options={}){
+  const generation=adminGeneration;
+  const headers=new Headers(options.headers);
+  if(adminToken)headers.set('Authorization','Bearer '+adminToken);
+  try{
+    return await api(path,{
+      ...options,headers,cache:'no-store',redirect:'error',signal:adminController.signal,
+    });
+  }catch(error){
+    if(adminToken && (error.status===401 || error.status===403) && generation===adminGeneration){
+      const message=adminAuthMode==='supabase'
+        ? 'Acesso encerrado. Entre novamente para continuar.'
+        : 'Acesso encerrado. Informe o token para continuar.';
+      lockAdmin(message);
+    }
+    throw error;
+  }
+}
 
 function renderWeek(){
   const days=weekDays(selectedDay);
@@ -73,6 +136,8 @@ function renderAppointments(){
 }
 
 async function refreshSummary(weekStart){
+  if(!canReadAdmin())return;
+  const generation=adminGeneration;
   summaryWeek=weekStart;
   const request=++summaryRequest;
   const status=$('summary-status');
@@ -81,14 +146,16 @@ async function refreshSummary(weekStart){
   $('revenue').textContent='—';
   status.textContent='Carregando resumo…';
   try{
-    const summary=await api('/api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
-    if(request!==summaryRequest)return;
+    const summary=await adminApi('/api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
+    if(generation!==adminGeneration || request!==summaryRequest)return;
     $('confirmed').textContent=summary.confirmed;
     $('cancelled').textContent=summary.cancelled;
     $('revenue').textContent=money(summary.scheduled_value);
     status.textContent='';
   }catch{
-    if(request===summaryRequest)status.textContent='Não foi possível carregar o resumo da semana.';
+    if(generation===adminGeneration && request===summaryRequest){
+      status.textContent='Não foi possível carregar o resumo da semana.';
+    }
   }
 }
 
@@ -100,13 +167,18 @@ function showDay(day){
   if(monday!==summaryWeek)refreshSummary(monday);
 }
 
-async function refresh(){
+async function refreshAgenda(){
+  if(!canReadAdmin())return;
+  const generation=adminGeneration;
+  const request=++agendaRequest;
   const summary=refreshSummary(weekDays(selectedDay)[0]);
   try{
-    const {appointments}=await api('/api/appointments');
+    const {appointments}=await adminApi('/api/appointments');
+    if(generation!==adminGeneration || request!==agendaRequest)return;
     appointmentsByDate=appointmentsByDay(appointments);
     agendaStatus='ready';
   }catch{
+    if(generation!==adminGeneration || request!==agendaRequest)return;
     agendaStatus='error';
   }
   renderWeek();
@@ -120,9 +192,13 @@ $('today').addEventListener('click',()=>showDay(businessToday()));
 renderWeek();
 renderAppointments();
 async function refreshHandoffs(){
+  if(!canReadAdmin())return;
+  const generation=adminGeneration;
+  const request=++handoffsRequest;
   const queue=$('handoffs');
   try{
-    const {requests}=await api('/api/handoffs');
+    const {requests}=await adminApi('/api/handoffs');
+    if(generation!==adminGeneration || request!==handoffsRequest)return;
     const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
     queue.replaceChildren(...requests.map(request=>{
       const entry=item('Pedido #'+request.id,format.format(new Date(request.created_at)),'Pendente');
@@ -130,15 +206,17 @@ async function refreshHandoffs(){
       button.type='button';
       button.textContent='Encerrar';
       button.addEventListener('click',async()=>{
+        if(generation!==adminGeneration || !canReadAdmin())return;
         button.disabled=true;
         $('handoff-error').textContent='';
         try{
-          await api('/api/handoffs/resolve',{
+          await adminApi('/api/handoffs/resolve',{
             method:'POST',headers:{'Content-Type':'application/json'},
             body:JSON.stringify({ticket_id:request.id}),
           });
-          await refreshHandoffs();
+          if(generation===adminGeneration)await refreshHandoffs();
         }catch(e){
+          if(generation!==adminGeneration)return;
           $('handoff-error').textContent=e.message;
           button.disabled=false;
         }
@@ -148,9 +226,76 @@ async function refreshHandoffs(){
     }));
     if(!requests.length)queue.textContent='Nenhum pedido pendente.';
   }catch{
-    queue.textContent='Não foi possível atualizar a fila.';
+    if(generation===adminGeneration && request===handoffsRequest){
+      queue.textContent='Não foi possível atualizar a fila.';
+    }
   }
 }
+
+async function refreshDashboard(){
+  if(canReadAdmin())await Promise.all([refreshHandoffs(),refreshAgenda()]);
+}
+
+$('admin-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const button=$('admin-unlock');
+  if(button.disabled || !adminAuthMode || canReadAdmin())return;
+  const individual=adminAuthMode==='supabase';
+  const status=$('admin-access-status');
+  const tokenInput=$('admin-token');
+  const passwordInput=$('admin-password');
+  const email=$('admin-email').value.trim();
+  const password=passwordInput.value;
+  let token=tokenInput.value.trim();
+  tokenInput.value='';
+  passwordInput.value='';
+  if(individual?(!email || !password):!token){
+    status.textContent=individual?'Informe o e-mail e a senha.':'Informe o token de acesso.';
+    return;
+  }
+  let generation=adminGeneration;
+  const options={cache:'no-store',redirect:'error',signal:adminController.signal};
+  button.disabled=true;
+  status.textContent='Validando acesso…';
+  try{
+    if(individual){
+      const result=await api('/api/admin/sign-in',{
+        ...options,method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({email,password}),
+      });
+      token=result?.access_token;
+      if(typeof token!=='string' || !token)throw Error('Resposta de autenticação inválida.');
+    }else{
+      await api('/api/admin/access',{...options,headers:{Authorization:'Bearer '+token}});
+    }
+    if(generation!==adminGeneration)return;
+    adminToken=token;
+    generation=++adminGeneration;
+    const restoreFocus=$('admin-access').contains(document.activeElement);
+    $('admin-access').hidden=true;
+    $('admin-dashboard').hidden=false;
+    status.textContent='';
+    if(restoreFocus)$('admin-lock').focus();
+    await refreshDashboard();
+  }catch(error){
+    if(generation!==adminGeneration)return;
+    if(!individual){
+      status.textContent=error.status===401?'Token de acesso inválido.':'Não foi possível validar o acesso.';
+    }else{
+      const messages={
+        401:'E-mail ou senha inválidos.',
+        403:'Esta conta não tem acesso administrativo.',
+        429:'Muitas tentativas. Aguarde e tente novamente.',
+        503:'O serviço de autenticação está indisponível. Tente novamente.',
+      };
+      status.textContent=messages[error.status] || 'Não foi possível entrar.';
+    }
+  }finally{
+    if(generation===adminGeneration)button.disabled=false;
+  }
+});
+$('admin-lock').addEventListener('click',()=>lockAdmin());
+
 const historyDialog=$('customer-history');
 const historyMore=$('history-more');
 let historyRun=0;
@@ -227,6 +372,39 @@ openConversationHistory.addEventListener('click',async()=>{
 });
 
 let busy=false;
-async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await Promise.all([refreshHandoffs(),refresh()]);}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
+async function send(message){if(busy||!message.trim())return;busy=true;$('send').disabled=true;bubble(message,'user');$('message').value='';const pending=bubble('Respondendo…');try{const data=await api('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:session,request_id:crypto.randomUUID(),message})},true);pending.textContent=data.reply;await refreshDashboard();}catch(e){pending.textContent=e.message;}finally{busy=false;$('send').disabled=false;$('message').focus();$('messages').scrollTop=$('messages').scrollHeight;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').value);});document.querySelectorAll('[data-message]').forEach(b=>b.addEventListener('click',()=>send(b.dataset.message)));
-(async()=>{bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');try{const data=await api('/api/business');services=data.business.services;openConversationHistory.hidden=!data.conversation_history_enabled;const hours=$('business-hours');hours.textContent=data.business.hours;hours.hidden=!data.business.hours;$('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];$('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));await refreshHandoffs();await refresh();}catch(e){$('mode').textContent='Offline';bubble(e.message);}})();
+(async()=>{
+  bubble('Olá! Sou o assistente da Barbearia Demo. Posso informar preços e agendar seu atendimento. Como posso ajudar?');
+  try{
+    const data=await api('/api/business');
+    services=data.business.services;
+    openConversationHistory.hidden=!data.conversation_history_enabled;
+    const hours=$('business-hours');
+    hours.textContent=data.business.hours;
+    hours.hidden=!data.business.hours;
+    $('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];
+    $('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));
+    adminAuthMode=data.admin_auth_mode ?? (data.admin_auth_required===true?'token':'none');
+    if(!['none','token','supabase'].includes(adminAuthMode)) throw Error('Modo de autenticação inválido.');
+    const authRequired=adminAuthMode!=='none';
+    const individual=adminAuthMode==='supabase';
+    const tokenFields=$('admin-token-fields');
+    const signInFields=$('admin-sign-in-fields');
+    tokenFields.hidden=tokenFields.disabled=individual;
+    signInFields.hidden=signInFields.disabled=!individual;
+    $('admin-unlock').textContent=individual?'Entrar':'Desbloquear painel';
+    $('admin-lock').textContent=individual?'Sair do painel':'Bloquear painel';
+    $('admin-lock').hidden=!authRequired;
+    $('admin-demo-hint').hidden=authRequired;
+    if(authRequired){
+      lockAdmin();
+    }else{
+      $('admin-dashboard').hidden=false;
+      await refreshDashboard();
+    }
+  }catch(error){
+    $('mode').textContent='Offline';
+    bubble(error.message);
+  }
+})();

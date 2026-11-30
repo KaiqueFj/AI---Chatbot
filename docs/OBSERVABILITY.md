@@ -28,6 +28,8 @@ Structured application events use the `barber_ai.telemetry` logger. They omit me
 (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/metrics).Content
 ```
 
+If administrative authorization is configured, send the local admin token or an allowlisted Supabase Auth access token in the `Authorization: Bearer <token>` request header from loopback.
+
 The endpoint returns Prometheus text exposition. Scrapes are excluded from the request measurements. Counters and latency histograms belong to the running process and reset on restart. The local MVP has no metrics history, dashboards, or alerts. Inspect the output directly, or configure an existing Prometheus instance to scrape `127.0.0.1:8000` if it runs on the same host. [Prometheus exposition formats](https://prometheus.io/docs/instrumenting/exposition_formats/)
 
 Series appear after the first observation, except for the in-flight request gauge, which starts at zero. Durations are in seconds. Histograms expose `_bucket`, `_count`, and `_sum` series.

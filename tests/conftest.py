@@ -18,6 +18,8 @@ def pytest_configure(config):
     env = pytest.MonkeyPatch()
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
     env.setenv('BARBER_POSTGRES_DSN', '')
+    env.setenv('BARBER_ADMIN_TOKEN', '')
+    env.setenv('BARBER_ADMIN_AUTH_MODE', '')
     env.setenv('BUSINESS_SCHEDULE_PATH', '')
     env.setenv('BUSINESS_CATALOG_PATH', '')
     env.setenv('CONVERSATION_HISTORY_ENABLED', '0')
