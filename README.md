@@ -105,6 +105,20 @@ The verifier reads both databases without making changes. It reports row counts 
 
 The live import and verification tests run with `--postgres tests/test_postgres_import.py`.
 
+### Rehearse PostgreSQL data transfer
+
+Run the synthetic PostgreSQL-to-Supabase rehearsal from the project folder:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.postgres_rehearsal
+```
+
+The source uses `BARBER_POSTGRES_DSN` from `data/postgres-local.env`. Start the local PostgreSQL container first. The destination uses `BARBER_SUPABASE_DEV_DSN` from `data/supabase-dev.env` and verifies its TLS certificate with `data/supabase-dev-ca.crt`. These are the same Git-ignored files used for the local cutover and the Supabase setup.
+
+The command creates two temporary schemas, generates fresh synthetic data, compares the copied contents of all five application tables, and checks that a copied request receipt can replay and a copied pending quote can be confirmed. It removes the temporary schemas when it finishes. The active local and hosted `barber` schemas stay outside the rehearsal. The output contains table counts and test statuses.
+
+Use `--local-only` to run the same rehearsal between two temporary schemas on the local server. Use `--source-config` to select a different Git-ignored loopback connection file. The live transfer tests run with `--postgres tests/test_postgres_transfer.py`.
+
 ## Modes
 
 - **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.

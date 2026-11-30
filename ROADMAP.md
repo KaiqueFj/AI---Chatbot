@@ -42,7 +42,8 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Switch the local app to PostgreSQL after verifying data parity, with the SQLite backup retained.
 - [x] Verify TLS, apply the schema, and complete the synthetic booking rehearsal in a Supabase development project.
 - [x] Separate PostgreSQL schema migration from app startup and verify restricted runtime access locally.
-- [ ] Provision and verify the restricted runtime role in the Supabase development project. Rehearse data transfer from local PostgreSQL before switching environments.
+- [x] Provision and verify the restricted runtime role in Supabase dev with encrypted login, permission checks, and a synthetic booking flow.
+- [x] Verify synthetic PostgreSQL-to-Supabase transfer, including row parity, request replay, and pending quote confirmation.
 - [ ] Define data retention, secrets management, usage limits, and audit requirements.
 - [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
 
