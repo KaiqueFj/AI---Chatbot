@@ -1,6 +1,6 @@
 # Barber AI roadmap
 
-This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [README](README.md).
+This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
 ## 1. Local MVP and validation
 
@@ -14,20 +14,44 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 
 - [x] Persist booking and cancellation drafts across restarts. Save a request receipt in the same SQLite transaction as each appointment change so a repeated request can replay its original reply.
 - [x] Serialize turns for the same session while allowing separate sessions to proceed independently. Have the web chat send a request ID per turn and verify retry, rollback, restart, and compatibility with existing SQLite appointments. The combined offline and live suite passed 48 tests.
-- [ ] **Next** — Measure API and inference latency, provider errors, and booking outcomes with lightweight logging and metrics.
-- [ ] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery.
-- [ ] Add appointment rescheduling and a human handoff workflow.
+- [x] Measure API, inference, conversation and booking outcomes with local metrics and correlated JSON logs. The baseline and verification runs are in the [observability guide](docs/OBSERVABILITY.md).
+- [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
+- [x] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery. Retain the latest structured options for ordinal selection and recheck each selection against SQLite before confirmation.
+- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
+- [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
+- [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
 
 ## 3. Product experience
 
-- [ ] Improve the responsive chat and add an appointment calendar.
-- [ ] Add business configuration for services, professionals, opening hours, and booking rules.
-- [ ] Add customer history, persistent conversation history, and administrative analytics.
+- [x] Improve the responsive chat and add a weekly appointment calendar with São Paulo dates and a daily list.
+- [x] Configure opening hours and booking rules through a validated local JSON file.
+- [x] Configure services and professionals through local JSON. Preserve quoted prices and durations across confirmation and restart.
+- [x] Show session-scoped customer appointment history with confirmed and canceled appointments.
+- [x] Add opt-in local conversation history with session isolation and limits of seven days and 30 successful turns.
+- [x] Show weekly administrative totals for confirmed appointments, cancellations, and scheduled value.
 
 ## 4. SaaS foundation
 
-- [ ] Add authentication, verified customer identity, tenant isolation, and tenant-specific business configuration.
-- [ ] Evaluate PostgreSQL and introduce schema migrations for the production data store.
+- [x] Add optional token-protected local administrative access for the dashboard and metrics.
+- [x] Implement individual admin sign-in with Supabase Auth and verify behavior offline with provider mocks.
+- [x] Verify live individual admin sign-in with an allowlisted Supabase development account.
+- [x] Add local tenant mounts with separate PostgreSQL schemas, restricted logins, and per-tenant Supabase admin allowlists.
+- [x] Add optional Supabase customer sign-in and isolate bookings and conversation history by verified account.
+- [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
+- [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md) for shops, administrators, and invited customers.
+- [ ] Implement and rehearse invite-only customer membership per shop.
+- [ ] Rehearse account setup, recovery, and hosted access controls before inviting real customers.
+- [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
+- [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
+- [x] Add opt-in PostgreSQL persistence and verify booking, rescheduling, overlap checks, transaction rollback, and idempotent retries against PostgreSQL.
+- [x] Provide an atomic SQLite-to-PostgreSQL importer and verify the cutover flow with synthetic data.
+- [x] Verify cutover row contents with a read-only comparison and an isolated synthetic rehearsal.
+- [x] Rehearse the intended SQLite backup import into persistent local PostgreSQL and verify all application tables.
+- [x] Switch the local app to PostgreSQL after verifying data parity, with the SQLite backup retained.
+- [x] Verify TLS, apply the schema, and complete the synthetic booking rehearsal in a Supabase development project.
+- [x] Separate PostgreSQL schema migration from app startup and verify restricted runtime access locally.
+- [x] Provision and verify the restricted runtime role in Supabase dev with encrypted login, permission checks, and a synthetic booking flow.
+- [x] Verify synthetic PostgreSQL-to-Supabase transfer, including row parity, request replay, and pending quote confirmation.
 - [ ] Define data retention, secrets management, usage limits, and audit requirements.
 - [ ] Validate pricing and subscription requirements with pilot customers before implementing billing.
 

@@ -1,5 +1,87 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Barber AI • MVP</title><link rel="stylesheet" href="style.css"></head>
 <body><header><div><small>BARBER AI / LOCAL MVP</small><h1>Recepção inteligente</h1><p>Teste o atendimento e acompanhe a agenda em tempo real.</p></div><span id="mode">Conectando…</span></header>
-<main><section class="chat"><div class="chat-head"><div class="avatar">B</div><div><strong>Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div></div><div id="messages" aria-live="polite"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero cortar o cabelo amanhã depois das 18h">Agendar corte</button><button data-message="Meus agendamentos">Meus horários</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form></section>
-<aside><section class="panel"><small>VISÃO DO NEGÓCIO</small><h2>Agenda</h2><div class="stats"><div><small>Confirmados</small><strong id="confirmed">0</strong></div><div><small>Valor agendado</small><strong id="revenue">R$ 0</strong></div></div><div id="appointments"></div><p class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p></section><section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main><footer>WhatsApp não conectado • SQLite local • Nenhum dado real necessário</footer><script src="app.js"></script></body></html>
+<main><section class="chat">
+<div class="chat-head"><div class="avatar">B</div><div><strong id="business-name">Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div><button id="customer-lock" type="button" hidden>Sair da conta</button></div>
+<section id="customer-access" aria-labelledby="customer-access-heading" hidden>
+  <h2 id="customer-access-heading">Acesse seu atendimento</h2>
+  <form id="customer-form" method="post">
+    <label for="customer-email">E-mail</label>
+    <input id="customer-email" type="email" minlength="3" maxlength="254" autocomplete="email" spellcheck="false" required>
+    <label for="customer-password">Senha</label>
+    <input id="customer-password" type="password" maxlength="1024" autocomplete="current-password" required>
+    <button id="customer-unlock" type="submit">Entrar</button>
+  </form>
+  <p id="customer-access-status" role="status"></p>
+</section>
+<div id="customer-chat" hidden>
+<div id="messages" role="log" aria-label="Mensagens da conversa" tabindex="0"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero agendar">Agendar</button><button id="open-history" type="button" aria-haspopup="dialog">Meus horários</button><button id="open-conversation-history" type="button" aria-haspopup="dialog" hidden>Histórico da conversa</button><button type="button" data-message="Quero falar com um atendente">Falar com atendente</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form>
+</div>
+</section>
+<aside>
+<section id="admin-access" class="panel" aria-labelledby="admin-access-heading" hidden>
+  <h2 id="admin-access-heading">Acesso administrativo</h2>
+  <form id="admin-form" method="post" autocomplete="off">
+    <fieldset id="admin-token-fields" class="admin-fields">
+      <label for="admin-token">Token de acesso</label>
+      <input id="admin-token" type="password" required autocomplete="off" spellcheck="false">
+    </fieldset>
+    <fieldset id="admin-sign-in-fields" class="admin-fields" hidden disabled>
+      <label for="admin-email">E-mail</label>
+      <input id="admin-email" type="email" minlength="3" maxlength="254" required spellcheck="false">
+      <label for="admin-password">Senha</label>
+      <input id="admin-password" type="password" maxlength="1024" required autocomplete="off">
+    </fieldset>
+    <button id="admin-unlock" type="submit">Desbloquear painel</button>
+  </form>
+  <p id="admin-access-status" role="status"></p>
+</section>
+<div id="admin-dashboard" hidden>
+<section class="panel" aria-labelledby="agenda-heading">
+  <div class="admin-heading">
+    <h2 id="agenda-heading">Agenda</h2>
+    <button id="admin-lock" type="button" hidden>Bloquear painel</button>
+  </div>
+  <p id="business-hours" hidden></p>
+  <div class="calendar-nav">
+    <button id="previous-week" type="button" aria-label="Semana anterior">‹</button>
+    <span id="week-range" aria-live="polite"></span>
+    <button id="next-week" type="button" aria-label="Próxima semana">›</button>
+    <button id="today" type="button">Hoje</button>
+  </div>
+  <div id="calendar-week" class="calendar-week" role="group" aria-label="Dias da semana"></div>
+  <section aria-labelledby="weekly-summary-title">
+    <h3 id="weekly-summary-title">Resumo da semana</h3>
+    <div class="stats">
+      <div><small>Confirmados</small><strong id="confirmed">—</strong></div>
+      <div><small>Cancelados</small><strong id="cancelled">—</strong></div>
+      <div><small>Valor agendado</small><strong id="revenue">—</strong></div>
+    </div>
+    <p id="summary-status" role="status"></p>
+  </section>
+  <section aria-labelledby="appointment-day">
+    <h3 id="appointment-day"></h3>
+    <div id="appointments" aria-live="polite">Carregando agenda…</div>
+  </section>
+  <p id="admin-demo-hint" class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p>
+</section><section class="panel"><h2>Fila de atendimento</h2><div id="handoffs" aria-live="polite"></div><p id="handoff-error" role="status"></p></section>
+</div>
+<section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main>
+<dialog id="customer-history" class="history-dialog" aria-labelledby="history-title">
+  <div class="history-header">
+    <h2 id="history-title">Meus horários</h2>
+    <form method="dialog"><button type="submit" autofocus>Fechar</button></form>
+  </div>
+  <div id="history-appointments"></div>
+  <p id="history-status" role="status"></p>
+  <button id="history-more" type="button" hidden>Carregar anteriores</button>
+</dialog>
+<dialog id="conversation-history" class="history-dialog" aria-labelledby="conversation-history-title">
+  <div class="history-header">
+    <h2 id="conversation-history-title">Histórico da conversa</h2>
+    <form method="dialog"><button type="submit" autofocus>Fechar</button></form>
+  </div>
+  <div id="conversation-turns" aria-label="Mensagens salvas"></div>
+  <p id="conversation-history-status" role="status"></p>
+</dialog>
+<footer>WhatsApp não conectado • Ambiente local</footer><script type="module" src="app.js"></script></body></html>

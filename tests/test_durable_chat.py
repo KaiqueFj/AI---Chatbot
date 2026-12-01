@@ -43,14 +43,14 @@ def test_receipt_replays_across_app_restart_without_inference(tmp_path, monkeypa
 
     def classify(message, mode):
         calls.append((message, mode))
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     monkeypatch.setattr('app.agent.parse_ai', classify)
 
-    message = 'Posso falar com uma pessoa?'
+    message = 'Onde fica a barbearia?'
     with TestClient(create_app(path, 'ollama')) as client:
         original = send(client, session, message, key)
-        assert 'Atendimento humano solicitado' in reply(original)
+        assert 'Endereço fictício' in reply(original)
 
     with TestClient(create_app(path, 'ollama')) as client:
         duplicate = send(client, session, f'  {message}  ', key)
@@ -182,12 +182,12 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
     def classify(message, mode):
         entered.set()
         assert release.wait(timeout=15)
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     monkeypatch.setattr('app.agent.parse_ai', classify)
     with TestClient(create_app(tmp_path / 'chat.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=2) as worker:
-            slow = worker.submit(send, client, slow_session, 'Posso falar com uma pessoa?')
+            slow = worker.submit(send, client, slow_session, 'Onde fica a barbearia?')
             try:
                 assert entered.wait(timeout=5)
                 fast = worker.submit(send, client, fast_session, 'Qual é o preço?')
@@ -195,17 +195,31 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
                 assert not slow.done()
             finally:
                 release.set()
-            assert 'Atendimento humano solicitado' in reply(slow.result(timeout=5))
+            assert 'Endereço fictício' in reply(slow.result(timeout=5))
 
 
 
 def test_appointments_only_database_upgrades_without_losing_bookings(tmp_path, day):
     path = tmp_path / 'legacy.db'
     session = uuid4()
-    original = BookingStore(path).book(str(session), 'corte', day, 'Pedro', '10:00')
-    with closing(connect(path)) as db:
-        tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-    assert tables == {'appointments'}
+    original = {
+        'id': 7, 'customer_id': str(session), 'service': 'corte', 'professional': 'Pedro',
+        'start_at': f'{day}T10:00:00', 'end_at': f'{day}T10:30:00', 'price': 45,
+        'status': 'confirmed',
+    }
+    with closing(connect(path)) as db, db:
+        db.execute("""
+            CREATE TABLE appointments (
+                id INTEGER PRIMARY KEY, customer_id TEXT NOT NULL, service TEXT NOT NULL,
+                professional TEXT NOT NULL, start_at TEXT NOT NULL, end_at TEXT NOT NULL,
+                price INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed'
+            )
+        """)
+        db.execute("""
+            INSERT INTO appointments
+                (id, customer_id, service, professional, start_at, end_at, price, status)
+            VALUES (:id, :customer_id, :service, :professional, :start_at, :end_at, :price, :status)
+        """, original)
 
     with TestClient(create_app(path, 'demo')) as client:
         assert appointments(client) == [{
@@ -223,13 +237,13 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
     release = Event()
     calls = []
     session, key = uuid4(), uuid4()
-    message = 'Posso falar com uma pessoa?'
+    message = 'Onde fica a barbearia?'
 
     def classify(message, mode):
         calls.append((message, mode))
         entered.set()
         assert release.wait(timeout=15)
-        return {'intent': 'handoff'}
+        return {'intent': 'info'}
 
     def send_duplicate(client):
         duplicate_started.set()
@@ -247,7 +261,7 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
                 release.set()
             original = first.result(timeout=5)
             replay = duplicate.result(timeout=5)
-            assert 'Atendimento humano solicitado' in reply(original)
+            assert 'Endereço fictício' in reply(original)
             assert replay.status_code == 200
             assert replay.json() == original.json()
     assert calls == [(message, 'ollama')]

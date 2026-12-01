@@ -1,38 +1,174 @@
 import os
 import logging
+from datetime import date, timedelta
 from pathlib import Path
 from uuid import UUID
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr, StrictInt
 from dotenv import load_dotenv
+from .admin_auth import (
+    NO_STORE, bearer_token, customer_unauthorized, load_admin_token, load_supabase_admin_auth,
+    load_supabase_customer_auth, require_admin_token,
+)
 from .booking import BookingStore, BUSINESS
+from .catalog import load_catalog
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
+from .database import POSTGRES_SCHEMA
+from .schedule import load_schedule
+from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
+from .tenants import Tenant, check_tenant_roles, load_tenants
 
 ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
 
 class Message(BaseModel):
-    session_id: UUID
+    session_id: UUID | None = None
     message: str = Field(min_length=1,max_length=1000)
     request_id: UUID | None = None
 
 
-def create_app(db_path=None, mode=None):
+class SessionRequest(BaseModel):
+    session_id: UUID | None = None
+
+
+class CustomerHistoryRequest(SessionRequest):
+    before_id: StrictInt | None = Field(default=None, gt=0, le=2**63 - 1)
+
+
+class SignInRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=254, pattern=r'^[^@\s]+@[^@\s]+$')
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class HandoffResolution(BaseModel):
+    ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
+
+
+def create_app(
+    db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA,
+    tenant: Tenant | None = None,
+):
     mode=mode or os.getenv('AI_MODE','demo').lower()
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
-    store=BookingStore(db_path or os.getenv('DB_PATH',str(ROOT/'data'/'appointments.db')))
-    conversations = ConversationStore(store, Agent(store, mode))
+    if tenant is None:
+        supabase_auth = load_supabase_admin_auth()
+        name = BUSINESS['name']
+        schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
+        catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
+    else:
+        supabase_auth = load_supabase_admin_auth(user_ids=tenant.admin_user_ids)
+        if supabase_auth is None:
+            raise ValueError('Tenant mode requires Supabase admin authentication.')
+        name = tenant.name
+        schedule = load_schedule(tenant.schedule_path)
+        catalog = load_catalog(tenant.catalog_path)
+        postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
+
+    customer_auth = load_supabase_customer_auth()
+    admin_token = load_admin_token() if supabase_auth is None else None
+    admin_mode = 'token' if admin_token is not None else 'none'
+    if supabase_auth is not None:
+        admin_mode = 'supabase'
+    if customer_auth is not None and admin_mode == 'none':
+        raise ValueError('BARBER_CUSTOMER_AUTH_MODE requires configured admin authentication.')
+    if postgres_dsn is None and db_path is None:
+        postgres_dsn = os.getenv('BARBER_POSTGRES_DSN') or None
+    if postgres_dsn is None and db_path is None:
+        db_path = os.getenv('DB_PATH', str(ROOT/'data'/'appointments.db'))
+    store = BookingStore(db_path, schedule=schedule, catalog=catalog,
+                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
+    history_setting = os.getenv('CONVERSATION_HISTORY_ENABLED', '0')
+    if history_setting not in {'0', '1'}:
+        raise ValueError('CONVERSATION_HISTORY_ENABLED must be 0 or 1')
+    conversations = ConversationStore(store, Agent(store, mode, business_name=name), history_enabled=history_setting == '1')
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
+    metrics = Telemetry()
+    configure_logging()
+    app.add_middleware(RequestTelemetryMiddleware, telemetry=metrics)
+
+    @app.exception_handler(RequestValidationError)
+    async def redact_sign_in_errors(request: Request, error: RequestValidationError):
+        if getattr(request.scope.get('route'), 'path', None) in {'/api/admin/sign-in', '/api/customer/sign-in'}:
+            return JSONResponse({'detail': 'Informe um e-mail e uma senha válidos.'},
+                                status_code=422, headers=NO_STORE)
+        return await request_validation_exception_handler(request, error)
+
+    def require_local_browser(request: Request) -> None:
+        loopback = {'localhost', '127.0.0.1', '::1'}
+        if (request.client is None or request.client.host not in loopback
+                or request.url.hostname not in loopback):
+            raise HTTPException(403, 'Este recurso está disponível apenas no ambiente local.')
+        origin = request.headers.get('origin')
+        server_origin = f'{request.url.scheme}://{request.url.netloc}'
+        if origin is not None and origin != server_origin:
+            raise HTTPException(403, 'Origem inválida.')
+
+    def require_local_admin(request: Request) -> None:
+        require_local_browser(request)
+        if supabase_auth is not None:
+            supabase_auth.require_user(bearer_token(request))
+        else:
+            require_admin_token(request, admin_token)
+
+    def require_configured_admin(request: Request) -> None:
+        if admin_mode != 'none':
+            require_local_admin(request)
+
+    def customer_key(request: Request, session_id: UUID | None) -> str:
+        if customer_auth is not None:
+            require_local_browser(request)
+            return customer_auth.require_customer(bearer_token(request, customer_unauthorized))
+        if session_id is None:
+            raise HTTPException(422, 'Informe uma sessão válida.')
+        return str(session_id)
+
+    @app.get('/metrics', include_in_schema=False, dependencies=[Depends(require_configured_admin)])
+    def scrape_metrics():
+        return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8',
+                        headers={'Cache-Control': 'no-store'})
+
+    @app.get('/api/admin/access', status_code=204, dependencies=[Depends(require_local_admin)])
+    def admin_access():
+        return Response(status_code=204, headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/admin/sign-in', dependencies=[Depends(require_local_browser)])
+    def admin_sign_in(body: SignInRequest, response: Response):
+        if supabase_auth is None:
+            raise HTTPException(404, 'O acesso por e-mail não está configurado.', headers=NO_STORE)
+        token = supabase_auth.sign_in(body.email, body.password.get_secret_value())
+        response.headers.update(NO_STORE)
+        return {'access_token': token}
+
+    @app.post('/api/customer/sign-in', dependencies=[Depends(require_local_browser)])
+    def customer_sign_in(body: SignInRequest, response: Response):
+        if customer_auth is None:
+            raise HTTPException(404, 'O acesso por e-mail não está configurado.', headers=NO_STORE)
+        token = customer_auth.sign_in(body.email, body.password.get_secret_value())
+        response.headers.update(NO_STORE)
+        return {'access_token': token}
+
     @app.get('/api/business')
-    def business(): return {'business':BUSINESS,'mode':mode}
+    def business():
+        return {'business': {
+            **BUSINESS, 'name': name, 'hours': schedule.hours, 'professionals': catalog.professionals,
+            'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
+        }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
+            'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
+            'customer_auth_required': customer_auth is not None}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')
-    def chat(body:Message):
+    def chat(body: Message, request: Request, response: Response):
+        owner = customer_key(request, body.session_id)
+        if customer_auth is not None:
+            response.headers.update(NO_STORE)
         try:
-            reply = conversations.reply(str(body.session_id), body.message, str(body.request_id) if body.request_id else None)
+            reply = conversations.reply(owner, body.message, str(body.request_id) if body.request_id else None)
         except ChatConflict as exc:
             raise HTTPException(409, str(exc)) from None
         except Exception as exc:
@@ -40,11 +176,62 @@ def create_app(db_path=None, mode=None):
             logging.getLogger(__name__).warning('Chat failed: %s', type(exc).__name__)
             raise HTTPException(502, 'Não foi possível responder. Verifique a configuração da IA e tente novamente.') from None
         return {'reply':reply,'mode':mode}
-    @app.get('/api/appointments')
-    def appointments():
-        # Local demo only, intentionally no authentication. Do not expose publicly.
+    @app.get('/api/appointments', dependencies=[Depends(require_configured_admin)])
+    def appointments(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
         return {'appointments':[{k:v for k,v in a.items() if k!='customer_id'} for a in store.list()]}
+
+    @app.get('/api/appointments/summary', dependencies=[Depends(require_local_admin)])
+    def weekly_summary(week_start: date, response: Response):
+        week = timedelta(days=7)
+        if week_start.weekday() != 0 or week_start > date.max - week:
+            raise HTTPException(422, 'Informe uma segunda-feira válida para o início da semana.')
+        response.headers['Cache-Control'] = 'no-store'
+        return store.appointment_summary(week_start, week_start + week)
+
+    @app.post('/api/customer/appointments')
+    def customer_appointments(body: CustomerHistoryRequest, request: Request, response: Response):
+        if customer_auth is None:
+            require_local_browser(request)
+        owner = customer_key(request, body.session_id)
+        appointments, next_before_id = store.customer_history(owner, body.before_id)
+        response.headers['Cache-Control'] = 'no-store'
+        return {'appointments': appointments, 'next_before_id': next_before_id}
+
+    @app.post('/api/customer/conversation')
+    def customer_conversation(body: SessionRequest, request: Request, response: Response):
+        if customer_auth is None:
+            require_local_browser(request)
+        owner = customer_key(request, body.session_id)
+        response.headers.update(NO_STORE)
+        return {'turns': conversations.history(owner)}
+
+    @app.get('/api/handoffs', dependencies=[Depends(require_local_admin)])
+    def open_handoffs(response: Response):
+        response.headers['Cache-Control'] = 'no-store'
+        return {'requests': conversations.handoffs.open_requests()}
+
+    @app.post('/api/handoffs/resolve', status_code=204, dependencies=[Depends(require_local_admin)])
+    def resolve_handoff(body: HandoffResolution):
+        if not conversations.handoffs.resolve(body.ticket_id):
+            raise HTTPException(404, 'Pedido de atendimento não encontrado.')
+        return Response(status_code=204)
+
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app
 
-app=create_app()
+def create_application() -> FastAPI:
+    manifest = os.getenv('BARBER_TENANTS_PATH')
+    if not manifest:
+        return create_app()
+    tenants = load_tenants(Path(manifest))
+    if load_supabase_admin_auth(user_ids=tenants[0].admin_user_ids) is None:
+        raise ValueError('Tenant mode requires Supabase admin authentication.')
+    check_tenant_roles(tenants)
+    router = FastAPI(title='Barber AI tenants', docs_url=None, redoc_url=None, openapi_url=None)
+    for tenant in tenants:
+        router.mount(f'/t/{tenant.slug}', create_app(tenant=tenant))
+    return router
+
+
+app=create_application()

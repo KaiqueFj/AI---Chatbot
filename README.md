@@ -1,105 +1,31 @@
-# Barber AI — Local MVP
+# Barber AI
 
-A Brazilian Portuguese appointment assistant with a WhatsApp-inspired local web chat and live demo business dashboard. No Meta account, WhatsApp API, or phone number is required. Uses FastAPI, SQLite and a browser frontend without a build step.
+Barber AI is a **Brazilian Portuguese virtual receptionist for barbershops**. It answers questions about services, prices, and opening hours, then helps customers find a time and manage their appointments in chat.
 
-See the [project roadmap](ROADMAP.md) for verified milestones and planned work.
+The goal is to let shops serve customers while staff are busy or the shop is closed. Barbershops are the first use case for a product that can also serve other appointment-based small businesses.
 
-## Run on Windows (PowerShell)
+## What it does today
 
-Requires Python 3.11+ and pip. Open the extracted project folder in your terminal.
+| For customers | For barbershops |
+| --- | --- |
+| Ask about prices, services, hours, and available appointments in everyday Portuguese. | Configure services, prices, durations, professionals, and opening hours. |
+| Book, reschedule, or cancel after reviewing the details and confirming. | View appointments, cancellations, and the value of scheduled bookings in a weekly dashboard. |
+| Review their own appointments or request a human attendant. | Track and close handoff requests in the local queue. |
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
+The app checks availability and prevents overlapping bookings. It can also use Supabase Auth to give customers access to their own bookings across browser sessions and to protect the admin dashboard.
 
-Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
+## Project status
 
-## Modes
+**Local MVP.** The browser chat lets us test the customer experience, booking logic, and AI behavior with fictional data. The demo runs offline after setup, and Ollama can add local language understanding. Invite-only access for the hosted pilot and WhatsApp Business integration are planned.
 
-- **demo** (default): deterministic Portuguese intent parser; no AI, no credentials, no API charges, works offline after installing dependencies.
-- **ollama**: optional local LLM. Install Ollama from https://ollama.com/, run `ollama pull qwen2.5:3b`, then change `.env` to `AI_MODE=ollama`, `AI_MODEL=qwen2.5:3b`, `OLLAMA_BASE_URL=http://localhost:11434/v1`. Ensure Ollama is running, restart the FastAPI server. Model availability and speed depend on your machine; 3B is a modest starting point. No cloud inference in this mode.
-- **openai**: optional cloud LLM. Set `AI_MODE=openai`, `AI_MODEL=gpt-4.1-mini` (or a compatible model available to your account), and `OPENAI_API_KEY` in `.env`, then restart. Separate API billing applies; Plus does not include API credits. Messages are sent to the selected provider. Use only fictional customer data for now.
+## How it works
 
-AI modes use validated JSON intent extraction through a Chat Completions endpoint. Ollama receives the current message and a JSON schema for intent and service classification. The application resolves explicit dates, times, professionals and cancellation IDs, keeps booking context, and formats replies from the catalog and booking store. The LLM cannot write the database directly. The domain state machine validates and confirms every booking. The chat is intentionally structured; it is not yet an unrestricted general-purpose AI assistant. The offline suite uses scripted provider replies. The live Ollama check runs separately.
+A browser chat and dashboard connect to a FastAPI backend. The conversation engine uses rules or a configurable AI provider to interpret messages. The backend owns prices, availability, and booking writes. SQLite is the default database, with PostgreSQL available for local tenant and Supabase development rehearsals.
 
-## Demo scenario
+## Explore the project
 
-1. `Quais são os preços?`
-2. `Quero cortar o cabelo amanhã depois das 18h` (if tomorrow is Sunday, choose another day).
-3. `19h com Pedro` (choose a free time).
-4. `sim` — the booking is written to SQLite and shown on the dashboard.
-5. `Meus agendamentos` — see your bookings.
-6. `Cancelar 1` (substitute your actual ID), then `sim`.
-
-The sample business opens Monday–Saturday, 09:00–20:00, has two professionals and three services. Booking durations and overlap checks are enforced server-side; the same client cannot double-book themselves. Appointments and structured conversation drafts persist in `data/appointments.db` by default. The browser transcript is kept for the current page. The demo uses a browser session ID and has no identity verification.
-
-## Tests
-
-Use PowerShell to run the offline suite.
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
-```
-
-The suite uses synthetic customers and temporary SQLite databases, including the database initialized when FastAPI is imported. The Portuguese conversation tests exercise the HTTP API and provider-response validation with scripted model replies. They check the replies and persisted rows after corrections, ambiguous requests, malformed responses, and repeated confirmations.
-
-To run the live conversation evaluation, start Ollama locally and make sure `qwen2.5:3b` is installed.
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_live_ollama.py
-```
-
-The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. It checks where each model response comes from, confirms that an indirectly described service reaches the booking, and reads SQLite after booking and cancellation. When explicitly enabled, a provider or model failure fails the test.
-
-## API / architecture
-
-- `POST /api/chat` — `{ "session_id": "UUID", "message": "...", "request_id": "UUID" }`. The request ID is optional.
-- `GET /api/business` — catalog and active mode
-- `GET /api/appointments` — local demo dashboard data
-- `GET /api/health` — health check
-
-FastAPI passes each browser message to the conversation layer, which calls the agent and commits draft and appointment changes through SQLite. The system serves a single fictional business. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
-
-## Conversation state and retries
-
-SQLite stores the booking draft and any pending proposal by session ID. A draft can survive an app restart when the same browser session and database are used. Read the displayed proposal before confirming. If the proposal is no longer visible, send `recomeçar` to clear the draft and start again.
-
-For each new chat message, generate a new `request_id`. To retry a request with an uncertain outcome, reuse its session ID, request ID, and message. The server compares the message after trimming leading and trailing whitespace.
-
-- A matching retry returns the original `reply` without running inference or applying another appointment change. The response reports the currently configured `mode`.
-- Reusing a request ID in the same session with different text returns HTTP 409.
-- Clients may omit the request ID. Unkeyed requests do not get replay protection.
-- The web chat sends a request ID and retries the same request once if the network request fails. An HTTP error is shown in the chat.
-
-A successful appointment change, draft update, and receipt for a keyed request commit in the same SQLite transaction. Receipts retain the SHA-256 digest of the trimmed message and the reply. The raw message and browser transcript are not retained. Receipts stay in the database until explicitly removed, and there is no automatic pruning.
-
-Use one application worker for the local MVP. Requests in the same session run one at a time, and requests from other sessions can proceed while inference runs. The unauthenticated dashboard is for loopback use with synthetic data.
-
-## Local validation
-
-The audited Windows workspace is `C:\dev\coding\barber-ai-mvp`. The installed virtual environment used Python 3.14.5. `pip check` reported no broken requirements.
-
-Use a separate SQLite path for manual conversations. The FastAPI module initializes its configured database at import time.
-
-```powershell
-$barberPriorDb = $env:DB_PATH
-$env:DB_PATH = Join-Path ([System.IO.Path]::GetTempPath()) ("barber-audit-" + [guid]::NewGuid() + ".db")
-try {
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-} finally {
-    $env:DB_PATH = $barberPriorDb
-}
-```
-
-With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Explicit price questions (including `qnt fica cabelo e barba?`) use the local catalog directly. If Ollama is unreachable or its response fails validation, the chat returns HTTP 502. Confirmations are handled locally by the booking state machine.
-
-The demo catalog is configured in Python. Availability, customer-scoped bookings and cancellation status are read from SQLite. Availability excludes overlaps for the selected professional and the current customer. The final insert checks for overlaps with an atomic SQLite transaction. A new message invalidates a pending confirmation unless it explicitly confirms the proposal. Successful confirmations consume their proposal. When the original request ID is reused, the server replays its reply.
-
-For a weekday such as **sexta**, the assistant selects the next matching calendar day, including today if it matches. It asks for clarification when multiple date references conflict or a spoken time such as **sete e meia** lacks a day period. Time parsing covers common phrases such as **sete e meia da noite**, and cancellation by date or time requires the customer to supply an appointment number.
-
-The assistant uses heuristics for ambiguous language. Rescheduling, reminders, and handoff routing are planned in the [roadmap](ROADMAP.md).
-
-The initial traced Ollama run used `qwen2.5:3b` over its local Chat Completions endpoint. A multi-turn booking, competing-slot rejection, appointment listing and cancellation all reached the expected SQLite state. Six provider calls took 4.9–10.4 seconds each in the final run. The price lookup and confirmations each completed in under 70 ms through the test client. The offline suite passed 19 tests with one Starlette TestClient deprecation warning. Ollama reported about 2.29 GiB of loaded model size and 0.49 GiB in VRAM. These are local observations with a small sample.
+- [Run the local demo and tests](docs/LOCAL_DEVELOPMENT.md)
+- [Configure the catalog, database, and access](docs/CONFIGURATION.md)
+- [Read the hosted pilot onboarding plan](docs/PILOT_ONBOARDING.md)
+- [See logs, metrics, and performance measurements](docs/OBSERVABILITY.md)
+- [Follow the roadmap](ROADMAP.md)
