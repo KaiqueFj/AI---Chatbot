@@ -67,7 +67,9 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Simulate inbound WhatsApp messages locally for one barbershop. Verified sender-scoped booking and duplicate delivery in demo tests and traced two real Ollama calls with no extra provider call or reply for the duplicate.
 - [x] Verify the Meta-format inbound adapter locally. Tested signed events, sender isolation, and suppression of duplicate booking confirmations after restart.
 - [x] Save pending WhatsApp replies with the booking and receipt in SQLite and PostgreSQL. Verified rollback, retry after restart, duplicate suppression, and transfer of pending replies.
-- [ ] Add hosted HTTPS webhook ingress and the Meta sender, then verify with Meta test credentials.
+- [x] Verify the WhatsApp text sender with mocked Meta responses. Covered phone and business-scoped IDs, acknowledgment validation, and retry without duplicate booking.
+- [x] Verify signed local webhook ingress and automatic dispatch with mocked Meta responses. Transient replies retry, permanently rejected replies stay held, and later replies continue.
+- [ ] Wire hosted HTTPS ingress and operational recovery, then verify with Meta test credentials.
 - [ ] Add outbound replies, templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.
 - [ ] Review privacy and security requirements before deploying a pilot with real customer data.

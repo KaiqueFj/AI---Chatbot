@@ -12,8 +12,14 @@ from .database import DatabaseConnection
 
 RETRY_SECONDS = 30
 LEASE_SECONDS = 60
+# Reserved timestamp for a reply awaiting operator review. Supported by both databases.
+HELD_READY_AT = 2**63 - 1
 RecipientKind = Literal['business_scoped_id', 'phone']
-DeliveryStatus = Literal['empty', 'sent', 'retry']
+DeliveryStatus = Literal['empty', 'sent', 'retry', 'held']
+
+
+class PermanentDeliveryError(RuntimeError):
+    """An automatic retry of this reply is inappropriate."""
 
 
 @dataclass(frozen=True)
@@ -53,10 +59,11 @@ class WhatsAppOutbox:
                   AND NOT EXISTS (
                     SELECT 1 FROM whatsapp_outbox AS earlier
                     WHERE earlier.session_id = candidate.session_id AND earlier.id < candidate.id
+                      AND earlier.ready_at <> ?
                   )
                 ORDER BY candidate.id
                 LIMIT 1
-            """, (now,)).fetchone()
+            """, (now, HELD_READY_AT)).fetchone()
             if row is None:
                 return None
             db.execute(
@@ -72,15 +79,21 @@ class WhatsAppOutbox:
             return 'empty'
         try:
             send(delivery)
+        except PermanentDeliveryError:
+            self._release(delivery.id, token, HELD_READY_AT)
+            return 'held'
         except Exception:
-            with self.store.connect(write=True) as db:
-                db.execute(
-                    """UPDATE whatsapp_outbox SET ready_at = ?, claim_token = NULL
-                       WHERE id = ? AND claim_token = ?""",
-                    (int(self.clock()) + RETRY_SECONDS, delivery.id, token),
-                )
+            self._release(delivery.id, token, int(self.clock()) + RETRY_SECONDS)
             return 'retry'
 
         with self.store.connect(write=True) as db:
             db.execute('DELETE FROM whatsapp_outbox WHERE id = ? AND claim_token = ?', (delivery.id, token))
         return 'sent'
+
+    def _release(self, delivery_id: int, token: str, ready_at: int) -> None:
+        with self.store.connect(write=True) as db:
+            db.execute(
+                """UPDATE whatsapp_outbox SET ready_at = ?, claim_token = NULL
+                   WHERE id = ? AND claim_token = ?""",
+                (ready_at, delivery_id, token),
+            )

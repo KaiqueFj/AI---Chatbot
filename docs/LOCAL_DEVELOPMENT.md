@@ -139,13 +139,25 @@ Run the local inbound adapter with fictional Meta-format data and a scratch data
 .\.venv\Scripts\python.exe -m app.whatsapp_webhook_rehearsal
 ```
 
-Expect the subscription challenge and a booking proposal, followed by a simulated send failure with one saved appointment. The duplicated confirmation produces zero new replies. After recreating the worker, the queued confirmation sends successfully and the queue is empty. The rehearsal uses a synthetic secret, scratch SQLite, and demo mode.
+Expect the subscription challenge and a booking proposal, then a mocked Meta rate limit with one saved appointment. The duplicate inbound confirmation produces zero new replies. After recreating the worker, the mock accepts the queued confirmation and the queue is empty. The rehearsal uses scratch SQLite, demo mode, and an in-process HTTP mock.
 
 The adapter verifies the raw request bytes, accepts text for one configured business phone-number ID, and ignores message statuses and media. It uses the business-scoped sender ID when supplied by Meta and the sender phone number for older events. The conversation key is a shop-scoped digest. The pending queue keeps the recipient and reply needed for delivery. Keep the identity key stable when deploying the adapter. A legacy phone identity and a business-scoped ID are separate until an explicit linking flow exists. [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) · [Meta text payloads](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text)
 
 The booking, receipt, and pending reply commit in one transaction. Dispatch through the outbox. The delivery callback runs outside the database transaction and must raise on a failed send. A failed send becomes eligible after 30 seconds. A worker that stops mid-send leaves a 60-second claim that another worker can recover. The oldest unsent reply blocks newer replies for that sender.
 
-The queue deletes the recipient and reply row after a successful send. It protects the booking from being applied again. A provider that accepts a send before the worker records success can still receive a repeat, so hosted delivery is at-least-once. The hosted webhook and real Meta sender are future work.
+The queue deletes the recipient and reply row after a successful send. It protects the booking from being applied again. A provider that accepts a send before the worker records success can still receive a repeat, so hosted delivery is at-least-once. The sender uses the Cloud Messages API text format for phone numbers and business-scoped recipient IDs. It acknowledges an outbox item only when the API returns a valid message ID. API acceptance and delivery to the customer are separate events. The worker waits 30 seconds for retryable failures. Timeouts, server errors, rate limits, and Meta errors marked transient retry. Permanent failures such as an expired service window or invalid recipient are held for operator review. Held rows survive restart and allow later replies to the same sender to proceed. [Meta error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) [Meta text messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages)
+
+### Test the webhook and background worker together
+
+Run the loopback HTTP rehearsal with a mocked Meta sender.
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py
+```
+
+This exercises the endpoint in process with synthetic requests. It verifies signed input, retry on rate limits, and a held reply after an expired service window. The test app accepts loopback requests and the worker runs for the app’s lifespan.
+
+Before hosting, wire public HTTPS ingress with access logs that omit the verification query, decouple slow inference from webhook acknowledgment as needed, and define how an operator reviews or purges held replies. Real Meta credentials and delivery-status validation are pending.
 
 ## Tests
 

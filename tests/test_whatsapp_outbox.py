@@ -11,8 +11,7 @@ import pytest
 from app.agent import Agent
 from app.booking import BookingStore
 from app.conversation import ConversationStore
-from app.whatsapp_outbox import LEASE_SECONDS, RETRY_SECONDS, WhatsAppOutbox
-from app.whatsapp_webhook import WhatsAppWebhook
+from app.whatsapp_outbox import HELD_READY_AT, LEASE_SECONDS, RETRY_SECONDS, PermanentDeliveryError, WhatsAppOutbox
 from app.whatsapp_webhook import WhatsAppWebhook
 
 
@@ -272,4 +271,18 @@ def test_postgres_runtime_role_can_retry_and_ack_outbox_delivery(postgres_runtim
     delivered = []
     assert restarted.dispatch_one(delivered.append) == 'sent'
     assert len(delivered) == 1
+    assert restarted.dispatch_one(delivered.append) == 'empty'
+
+    rejected = body_for('wamid-postgres-held', 'Quais são os preços?')
+    assert webhook.receive(rejected, signed(rejected))
+
+    def permanently_failed(_delivery):
+        raise PermanentDeliveryError('synthetic rejection')
+
+    assert restarted.dispatch_one(permanently_failed) == 'held'
+    with store.connect() as db:
+        assert db.execute('SELECT ready_at FROM whatsapp_outbox').fetchone()['ready_at'] == HELD_READY_AT
+    later = body_for('wamid-postgres-later', 'Meus agendamentos')
+    assert webhook.receive(later, signed(later))
+    assert restarted.dispatch_one(delivered.append) == 'sent'
     assert restarted.dispatch_one(delivered.append) == 'empty'
