@@ -15,7 +15,7 @@ from .admin_auth import (
     load_supabase_customer_auth, require_admin_token,
 )
 from .booking import BookingStore, BUSINESS
-from .catalog import load_catalog
+from .catalog import DEFAULT_CATALOG, load_catalog
 from .agent import Agent
 from .conversation import ChatConflict, ConversationStore
 from .database import POSTGRES_SCHEMA
@@ -57,9 +57,9 @@ def create_app(
     if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
     if tenant is None:
         supabase_auth = load_supabase_admin_auth()
-        name = BUSINESS['name']
         schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
         catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
+        name = catalog.business_name or BUSINESS['name']
     else:
         supabase_auth = load_supabase_admin_auth(user_ids=tenant.admin_user_ids)
         if supabase_auth is None:
@@ -69,7 +69,7 @@ def create_app(
         catalog = load_catalog(tenant.catalog_path)
         postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
 
-    customer_auth = load_supabase_customer_auth()
+    customer_auth = load_supabase_customer_auth(user_ids=tenant.customer_user_ids if tenant else None)
     admin_token = load_admin_token() if supabase_auth is None else None
     admin_mode = 'token' if admin_token is not None else 'none'
     if supabase_auth is not None:
@@ -155,11 +155,12 @@ def create_app(
     @app.get('/api/business')
     def business():
         return {'business': {
-            **BUSINESS, 'name': name, 'hours': schedule.hours, 'professionals': catalog.professionals,
+            **BUSINESS, 'name': name, 'address': BUSINESS['address'] if catalog is DEFAULT_CATALOG else catalog.address,
+            'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
             'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
-            'customer_auth_required': customer_auth is not None}
+            'customer_auth_required': customer_auth is not None, 'customer_greeting': catalog.voice.greeting}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')

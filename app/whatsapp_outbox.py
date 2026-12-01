@@ -1,0 +1,86 @@
+"""Persist WhatsApp replies with their booking and deliver them outside the transaction."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from time import time
+from typing import Literal
+from uuid import uuid4
+
+from .booking import BookingStore
+from .database import DatabaseConnection
+
+
+RETRY_SECONDS = 30
+LEASE_SECONDS = 60
+RecipientKind = Literal['business_scoped_id', 'phone']
+DeliveryStatus = Literal['empty', 'sent', 'retry']
+
+
+@dataclass(frozen=True)
+class Delivery:
+    id: int
+    phone_number_id: str = field(repr=False)
+    recipient_kind: RecipientKind
+    recipient: str = field(repr=False)
+    text: str = field(repr=False)
+
+
+class WhatsAppOutbox:
+    def __init__(self, store: BookingStore, *, clock: Callable[[], float] = time):
+        self.store = store
+        self.clock = clock
+
+    @staticmethod
+    def enqueue(
+        db: DatabaseConnection, text: str, *, session_id: str, request_id: str, phone_number_id: str,
+        recipient_kind: RecipientKind, recipient: str,
+    ) -> None:
+        db.execute(
+            """INSERT INTO whatsapp_outbox
+               (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (session_id, request_id, phone_number_id, recipient_kind, recipient, text),
+        )
+
+    def _claim(self, token: str) -> Delivery | None:
+        with self.store.connect(write=True) as db:
+            now = int(self.clock())
+            row = db.execute("""
+                SELECT candidate.id, candidate.phone_number_id, candidate.recipient_kind,
+                       candidate.recipient, candidate.reply
+                FROM whatsapp_outbox AS candidate
+                WHERE candidate.ready_at <= ?
+                  AND NOT EXISTS (
+                    SELECT 1 FROM whatsapp_outbox AS earlier
+                    WHERE earlier.session_id = candidate.session_id AND earlier.id < candidate.id
+                  )
+                ORDER BY candidate.id
+                LIMIT 1
+            """, (now,)).fetchone()
+            if row is None:
+                return None
+            db.execute(
+                'UPDATE whatsapp_outbox SET ready_at = ?, claim_token = ? WHERE id = ?',
+                (now + LEASE_SECONDS, token, row['id']),
+            )
+            return Delivery(row['id'], row['phone_number_id'], row['recipient_kind'], row['recipient'], row['reply'])
+
+    def dispatch_one(self, send: Callable[[Delivery], None]) -> DeliveryStatus:
+        token = uuid4().hex
+        delivery = self._claim(token)
+        if delivery is None:
+            return 'empty'
+        try:
+            send(delivery)
+        except Exception:
+            with self.store.connect(write=True) as db:
+                db.execute(
+                    """UPDATE whatsapp_outbox SET ready_at = ?, claim_token = NULL
+                       WHERE id = ? AND claim_token = ?""",
+                    (int(self.clock()) + RETRY_SECONDS, delivery.id, token),
+                )
+            return 'retry'
+
+        with self.store.connect(write=True) as db:
+            db.execute('DELETE FROM whatsapp_outbox WHERE id = ? AND claim_token = ?', (delivery.id, token))
+        return 'sent'

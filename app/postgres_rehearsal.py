@@ -96,6 +96,12 @@ def seed_sample(store: BookingStore) -> Sample:
     _require('R$ 35 (30 min)' in quote and '“sim”' in quote, 'Synthetic pending quote failed.')
     _require('fila local' in chat.reply(handoff, 'Quero falar com um atendente', None),
              'Synthetic handoff failed.')
+    with store.connect(write=True) as db:
+        db.execute("""
+            INSERT INTO whatsapp_outbox
+                (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (booked, key, 'synthetic-phone', 'phone', 'synthetic-recipient', confirmation))
     return Sample(booked, pending, key, confirmation, appointments[0]['id'])
 
 
@@ -110,6 +116,13 @@ def verify_sample(store: BookingStore, sample: Sample) -> None:
     _require(len(turns) == 2 and turns[-1]['reply'] == sample.confirmation_reply,
              'The copied conversation history did not match the synthetic booking.')
     _require(len(chat.handoffs.open_requests()) == 1, 'The copied handoff was missing.')
+
+    with store.connect() as db:
+        outbox = db.execute("""
+            SELECT reply FROM whatsapp_outbox WHERE session_id = ? AND request_id = ?
+        """, (sample.booked_session, sample.confirmation_id)).fetchone()
+    _require(outbox is not None and outbox['reply'] == sample.confirmation_reply,
+             'The copied WhatsApp outbox reply was missing.')
 
     confirmed = chat.reply(sample.pending_session, 'sim', None)
     _require('Agendamento confirmado' in confirmed, 'The copied pending quote could not be confirmed.')

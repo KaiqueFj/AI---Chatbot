@@ -50,7 +50,7 @@ SPECS = {
     'conversation_turns_total': ('counter', 'Conversation turn outcomes.', TURN_RESULT),
     'conversation_turn_duration_seconds': ('histogram', 'Conversation duration including lock wait.', TURN_RESULT),
     'conversation_intents_total': ('counter', 'Interpreted conversation intents.', (
-        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'unknown',
+        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'greeting', 'unknown',
                              'needs_explicit_confirmation'))),
         ('source', frozenset(('provider', 'deterministic'))),
     )),

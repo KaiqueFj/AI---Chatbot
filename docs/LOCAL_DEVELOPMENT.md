@@ -75,6 +75,78 @@ These standalone phrases are handled locally.
 
 The application reads appointment history for the current browser session or verified account from the configured store.
 
+## Simulate WhatsApp messages locally
+
+The simulator runs the same conversation engine as the web chat. The default catalog is a fictional barbershop. It uses a temporary SQLite database per run and uses demo mode by default. Each fictional sender has a separate conversation and appointment scope.
+
+Run this from the repository root in PowerShell.
+
+```powershell
+@'
+{"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
+{"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
+{"sender":"cliente-b","message_id":"msg-2","text":"Voces abrem no sabado?"}
+'@ | .\.venv\Scripts\python.exe -m app.whatsapp_simulator
+```
+
+Expect two JSON replies. The duplicate second line produces no reply. A reused ID with different text from the same sender stops the run with an error. Use `--input path.jsonl` to read a UTF-8 fixture. To exercise local AI, start Ollama and add `--mode ollama`. A provider error fails the run.
+
+Booking and confirmation work across lines of the same run. The CLI removes its scratch database when it exits. The simulator reads fictional events and prints replies locally. Live webhook verification and reliable outbound delivery belong to the future Meta adapter.
+
+### Try a fictional martial arts gym
+
+Use the same simulator with the gym’s catalog and opening hours. This demo runs offline.
+
+```powershell
+$gym = 'examples/martial_arts_gym'
+.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$gym/catalog.json" --schedule "$gym/schedule.json" --input "$gym/messages.jsonl" | ForEach-Object {
+    ($_ | ConvertFrom-Json).reply
+}
+```
+
+Expect four replies covering opening hours, the membership price, disciplines, and class times. The opening hours come from the schedule JSON. The other answers come from the catalog’s FAQs. The group timetable is informational. The sample catalog also contains a separate bookable individual lesson.
+
+### Try the configured barbershop voice
+
+The example uses short Brazilian Portuguese replies, a shop-specific greeting, and focused answers for prices and opening hours. Run it in PowerShell from the repository root.
+
+```powershell
+$profile = 'examples/barbershop_voice'
+.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$profile/catalog.json" --input "$profile/messages.jsonl" | ForEach-Object {
+    ($_ | ConvertFrom-Json).reply
+}
+```
+
+You should see the shop greeting, only the requested haircut price, a direct answer about Sunday, one question at each booking step, and a short fallback. Append `--mode ollama` to the simulator arguments to exercise local interpretation when Ollama is running.
+
+### Rehearse a complete customer conversation
+
+Run the configured voice through booking, a day correction, rescheduling, and cancellation. The transcript uses fictional customers, a fixed São Paulo date, and a temporary database. The test checks the saved record before and after each confirmation.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/test_pilot_rehearsal.py -k demo
+```
+
+With Ollama running and `qwen2.5:3b` available, replace `-k demo` with `--live-ollama -k ollama` to repeat the flow through local inference. The test traces the provider calls.
+
+Before a real pilot, edit a private copy of the [voice catalog](../examples/barbershop_voice/catalog.json) and set the real opening hours. Review how the reply presents the service, time, quoted price, and confirmation. Rehearse any special shop policies using the [configuration guide](CONFIGURATION.md#receptionist-voice).
+
+### Rehearse signed WhatsApp webhooks
+
+Run the local inbound adapter with fictional Meta-format data and a scratch database.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.whatsapp_webhook_rehearsal
+```
+
+Expect the subscription challenge and a booking proposal, followed by a simulated send failure with one saved appointment. The duplicated confirmation produces zero new replies. After recreating the worker, the queued confirmation sends successfully and the queue is empty. The rehearsal uses a synthetic secret, scratch SQLite, and demo mode.
+
+The adapter verifies the raw request bytes, accepts text for one configured business phone-number ID, and ignores message statuses and media. It uses the business-scoped sender ID when supplied by Meta and the sender phone number for older events. The conversation key is a shop-scoped digest. The pending queue keeps the recipient and reply needed for delivery. Keep the identity key stable when deploying the adapter. A legacy phone identity and a business-scoped ID are separate until an explicit linking flow exists. [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) · [Meta text payloads](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text)
+
+The booking, receipt, and pending reply commit in one transaction. Dispatch through the outbox. The delivery callback runs outside the database transaction and must raise on a failed send. A failed send becomes eligible after 30 seconds. A worker that stops mid-send leaves a 60-second claim that another worker can recover. The oldest unsent reply blocks newer replies for that sender.
+
+The queue deletes the recipient and reply row after a successful send. It protects the booking from being applied again. A provider that accepts a send before the worker records success can still receive a repeat, so hosted delivery is at-least-once. The hosted webhook and real Meta sender are future work.
+
 ## Tests
 
 Use PowerShell to run the offline suite.

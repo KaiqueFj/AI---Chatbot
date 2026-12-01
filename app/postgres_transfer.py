@@ -17,12 +17,17 @@ class TransferRejected(ValueError):
     pass
 
 
-def _check_schema(cursor: Cursor, schema: str) -> None:
+def _check_schema(cursor: Cursor, schema: str, *, allow_v1: bool = False) -> int:
     versions = cursor.execute(
         sql.SQL('SELECT version FROM {} ORDER BY version').format(sql.Identifier(schema, 'schema_migrations')),
     ).fetchall()
-    if versions != [(version,) for version in range(1, len(MIGRATIONS) + 1)]:
-        raise TransferRejected('Both rehearsal schemas must be at the current migration version.')
+    if versions == [(version,) for version in range(1, len(MIGRATIONS) + 1)]:
+        return len(versions)
+    if allow_v1 and versions == [(1,)]:
+        present, = cursor.execute('SELECT to_regclass(%s)', (f'{schema}.whatsapp_outbox',)).fetchone()
+        if present is None:
+            return 1
+    raise TransferRejected('The source rehearsal schema must be supported and the destination must be current.')
 
 
 def _copy_out(table_name: sql.Identifier, table: str, columns: sql.Composed) -> sql.Composed:
@@ -70,7 +75,7 @@ def _copy_table(source: Cursor, target: Cursor, source_schema: str, target_schem
 def copy_schema_rows(
     source: Connection, target: Connection, *, source_schema: str, target_schema: str,
 ) -> dict[str, int]:
-    """Copy and verify the five application tables between disposable rehearsal schemas."""
+    """Copy and verify application tables between disposable rehearsal schemas."""
     if source_schema == target_schema or any(
         not isinstance(schema, str) or REHEARSAL_SCHEMA.fullmatch(schema) is None
         for schema in (source_schema, target_schema)
@@ -91,7 +96,7 @@ def copy_schema_rows(
             db.execute("SET LOCAL TimeZone TO 'UTC'")
 
         with source.cursor(row_factory=tuple_row) as source_cursor, target.cursor(row_factory=tuple_row) as target_cursor:
-            _check_schema(source_cursor, source_schema)
+            source_version = _check_schema(source_cursor, source_schema, allow_v1=True)
             _check_schema(target_cursor, target_schema)
             targets = [sql.Identifier(target_schema, table) for table in TABLES]
             target_cursor.execute(sql.SQL('LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE').format(
@@ -102,5 +107,8 @@ def copy_schema_rows(
                     raise TransferRejected('The destination rehearsal schema must be empty.')
 
             for table in TABLES:
-                counts[table] = _copy_table(source_cursor, target_cursor, source_schema, target_schema, table)
+                if table == 'whatsapp_outbox' and source_version == 1:
+                    counts[table] = 0
+                else:
+                    counts[table] = _copy_table(source_cursor, target_cursor, source_schema, target_schema, table)
     return counts

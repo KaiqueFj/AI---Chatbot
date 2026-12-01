@@ -32,6 +32,7 @@ async function api(path,options,retryTransport=false){
 }
 function item(title,detail,tag){const el=document.createElement('div');el.className='item';const left=document.createElement('div');const strong=document.createElement('strong');strong.textContent=title;const small=document.createElement('small');small.textContent=detail;left.append(strong,small);const right=document.createElement('span');right.className='status';right.textContent=tag;el.append(left,right);return el;}
 let services={};
+let customerGreeting='';
 let selectedDay=businessToday();
 let appointmentsByDate=new Map();
 let agendaStatus='loading';
@@ -411,7 +412,7 @@ let busy=false;
 
 function welcome(){
   const name=$('business-name').textContent;
-  bubble(`Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`);
+  bubble(customerGreeting || `Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`);
 }
 
 function lockCustomer(message=''){
@@ -489,7 +490,7 @@ $('customer-form').addEventListener('submit',async event=>{
     if(generation!==customerGeneration)return;
     const messages={
       401:'E-mail ou senha inválidos.',
-      403:'Confirme seu e-mail antes de entrar.',
+      403:error.message,
       429:'Muitas tentativas. Aguarde e tente novamente.',
       503:'O serviço de autenticação está indisponível. Tente novamente.',
     };
@@ -533,6 +534,7 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
       businessName.textContent=data.business.name;
     }
     services=data.business.services;
+    customerGreeting=typeof data.customer_greeting==='string'?data.customer_greeting:'';
     customerAuthRequired=data.customer_auth_required===true;
     openConversationHistory.hidden=!data.conversation_history_enabled;
     if(customerAuthRequired){

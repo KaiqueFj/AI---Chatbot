@@ -58,6 +58,11 @@ def seed_transfer_data(connect, schema):
             'Quero café e pão de queijo ☕', 'Posso ajudar com os serviços da barbearia.', 1_905_000_000,
         ))
 
+        db.execute(sql.SQL("""
+            INSERT INTO {} (id, session_id, request_id, phone_number_id, recipient_kind, recipient, reply, ready_at, claim_token)
+            VALUES (49, 'synthetic-session', 'request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Olá', 21, 'claim')
+        """).format(sql.Identifier(schema, 'whatsapp_outbox')))
+
 
 def test_copy_preserves_all_application_rows_types_and_identity_sequences(transfer_schemas):
     from psycopg import sql
@@ -71,7 +76,7 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
         connect(), connect(), source_schema=source_schema, target_schema=target_schema,
     ) == {
         'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1,
-        'handoff_requests': 1, 'chat_history': 1,
+        'handoff_requests': 1, 'chat_history': 1, 'whatsapp_outbox': 1,
     }
 
     with connect() as db:
@@ -113,6 +118,15 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
         ''').format(sql.Identifier(target_schema, 'chat_history')), (
             'synthetic-session-2', 'Oi', 'Olá', 1_905_000_001,
         )).fetchone()
+        outbox = sql.Identifier(target_schema, 'whatsapp_outbox')
+        assert db.execute(sql.SQL('SELECT id, reply, ready_at, claim_token FROM {}').format(outbox)).fetchone() == (
+            49, 'Olá', 21, 'claim',
+        )
+        outbox_id, = db.execute(sql.SQL("""
+            INSERT INTO {} (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+            VALUES ('next', 'request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Olá') RETURNING id
+        """).format(outbox)).fetchone()
+        assert outbox_id > 49
         assert appointment_id > 41 and handoff_id > 19 and history_id > 29
         assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(
             sql.Identifier(source_schema, 'appointments'),
@@ -153,14 +167,14 @@ def test_transfer_failure_rolls_back_rows_already_copied(transfer_schemas):
     seed_transfer_data(connect, source_schema)
     with connect() as db:
         db.execute(sql.SQL('ALTER TABLE {} ADD CONSTRAINT synthetic_transfer_failure CHECK (false)').format(
-            sql.Identifier(target_schema, 'chat_history'),
+            sql.Identifier(target_schema, 'whatsapp_outbox'),
         ))
 
     with pytest.raises(CheckViolation):
         copy_schema_rows(connect(), connect(), source_schema=source_schema, target_schema=target_schema)
 
     with connect() as db:
-        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history'):
+        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history', 'whatsapp_outbox'):
             assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(
                 sql.Identifier(target_schema, table),
             )).fetchone() == (0,)
@@ -186,3 +200,22 @@ def test_invalid_schema_names_and_same_connection_are_rejected_before_queries():
 
     source.execute.assert_not_called()
     target.execute.assert_not_called()
+
+
+def test_copy_accepts_v1_source_with_empty_outbox(transfer_schemas, monkeypatch):
+    from psycopg import sql
+
+    from app import postgres_migrations
+    from app.postgres_transfer import copy_schema_rows
+
+    connect, _, target_schema = transfer_schemas
+    source_schema = 'barber_transfer_' + uuid4().hex
+    try:
+        with connect() as db, monkeypatch.context() as patch:
+            patch.setattr(postgres_migrations, 'MIGRATIONS', postgres_migrations.MIGRATIONS[:1])
+            postgres_migrations.migrate(db, source_schema)
+        counts = copy_schema_rows(connect(), connect(), source_schema=source_schema, target_schema=target_schema)
+        assert counts['whatsapp_outbox'] == 0
+    finally:
+        with connect() as db:
+            db.execute(sql.SQL('DROP SCHEMA IF EXISTS {} CASCADE').format(sql.Identifier(source_schema)))

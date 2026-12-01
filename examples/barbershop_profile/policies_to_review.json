@@ -1,0 +1,57 @@
+{
+  "cancellation": null,
+  "rescheduling": null,
+  "other": [
+    "Confirmar o endereço público da barbearia.",
+    "Confirmar os serviços, preços e durações.",
+    "Confirmar as formas de pagamento aceitas.",
+    "Confirmar a tolerância para atrasos.",
+    "Confirmar se existe cobrança antecipada ou sinal.",
+    "Confirmar a política de não comparecimento.",
+    "Confirmar atendimento sem agendamento.",
+    "Confirmar funcionamento em feriados.",
+    "Confirmar horários individuais dos profissionais.",
+    "Confirmar intervalos de almoço dos profissionais.",
+    "Confirmar se todos os profissionais realizam todos os serviços.",
+    "Confirmar se existe diferença de preço por profissional.",
+    "Validar atendimento infantil.",
+    "Validar descontos e programas de fidelidade.",
+    "Validar disponibilidade de atendimento humano.",
+    "Validar se serviços de 15 minutos são compatíveis com intervalos de agendamento de 30 minutos."
+  ],
+  "deferred_faqs": [
+    {
+      "questions": [
+        "Vocês aceitam Pix?",
+        "Posso pagar com Pix?",
+        "Aceita Pix?"
+      ],
+      "answer": "Sim, aceitamos Pix."
+    },
+    {
+      "questions": [
+        "Aceitam cartão?",
+        "Posso pagar no crédito?",
+        "Quais são as formas de pagamento?"
+      ],
+      "answer": "Aceitamos Pix, dinheiro e cartões de crédito e débito."
+    },
+    {
+      "questions": [
+        "Preciso agendar?",
+        "Posso chegar sem marcar?",
+        "Atendem por ordem de chegada?"
+      ],
+      "answer": "Recomendamos agendar seu horário para garantir a disponibilidade de um barbeiro."
+    },
+    {
+      "questions": [
+        "Quero falar com uma pessoa",
+        "Tem alguém para me atender?",
+        "Quero falar com um atendente"
+      ],
+      "answer": "Claro! Se preferir falar com alguém da equipe, posso registrar sua solicitação de atendimento, caso essa opção esteja disponível.",
+      "review_note": "Pedidos explícitos são tratados pelo fluxo de atendimento humano. A fila local ainda precisa de acompanhamento e não garante uma resposta humana."
+    }
+  ]
+}
