@@ -2,7 +2,7 @@
 
 ## Scope and engineering
 
-Validate the local Brazilian Portuguese barber assistant before introducing WhatsApp, multi-tenancy, paid services, or production infrastructure. Use [ROADMAP.md](ROADMAP.md) as the authoritative backlog and [README.md](README.md) for setup and tests. Read only documentation and code relevant to the task.
+Validate the local Brazilian Portuguese barber assistant before introducing WhatsApp, multi-tenancy, paid services, or production infrastructure. Use [ROADMAP.md](ROADMAP.md) as the authoritative backlog and [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) for setup and tests. Read only documentation and code relevant to the task.
 
 Keep the modular monolith simple. Separate HTTP and messaging adapters, conversation orchestration, AI providers, booking and persistence, telemetry, and frontend. Keep providers and messaging transports interchangeable. Follow project conventions, use descriptive names, Python type hints and explicit error handling, and preserve compatibility. Fix root causes without unrelated refactors, unnecessary dependencies, or scope expansion.
 
@@ -30,7 +30,7 @@ Keep the modular monolith simple. Separate HTTP and messaging adapters, conversa
 ## Validation and Git
 
 - Check Git status and the active feature branch first. Establish relevant baselines and acceptance criteria for substantial changes. Add focused regression coverage when behavior changes.
-- Use the README test commands. Run live Ollama evaluations only when AI behavior changes and the provider is available. Check semantic replies and persisted business state, with no demo fallback. Use scoped configuration or documentation checks for changes limited to those files.
+- Use the local development guide’s test commands. Run live Ollama evaluations only when AI behavior changes and the provider is available. Check semantic replies and persisted business state, with no demo fallback. Use scoped configuration or documentation checks for changes limited to those files.
 - Review correctness, security, data integrity, and scope. Update affected documentation from verified behavior, resolve blocking regressions, and report actual checks, blockers, and commit status.
 - Preserve in-progress work. Stage only task files, review the staged diff, make Conventional Commits, and push verified changes to the active feature branch. Verify the remote commit. Never force-push. Obtain authorization before rewriting history or merging into main.
 - Request scoped escalation for protected paths or network access when needed. Keep sandboxing active and leave Windows ownership and ACLs unchanged. Investigate an existing Git lock before taking action.

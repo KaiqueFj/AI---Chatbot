@@ -1,6 +1,6 @@
 # Barber AI roadmap
 
-This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [README](README.md).
+This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
 ## 1. Local MVP and validation
 
@@ -37,7 +37,10 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Verify live individual admin sign-in with an allowlisted Supabase development account.
 - [x] Add local tenant mounts with separate PostgreSQL schemas, restricted logins, and per-tenant Supabase admin allowlists.
 - [x] Add optional Supabase customer sign-in and isolate bookings and conversation history by verified account.
-- [ ] Smoke-test customer sign-in against the Supabase dev project and define customer and tenant onboarding for a hosted pilot.
+- [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
+- [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md) for shops, administrators, and invited customers.
+- [ ] Implement and rehearse invite-only customer membership per shop.
+- [ ] Rehearse account setup, recovery, and hosted access controls before inviting real customers.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
 - [x] Add opt-in PostgreSQL persistence and verify booking, rescheduling, overlap checks, transaction rollback, and idempotent retries against PostgreSQL.

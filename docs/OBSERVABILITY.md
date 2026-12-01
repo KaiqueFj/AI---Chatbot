@@ -1,6 +1,6 @@
 # Local observability
 
-The local MVP emits structured JSON events and exposes process-local metrics. Both use the Python standard library. The default loopback startup command uses `--no-access-log` to turn off Uvicorn's raw URL logging while keeping the application's structured events. [Startup command](../README.md#run-on-windows-powershell)
+The local MVP emits structured JSON events and exposes process-local metrics. Both use the Python standard library. The default loopback startup command uses `--no-access-log` to turn off Uvicorn's raw URL logging while keeping the application's structured events. [Startup command](LOCAL_DEVELOPMENT.md#run-on-windows-powershell)
 
 ## Inspect a request
 
