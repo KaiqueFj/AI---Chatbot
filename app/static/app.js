@@ -74,6 +74,9 @@ function lockAdmin(message=''){
   $('summary-status').textContent='';
   $('handoffs').replaceChildren();
   $('handoff-error').textContent='';
+  $('held-replies').replaceChildren();
+  $('held-replies-status').textContent='';
+  $('held-replies-refresh').disabled=false;
   renderWeek();
   renderAppointments();
   if(restoreFocus)$(adminAuthMode==='supabase'?'admin-email':'admin-token').focus();
@@ -241,6 +244,41 @@ async function refreshHandoffs(){
   }
 }
 
+async function refreshHeldReplies(){
+  const button=$('held-replies-refresh');
+  if(!adminToken || button.disabled)return;
+  const generation=adminGeneration;
+  const status=$('held-replies-status');
+  const list=$('held-replies');
+  button.disabled=true;
+  status.textContent='Carregando…';
+  try{
+    const {total,replies}=await adminApi('api/admin/whatsapp-held');
+    if(generation!==adminGeneration)return;
+    const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+    list.replaceChildren(...replies.map(reply=>item(
+      'Resposta #'+reply.id,
+      reply.queued_at?format.format(new Date(reply.queued_at)):'Data indisponível',
+      'Retida',
+    )));
+    if(total===0){
+      status.textContent='Nenhuma resposta retida.';
+    }else if(replies.length<total){
+      status.textContent='Mostrando '+replies.length+' de '+total+' respostas retidas.';
+    }else{
+      status.textContent=total===1?'1 resposta retida.':total+' respostas retidas.';
+    }
+  }catch{
+    if(generation===adminGeneration){
+      list.replaceChildren();
+      status.textContent='Não foi possível atualizar as respostas retidas.';
+    }
+  }finally{
+    if(generation===adminGeneration)button.disabled=false;
+  }
+}
+$('held-replies-refresh').addEventListener('click',refreshHeldReplies);
+
 async function refreshDashboard(){
   if(canReadAdmin())await Promise.all([refreshHandoffs(),refreshAgenda()]);
 }
@@ -285,7 +323,7 @@ $('admin-form').addEventListener('submit',async event=>{
     $('admin-dashboard').hidden=false;
     status.textContent='';
     if(restoreFocus)$('admin-lock').focus();
-    await refreshDashboard();
+    await Promise.all([refreshDashboard(),refreshHeldReplies()]);
   }catch(error){
     if(generation!==adminGeneration)return;
     if(!individual){
@@ -560,6 +598,7 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     $('admin-lock').textContent=individual?'Sair do painel':'Bloquear painel';
     $('admin-lock').hidden=!authRequired;
     $('admin-demo-hint').hidden=authRequired;
+    $('held-replies-panel').hidden=!authRequired;
     if(authRequired){
       lockAdmin();
     }else{

@@ -157,7 +157,13 @@ Run the loopback HTTP rehearsal with a mocked Meta sender.
 
 This exercises the endpoint in process with synthetic requests. It verifies signed input, retry on rate limits, and a held reply after an expired service window. The test app accepts loopback requests and the worker runs for the app’s lifespan.
 
-Before hosting, wire public HTTPS ingress with access logs that omit the verification query, decouple slow inference from webhook acknowledgment as needed, and define how an operator reviews or purges held replies. Real Meta credentials and delivery-status validation are pending.
+### Review held replies
+
+With local admin authentication configured, sign in and open **Respostas retidas**. Use **Atualizar** to fetch the total and the oldest 25 held replies. The panel shows the queue ID and the time the reply entered the queue, in São Paulo time. It shows only metadata and supports read access.
+
+To exercise held and pending entries with synthetic data, run `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_held_review.py`. The standalone webhook rehearsal uses a separate temporary database.
+
+Before hosting, wire public HTTPS ingress with access logs that omit the verification query, decouple slow inference from webhook acknowledgment as needed, and define how an operator resolves or purges held replies. Real Meta credentials and delivery-status validation are pending.
 
 ## Tests
 

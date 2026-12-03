@@ -22,6 +22,7 @@ from .database import POSTGRES_SCHEMA
 from .schedule import load_schedule
 from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
 from .tenants import Tenant, check_tenant_roles, load_tenants
+from .whatsapp_outbox import WhatsAppOutbox
 
 ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
@@ -217,6 +218,15 @@ def create_app(
         if not conversations.handoffs.resolve(body.ticket_id):
             raise HTTPException(404, 'Pedido de atendimento não encontrado.')
         return Response(status_code=204)
+
+    if admin_mode != 'none':
+        outbox = WhatsAppOutbox(store)
+
+        @app.get('/api/admin/whatsapp-held', dependencies=[Depends(require_local_admin)])
+        def held_whatsapp_replies(response: Response):
+            response.headers.update(NO_STORE)
+            total, replies = outbox.held_for_review()
+            return {'total': total, 'replies': replies}
 
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app
