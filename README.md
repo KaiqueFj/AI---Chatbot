@@ -1,32 +1,40 @@
 # Barber AI
 
-Barber AI is a **Brazilian Portuguese virtual receptionist for barbershops**. It answers questions about services, prices, and opening hours, then helps customers find a time and manage their appointments in chat.
+**A WhatsApp receptionist platform for service businesses.** The goal is to let barbershops, salons, gyms, and other appointment-based businesses set up an assistant using their own services, hours, prices, and policies. Customers can ask questions in Brazilian Portuguese and book through chat. The business keeps the appointment records and can see what was booked, when, and for how much.
 
-The goal is to let customers message their barbershop on WhatsApp and get answers or book appointments while staff are busy or the shop is closed. Barbershops are the first use case. The same assistant should later serve other small businesses. The [fictional martial arts gym example](docs/LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym) uses the same engine to answer questions about its own hours, membership prices, disciplines, and class times.
+Barber AI started with barbershops. The same engine already runs a [martial arts gym demo](docs/LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym) that answers questions about memberships and group class times and books private lessons. A salon can use the same configuration model for treatments, stylists, and appointment lengths.
 
-## What it does today
+## What works today
 
-| For customers | For barbershops |
-| --- | --- |
-| Ask about prices, services, hours, and available appointments in everyday Portuguese. | Configure services, prices, durations, professionals, and opening hours. |
-| Book, reschedule, or cancel after reviewing the details and confirming. | View appointments, cancellations, and the value of scheduled bookings in a weekly dashboard. |
-| Review their own appointments or request a human attendant. | Track and close handoff requests in the local queue. |
+- **Customer chat** answers questions about the business, checks availability, and lets customers book, reschedule, cancel, review their appointments, or ask for a person. The backend rechecks availability and requires explicit confirmation before changing an appointment.
+- **Business dashboard** shows the weekly agenda, confirmed and canceled appointments, and the value of confirmed bookings. Staff can review and close handoff requests. The private dashboard also shows WhatsApp replies held after a permanent delivery failure.
+- **Local WhatsApp rehearsal** exercises signed incoming messages and outgoing text replies with a simulated Meta API. It verifies that an appointment appears in the dashboard, a repeated event creates only one booking, and temporary send failures retry.
 
-The app checks availability and prevents overlapping bookings. It can also use Supabase Auth to protect the admin dashboard, give customers access to their own bookings across browser sessions, and restrict access to invited customers at each shop.
+The browser MVP is usable locally today. The WhatsApp service is ready for a controlled rehearsal. Live use still requires a Meta test number, a public HTTPS webhook, confirmation that replies reach the phone, and a pilot with a single business. [WhatsApp rehearsal](docs/LOCAL_DEVELOPMENT.md#test-the-webhook-and-background-worker-together) · [Pilot plan](docs/PILOT_ONBOARDING.md)
 
-## Project status
+## Configure a business
 
-**Local MVP.** The browser chat lets us test the customer experience, booking logic, and AI behavior with fictional data. The demo runs offline after setup, and Ollama adds local language understanding without a paid AI API. WhatsApp Business is the planned customer channel for the hosted pilot.
+1. Edit `catalog.json` to set the business name, services, prices, durations, staff, frequently asked questions, and the assistant’s wording.
+2. Edit `schedule.json` to set opening days, hours, and the booking interval.
+3. Set `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` in `.env`, then restart the app. Test with fictional bookings in the browser before connecting a WhatsApp number.
 
-## How it works
+Start from the [Ponto Certo barbershop catalog](examples/barbershop_profile/catalog.json) or the [Academia Horizonte gym catalog](examples/martial_arts_gym/catalog.json). The [configuration guide](docs/CONFIGURATION.md) explains schedules, database options, and administrative access.
 
-A browser chat and dashboard connect to a FastAPI backend. The conversation engine uses rules or a configurable AI provider to interpret messages. The backend owns prices, availability, and booking writes. SQLite is the default database, with PostgreSQL available for local tenant and Supabase development rehearsals.
+## Keep track of bookings and sales
 
-## Explore the project
+Today the database saves the service, professional, appointment date and time, quoted price, and booking status. The weekly summary totals the quoted prices of confirmed appointments as **scheduled value**. The product direction includes reporting on completed sales and collected payments, importing a business’s existing information, and exporting records for use in other tools. The current [SQLite-to-PostgreSQL importer](docs/CONFIGURATION.md#import-a-sqlite-backup-into-postgresql) moves Barber AI’s own application data between databases.
 
-- [Run the local demo and tests](docs/LOCAL_DEVELOPMENT.md)
-- [Simulate WhatsApp messages locally](docs/LOCAL_DEVELOPMENT.md#simulate-whatsapp-messages-locally)
-- [Configure the catalog, database, and access](docs/CONFIGURATION.md)
-- [Read the hosted pilot onboarding plan](docs/PILOT_ONBOARDING.md)
-- [See logs, metrics, and performance measurements](docs/OBSERVABILITY.md)
-- [Follow the roadmap](ROADMAP.md)
+## Run locally
+
+Use Python 3.11 or newer. The demo requires SQLite 3.35 or newer. Run these commands from a fresh checkout in Windows PowerShell.
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+Open [the local chat and agenda](http://127.0.0.1:8000) and ask `Quais são os preços?`. The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
+
+Run the offline tests with `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`. The [local development guide](docs/LOCAL_DEVELOPMENT.md) has example conversations. The [roadmap](ROADMAP.md) tracks development and release checks.
