@@ -58,6 +58,23 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         'CREATE INDEX IF NOT EXISTS chat_history_session ON chat_history(session_id, id)',
         'CREATE INDEX IF NOT EXISTS chat_history_expiration ON chat_history(created_at)',
     ),
+    (
+        """
+        CREATE TABLE whatsapp_outbox (
+            id INTEGER PRIMARY KEY,
+            session_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            phone_number_id TEXT NOT NULL,
+            recipient_kind TEXT NOT NULL,
+            recipient TEXT NOT NULL,
+            reply TEXT NOT NULL,
+            ready_at INTEGER NOT NULL DEFAULT 0,
+            claim_token TEXT,
+            UNIQUE (session_id, request_id)
+        )
+        """,
+        'CREATE INDEX whatsapp_outbox_session ON whatsapp_outbox(session_id, id)',
+    ),
 )
 
 

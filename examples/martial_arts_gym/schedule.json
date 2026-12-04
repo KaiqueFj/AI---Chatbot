@@ -1,0 +1,12 @@
+{
+  "weekdays": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "opens_at": "07:00",
+  "closes_at": "21:00",
+  "slot_minutes": 30
+}

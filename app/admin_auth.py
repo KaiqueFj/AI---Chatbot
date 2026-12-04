@@ -134,7 +134,10 @@ class SupabaseAdminAuth(SupabaseAuth):
         return token
 
 
+@dataclass(frozen=True)
 class SupabaseCustomerAuth(SupabaseAuth):
+    user_ids: frozenset[UUID] | None = None
+
     _unauthorized = staticmethod(customer_unauthorized)
 
     def require_customer(self, token: str) -> str:
@@ -142,6 +145,8 @@ class SupabaseCustomerAuth(SupabaseAuth):
         confirmed_at = data.get('email_confirmed_at')
         if not isinstance(confirmed_at, str) or not confirmed_at.strip() or data.get('is_anonymous') is True:
             raise HTTPException(403, 'Confirme o e-mail da sua conta para continuar.', headers=NO_STORE)
+        if self.user_ids is not None and user_id not in self.user_ids:
+            raise HTTPException(403, 'Sua conta não tem acesso ao atendimento deste estabelecimento.', headers=NO_STORE)
         return f'auth:{user_id}'
 
     def sign_in(self, email: str, password: str) -> str:
@@ -177,6 +182,10 @@ def load_supabase_admin_auth(*, user_ids: frozenset[UUID] | None = None) -> Supa
     return SupabaseAdminAuth(*settings, user_ids)
 
 
-def load_supabase_customer_auth() -> SupabaseCustomerAuth | None:
+def load_supabase_customer_auth(*, user_ids: frozenset[UUID] | None = None) -> SupabaseCustomerAuth | None:
     settings = _supabase_settings('BARBER_CUSTOMER_AUTH_MODE')
-    return SupabaseCustomerAuth(*settings) if settings is not None else None
+    if settings is None:
+        if user_ids is not None:
+            raise ValueError('Tenant customer_user_ids requires BARBER_CUSTOMER_AUTH_MODE=supabase.')
+        return None
+    return SupabaseCustomerAuth(*settings, user_ids)

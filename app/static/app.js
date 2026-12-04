@@ -32,6 +32,7 @@ async function api(path,options,retryTransport=false){
 }
 function item(title,detail,tag){const el=document.createElement('div');el.className='item';const left=document.createElement('div');const strong=document.createElement('strong');strong.textContent=title;const small=document.createElement('small');small.textContent=detail;left.append(strong,small);const right=document.createElement('span');right.className='status';right.textContent=tag;el.append(left,right);return el;}
 let services={};
+let customerGreeting='';
 let selectedDay=businessToday();
 let appointmentsByDate=new Map();
 let agendaStatus='loading';
@@ -73,6 +74,9 @@ function lockAdmin(message=''){
   $('summary-status').textContent='';
   $('handoffs').replaceChildren();
   $('handoff-error').textContent='';
+  $('held-replies').replaceChildren();
+  $('held-replies-status').textContent='';
+  $('held-replies-refresh').disabled=false;
   renderWeek();
   renderAppointments();
   if(restoreFocus)$(adminAuthMode==='supabase'?'admin-email':'admin-token').focus();
@@ -240,6 +244,41 @@ async function refreshHandoffs(){
   }
 }
 
+async function refreshHeldReplies(){
+  const button=$('held-replies-refresh');
+  if(!adminToken || button.disabled)return;
+  const generation=adminGeneration;
+  const status=$('held-replies-status');
+  const list=$('held-replies');
+  button.disabled=true;
+  status.textContent='Carregando…';
+  try{
+    const {total,replies}=await adminApi('api/admin/whatsapp-held');
+    if(generation!==adminGeneration)return;
+    const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+    list.replaceChildren(...replies.map(reply=>item(
+      'Resposta #'+reply.id,
+      reply.queued_at?format.format(new Date(reply.queued_at)):'Data indisponível',
+      'Retida',
+    )));
+    if(total===0){
+      status.textContent='Nenhuma resposta retida.';
+    }else if(replies.length<total){
+      status.textContent='Mostrando '+replies.length+' de '+total+' respostas retidas.';
+    }else{
+      status.textContent=total===1?'1 resposta retida.':total+' respostas retidas.';
+    }
+  }catch{
+    if(generation===adminGeneration){
+      list.replaceChildren();
+      status.textContent='Não foi possível atualizar as respostas retidas.';
+    }
+  }finally{
+    if(generation===adminGeneration)button.disabled=false;
+  }
+}
+$('held-replies-refresh').addEventListener('click',refreshHeldReplies);
+
 async function refreshDashboard(){
   if(canReadAdmin())await Promise.all([refreshHandoffs(),refreshAgenda()]);
 }
@@ -284,7 +323,7 @@ $('admin-form').addEventListener('submit',async event=>{
     $('admin-dashboard').hidden=false;
     status.textContent='';
     if(restoreFocus)$('admin-lock').focus();
-    await refreshDashboard();
+    await Promise.all([refreshDashboard(),refreshHeldReplies()]);
   }catch(error){
     if(generation!==adminGeneration)return;
     if(!individual){
@@ -411,7 +450,7 @@ let busy=false;
 
 function welcome(){
   const name=$('business-name').textContent;
-  bubble(`Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`);
+  bubble(customerGreeting || `Olá! ${name} por aqui. Posso informar preços e agendar seu atendimento. Como posso ajudar?`);
 }
 
 function lockCustomer(message=''){
@@ -489,7 +528,7 @@ $('customer-form').addEventListener('submit',async event=>{
     if(generation!==customerGeneration)return;
     const messages={
       401:'E-mail ou senha inválidos.',
-      403:'Confirme seu e-mail antes de entrar.',
+      403:error.message,
       429:'Muitas tentativas. Aguarde e tente novamente.',
       503:'O serviço de autenticação está indisponível. Tente novamente.',
     };
@@ -533,6 +572,7 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
       businessName.textContent=data.business.name;
     }
     services=data.business.services;
+    customerGreeting=typeof data.customer_greeting==='string'?data.customer_greeting:'';
     customerAuthRequired=data.customer_auth_required===true;
     openConversationHistory.hidden=!data.conversation_history_enabled;
     if(customerAuthRequired){
@@ -558,6 +598,7 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     $('admin-lock').textContent=individual?'Sair do painel':'Bloquear painel';
     $('admin-lock').hidden=!authRequired;
     $('admin-demo-hint').hidden=authRequired;
+    $('held-replies-panel').hidden=!authRequired;
     if(authRequired){
       lockAdmin();
     }else{

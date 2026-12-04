@@ -39,16 +39,29 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
         proposal = chat(client, pending, 'Quero barba amanhã às 12h com Pedro')
         assert 'R$ 35 (30 min)' in proposal and '“sim”' in proposal
         assert 'fila local' in chat(client, handoff, 'Quero falar com um atendente')
+    with sqlite_store.connect(write=True) as db:
+        db.execute("""
+            INSERT INTO whatsapp_outbox (id, session_id, request_id, phone_number_id, recipient_kind,
+                                        recipient, reply, ready_at, claim_token)
+            VALUES (41, ?, ?, 'synthetic-phone', 'phone', 'synthetic-recipient', ?, 12345, 'synthetic-claim')
+        """, (confirmed, request_id, receipt))
     original_appointments = sqlite_store.list()
     original_bytes = source.read_bytes()
 
     assert import_sqlite(source, dsn, schema=schema) == {
-        'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4,
+        'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4, 'whatsapp_outbox': 1,
     }
     assert all(result.identical for result in verify_sqlite(source, dsn, schema=schema).values())
     assert source.read_bytes() == original_bytes
     pg_store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert pg_store.list() == original_appointments
+    with pg_store.connect(write=True) as db:
+        row = db.execute("""
+            INSERT INTO whatsapp_outbox (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+            VALUES ('extra-session', 'extra-request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Reply')
+            RETURNING id
+        """).fetchone()
+        assert row['id'] > 41
     with pytest.raises(ImportRejected, match='contains application data'):
         import_sqlite(source, dsn, schema=schema)
 
@@ -87,7 +100,7 @@ def test_import_failure_leaves_all_destination_tables_empty(postgres, tmp_path, 
     from psycopg import sql
 
     with connect() as db:
-        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history'):
+        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history', 'whatsapp_outbox'):
             assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(sql.Identifier(schema, table))).fetchone() == (0,)
     with store.connect(write=True) as db:
         db.execute('UPDATE chat_drafts SET state = ? WHERE session_id = ?', ('{}', 'synthetic'))
@@ -115,7 +128,7 @@ def test_import_reads_legacy_appointments_only_database(postgres, tmp_path):
         """)
 
     counts = import_sqlite(source, dsn, schema=schema)
-    assert counts == {'appointments': 1, 'chat_drafts': 0, 'chat_receipts': 0, 'handoff_requests': 0, 'chat_history': 0}
+    assert counts == {'appointments': 1, 'chat_drafts': 0, 'chat_receipts': 0, 'handoff_requests': 0, 'chat_history': 0, 'whatsapp_outbox': 0}
     store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert store.list()[0]['id'] == 41
     assert store.list()[0]['status'] == 'cancelled'
@@ -163,3 +176,20 @@ def test_verification_detects_content_changes_even_when_counts_match(postgres, t
     output = capsys.readouterr().out
     assert 'appointments: SQLite 1, PostgreSQL 1 (mismatch)' in output
     assert 'synthetic-owner' not in output and 'professional' not in output and dsn not in output
+
+
+def test_import_accepts_v1_source_with_empty_outbox(postgres, tmp_path):
+    from contextlib import closing
+
+    from app.import_sqlite import import_sqlite, verify_sqlite
+    from app.migrations import MIGRATIONS
+
+    _, schema, dsn = postgres
+    source = tmp_path / 'v1.db'
+    with closing(sqlite3.connect(source)) as db, db:
+        for statement in MIGRATIONS[0]:
+            db.execute(statement)
+        db.execute('PRAGMA user_version = 1')
+
+    assert import_sqlite(source, dsn, schema=schema)['whatsapp_outbox'] == 0
+    assert verify_sqlite(source, dsn, schema=schema)['whatsapp_outbox'].identical

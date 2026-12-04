@@ -24,6 +24,8 @@ TABLES = {
     'chat_receipts': ('session_id', 'request_id', 'message_hash', 'reply', 'created_at'),
     'handoff_requests': ('id', 'session_id', 'created_at', 'resolved_at'),
     'chat_history': ('id', 'session_id', 'message', 'reply', 'created_at'),
+    'whatsapp_outbox': ('id', 'session_id', 'request_id', 'phone_number_id', 'recipient_kind', 'recipient', 'reply',
+                        'ready_at', 'claim_token'),
 }
 
 
@@ -74,7 +76,8 @@ def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, se
         if not 0 <= version <= len(SQLITE_MIGRATIONS):
             raise ImportRejected('Unsupported SQLite schema version.')
         present = {name for name, in source.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        if 'appointments' not in present or (version != 0 and not TABLES.keys() <= present):
+        required = TABLES.keys() - {'whatsapp_outbox'} if version == 1 else TABLES.keys()
+        if 'appointments' not in present or (version != 0 and not required <= present):
             raise ImportRejected('The source does not have the expected Barber AI tables.')
 
         yield source, present

@@ -1,9 +1,9 @@
 import re
 import unicodedata
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, model_validator
 
 
 def normalize(text: str) -> str:
@@ -32,22 +32,77 @@ class Service(BookingTerms):
         return BookingTerms(price=self.price, minutes=self.minutes)
 
 
+class BusinessFAQ(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    questions: tuple[CatalogLabel, ...] = Field(min_length=1, max_length=12)
+    answer: str | None = Field(default=None, min_length=1, max_length=1000)
+    source: Literal['hours', 'duration'] | None = None
+    service: ServiceId | None = None
+
+    @model_validator(mode='after')
+    def validate_answer(self) -> Self:
+        if self.answer is not None:
+            if not self.answer.strip() or self.source is not None or self.service is not None:
+                raise ValueError('a literal FAQ requires answer text only')
+        elif self.source is None or (self.source == 'duration') != (self.service is not None):
+            raise ValueError('a sourced FAQ requires hours or a service duration')
+        return self
+
+
+VoiceLine = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=240)]
+
+
+class AssistantVoice(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    greeting: VoiceLine | None = None
+    fallback: VoiceLine | None = None
+    ask_service: VoiceLine | None = None
+    ask_day: VoiceLine | None = None
+    ask_professional: VoiceLine | None = None
+    ask_slot: VoiceLine | None = None
+    no_availability: VoiceLine | None = None
+    booking_proposal: VoiceLine | None = None
+    reschedule_proposal: VoiceLine | None = None
+    cancellation_proposal: VoiceLine | None = None
+    booking_success: VoiceLine | None = None
+    reschedule_success: VoiceLine | None = None
+    cancellation_success: VoiceLine | None = None
+    focused_information: bool = Field(default=False, strict=True)
+
+
 class Catalog(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True)
 
     services: dict[ServiceId, Service] = Field(min_length=1, max_length=30)
     professionals: tuple[CatalogLabel, ...] = Field(min_length=1, max_length=30)
+    business_name: CatalogLabel | None = None
+    address: str | None = Field(default=None, min_length=1, max_length=200)
+    faqs: tuple[BusinessFAQ, ...] = Field(default=(), max_length=20)
+    voice: AssistantVoice = Field(default_factory=AssistantVoice)
 
     @model_validator(mode='after')
     def validate_labels(self) -> Self:
         identifiers: dict[str, str] = {}
         for service_id, service in self.services.items():
             for label in (service.name, *service.aliases):
-                key = self.label_key(label)
+                key = self.service_key(self.label_key(label))
                 if identifiers.setdefault(key, service_id) != service_id:
                     raise ValueError('service names and aliases must identify a single service')
         if len({self.label_key(name) for name in self.professionals}) != len(self.professionals):
             raise ValueError('professional names must be unique')
+        if self.business_name is not None:
+            self.label_key(self.business_name)
+        questions = set()
+        for faq in self.faqs:
+            if faq.service is not None and faq.service not in self.services:
+                raise ValueError('FAQ duration must reference a configured service')
+            for question in faq.questions:
+                key = self.question_key(self.label_key(question))
+                if key in questions:
+                    raise ValueError('FAQ questions must be unique')
+                questions.add(key)
         return self
 
     @staticmethod
@@ -56,18 +111,47 @@ class Catalog(BaseModel):
             raise ValueError('catalog labels must contain letters and have no surrounding whitespace')
         return normalize(label)
 
-    def explicit_service(self, message: str) -> str | None:
-        matches = [
-            (len(phrase), service_id)
-            for service_id, service in self.services.items()
-            for phrase in map(normalize, (service.name, *service.aliases))
-            if re.search(rf'(?<!\w){re.escape(phrase)}(?!\w)', message)
-        ]
-        if not matches:
+    @staticmethod
+    def question_key(text: str) -> str:
+        return ' '.join(normalize(text).rstrip(' .!?').split())
+
+    def find_faq(self, message: str) -> BusinessFAQ | None:
+        if not self.faqs:
             return None
-        longest = max(length for length, _ in matches)
-        candidates = {service_id for length, service_id in matches if length == longest}
-        return candidates.pop() if len(candidates) == 1 else None
+        key = self.question_key(message)
+        for faq in self.faqs:
+            if any(self.question_key(question) == key for question in faq.questions):
+                return faq
+        return None
+
+    def faq_answer(self, message: str) -> str | None:
+        faq = self.find_faq(message)
+        return faq.answer if faq else None
+
+    @staticmethod
+    def service_key(text: str) -> str:
+        return ' '.join(normalize(text).replace(',', ' ').split())
+
+    def service_candidates(self, message: str) -> set[str]:
+        text = self.service_key(message)
+        matches = [
+            (match.start(), match.end(), service_id)
+            for service_id, service in self.services.items()
+            for phrase in map(self.service_key, (service.name, *service.aliases))
+            for match in re.finditer(rf'(?<!\w){re.escape(phrase)}(?!\w)', text)
+        ]
+        candidates = set()
+        furthest_end = -1
+        for _, end, service_id in sorted(matches, key=lambda span: (span[0], -span[1])):
+            # A package covers its component mentions only inside the same phrase.
+            if end > furthest_end:
+                candidates.add(service_id)
+                furthest_end = end
+        return candidates
+
+    def explicit_service(self, message: str) -> str | None:
+        candidates = self.service_candidates(message)
+        return next(iter(candidates)) if len(candidates) == 1 else None
 
     def professional(self, name: str) -> str | None:
         key = normalize(name)

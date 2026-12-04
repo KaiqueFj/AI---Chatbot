@@ -1,0 +1,48 @@
+{
+  "business_name": "Barbearia Ponto Certo",
+  "address": "Endereço fictício para demonstração",
+  "services": {
+    "corte": {
+      "name": "Corte de cabelo",
+      "price": 45,
+      "minutes": 30,
+      "aliases": [
+        "corte",
+        "cortar cabelo"
+      ]
+    },
+    "barba": {
+      "name": "Barba",
+      "price": 35,
+      "minutes": 30
+    },
+    "combo": {
+      "name": "Cabelo e barba",
+      "price": 70,
+      "minutes": 60,
+      "aliases": [
+        "combo"
+      ]
+    }
+  },
+  "professionals": [
+    "Lucas",
+    "Pedro"
+  ],
+  "voice": {
+    "greeting": "Opa! Aqui é da Barbearia Ponto Certo. Como posso te ajudar?",
+    "fallback": "Posso te ajudar com preços, horários ou agendamentos. O que você precisa?",
+    "ask_service": "Qual serviço você quer fazer?",
+    "ask_day": "Qual dia fica melhor pra você?",
+    "ask_professional": "Com quem você prefere?",
+    "ask_slot": "Qual desses horários fica melhor pra você?",
+    "no_availability": "Não achei horário nesse período. Quer tentar outro dia?",
+    "booking_proposal": "Posso confirmar esse horário pra você?",
+    "reschedule_proposal": "Posso trocar seu horário?",
+    "cancellation_proposal": "Posso cancelar esse agendamento?",
+    "booking_success": "Pronto, seu horário tá marcado!",
+    "reschedule_success": "Pronto, seu horário foi alterado!",
+    "cancellation_success": "Pronto, cancelei seu horário.",
+    "focused_information": true
+  }
+}

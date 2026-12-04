@@ -7,7 +7,7 @@
 .admin-fields { min-width: 0; border: 0; margin: 0; padding: 0; }
 .admin-fields:not([hidden]) { display: grid; gap: 8px; }
 #admin-form input { width: 100%; }
-#admin-unlock, #admin-lock {
+#admin-unlock, #admin-lock, #held-replies-refresh {
   min-height: 44px; padding: 0 12px; border: 1px solid #ccd9cd; border-radius: 8px;
   color: #174c3b; background: white;
 }

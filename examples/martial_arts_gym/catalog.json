@@ -1,0 +1,44 @@
+{
+  "business_name": "Academia Horizonte",
+  "address": "Endereço fictício para demonstração",
+  "services": {
+    "aula_individual": {
+      "name": "Aula individual",
+      "price": 80,
+      "minutes": 60,
+      "aliases": [
+        "treino individual",
+        "aula particular"
+      ]
+    }
+  },
+  "professionals": [
+    "Instrutora Marina"
+  ],
+  "faqs": [
+    {
+      "questions": [
+        "Quais modalidades vocês oferecem?",
+        "Quais tipos de luta vocês ensinam?",
+        "Quais lutas tem aí?"
+      ],
+      "answer": "Na Academia Horizonte temos Muay Thai e Jiu-jitsu."
+    },
+    {
+      "questions": [
+        "Quanto custa a mensalidade?",
+        "Quais são os preços dos planos?",
+        "Qual o valor da mensalidade?"
+      ],
+      "answer": "A mensalidade custa R$ 120 e inclui acesso às aulas em grupo de Muay Thai e Jiu-jitsu."
+    },
+    {
+      "questions": [
+        "Quais são os horários das aulas?",
+        "Que horas são as aulas?",
+        "Qual o horário das turmas?"
+      ],
+      "answer": "As aulas em grupo são de segunda a sexta. Muay Thai às 19h e Jiu-jitsu às 20h."
+    }
+  ]
+}

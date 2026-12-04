@@ -65,6 +65,14 @@
   </section>
   <p id="admin-demo-hint" class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p>
 </section><section class="panel"><h2>Fila de atendimento</h2><div id="handoffs" aria-live="polite"></div><p id="handoff-error" role="status"></p></section>
+<section id="held-replies-panel" class="panel" aria-labelledby="held-replies-heading" hidden>
+  <div class="admin-heading">
+    <h2 id="held-replies-heading">Respostas retidas</h2>
+    <button id="held-replies-refresh" type="button">Atualizar</button>
+  </div>
+  <p id="held-replies-status" role="status"></p>
+  <div id="held-replies"></div>
+</section>
 </div>
 <section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main>
 <dialog id="customer-history" class="history-dialog" aria-labelledby="history-title">

@@ -42,6 +42,42 @@ Use stable lowercase service IDs. Prices use whole reais and durations use whole
 
 A pending booking keeps the price and duration shown in its confirmation prompt, even if the catalog changes before the customer replies. Confirmation uses the current schedule, checks for overlaps using the quoted duration, and requires an active service and professional. Pending drafts created before quotes were stored need a fresh proposal. Existing appointments keep their stored price and duration and can still be rescheduled when their service is removed from the catalog.
 
+### Business details and FAQs
+
+A catalog can also set `business_name`, `address`, and `faqs`. The single-business app and simulator use the configured name. A tenant manifest still supplies its own display name.
+
+Each FAQ has a `questions` list and an `answer` string. Add the phrasings customers are likely to use. Matching ignores case, accents, extra spaces, and trailing punctuation. Phrases must be unique across the catalog. A match returns the configured answer directly, including in Ollama mode.
+
+Keep group class times and memberships in FAQs if customers only need information. Use `services` for appointments the booking engine can actually reserve. See the [fictional martial arts gym](../examples/martial_arts_gym/catalog.json) and [local walkthrough](LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym).
+
+### Receptionist voice
+
+The optional `voice` object in each catalog controls the Brazilian Portuguese wording used in the browser chat and local WhatsApp conversation. Use the [sample voice catalog](../examples/barbershop_voice/catalog.json) as a starting point. Set only the fields you want to change. Text fields are trimmed and limited to 240 characters.
+
+| Fields | What they control |
+| --- | --- |
+| `greeting`, `fallback` | The browser welcome, standalone greetings in chat, and the reply when the assistant cannot identify a supported request. |
+| `ask_service`, `ask_day`, `ask_professional`, `ask_slot`, `no_availability` | The main booking questions. The engine adds current services and professional options where needed. |
+| `booking_proposal`, `reschedule_proposal`, `cancellation_proposal` | A short question before the backend’s recap and fixed instruction to reply **sim**. |
+| `booking_success`, `reschedule_success`, `cancellation_success` | The wording of a successful operation. The backend sends these messages after it commits the appointment change. |
+| `focused_information` | Set to `true` to answer clear price and opening-hours questions directly. The schedule supplies day-specific answers, and the catalog supplies prices and durations. |
+
+Keep the wording brief and use one question per prompt. Put actual prices, dates, and policy facts in the catalog and schedule. The proposal recap and booking rules come from the backend. Ollama classifies intent as needed, and the response itself uses the configured copy or the existing defaults.
+
+### Fictional Barbearia Ponto Certo profile
+
+The [catalog](../examples/barbershop_profile/catalog.json) and [schedule](../examples/barbershop_profile/schedule.json) are independently loadable. The catalog answers duration questions from the configured services and explains how to request a booking change. It flags unconfirmed payment, walk-in, holiday, cancellation fee, deposit, late arrival, and children's service information. The [review notes](../examples/barbershop_profile/policies_to_review.json) are kept outside the app configuration. An explicit human handoff request creates a local ticket without promising a human response.
+
+For a single-business run, point `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` to the two files. For an existing tenant manifest, point its `catalog_path` and `schedule_path` to the corresponding files. Use one set per business. A tenant’s manifest supplies that tenant’s display name.
+
+Service starts follow the 30-minute grid. Design de sobrancelha occupies 15 actual minutes, so a 09:30 appointment ends at 09:45 and 10:00 is the next grid start. The engine checks overlaps for both the professional and customer using actual durations.
+
+Package aliases take priority over individual names inside the same phrase. Independent alternatives such as **corte ou barba** require the customer to pick one. For an informational FAQ, use an `answer` or a supported configuration source. Use `"source": "hours"` for opening hours and `"source": "duration", "service": "corte"` for a configured service’s duration. Booking, confirmation, cancellation, and handoff requests still go through the conversation engine.
+
+The schedule currently uses one opening window across the selected weekdays and a common catalog and prices for all professionals. Holiday exceptions, professional breaks, staff-specific services and prices, deposits, and custom cancellation cutoffs belong in the review notes until supported and approved.
+
+For recognized questions about holiday hours and cancellation fees, the assistant says the policy is unconfirmed unless a matching catalog FAQ supplies an answer. A FAQ provides information to the customer. It does not change the booking schedule or apply a fee.
+
 ## Database schema
 
 The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
@@ -61,7 +97,14 @@ $env:BARBER_POSTGRES_MIGRATION_DSN = "postgresql://barber_test:${env:BARBER_POST
 
 Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The migration command creates or updates the dedicated `barber` schema. The role command prompts for a password and provisions the `barber_app` login, including access to its required tables and identity sequences. Run it once per database.
 
-Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` login before starting Uvicorn. Keep the migration credential in a separate operator shell. PostgreSQL startup checks the schema version and stops if the schema is missing or incompatible. Apply migrations with `python -m app.postgres_migrations` before starting a release that requires a new schema version.
+Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` login before starting Uvicorn. Keep the migration credential in a separate operator shell. PostgreSQL startup checks the schema version and stops if the schema is missing or incompatible. For an existing runtime login, apply the migration and refresh its grants from the operator shell before starting this release. The refresh keeps the existing password.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.postgres_migrations
+.\.venv\Scripts\python.exe -m app.postgres_roles --refresh-grants
+```
+
+For a tenant schema, pass the same `--tenant <slug>` to both commands. The new outbox stores pending recipient and reply data. Protect database backups and pause dispatchers before moving a queue to another database.
 
 ```powershell
 $env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_MIGRATION_DSN
@@ -100,7 +143,7 @@ Run the synthetic PostgreSQL-to-Supabase rehearsal from the project folder:
 
 The source uses `BARBER_POSTGRES_DSN` from `data/postgres-local.env`. Start the local PostgreSQL container first. The destination uses `BARBER_SUPABASE_DEV_DSN` from `data/supabase-dev.env` and verifies its TLS certificate with `data/supabase-dev-ca.crt`. These are the same Git-ignored files used for the local cutover and the Supabase setup.
 
-The command creates two temporary schemas, generates fresh synthetic data, compares the copied contents of all five application tables, and checks that a copied request receipt can replay and a copied pending quote can be confirmed. It removes the temporary schemas when it finishes. The active local and hosted `barber` schemas stay outside the rehearsal. The output contains table counts and test statuses.
+The command creates two temporary schemas, generates fresh synthetic data, compares the copied contents of the application tables, and checks that a copied request receipt can replay and a copied pending quote can be confirmed. It removes the temporary schemas when it finishes. The active local and hosted `barber` schemas stay outside the rehearsal. The output contains table counts and test statuses.
 
 Use `--local-only` to run the same rehearsal between two temporary schemas on the local server. Use `--source-config` to select a different Git-ignored loopback connection file. The live transfer tests run with `--postgres tests/test_postgres_transfer.py`.
 
@@ -139,7 +182,7 @@ Open the chat and sign in under **Acesse seu atendimento**. Make a booking with 
 
 The server verifies the bearer token with Supabase before every protected customer request and uses the confirmed account UUID to scope drafts, appointments, receipts and conversation history. The browser holds the token in page memory and clears it on sign-out or reload. Supabase controls the access token's expiry. Existing browser-session records stay under their original identity. Leave `BARBER_CUSTOMER_AUTH_MODE` unset for the existing demo flow.
 
-In local mode a confirmed user in the configured Supabase project can use the customer chat of each tenant. Each tenant stores that user's appointments and history separately. The [hosted pilot onboarding plan](PILOT_ONBOARDING.md) defines the proposed membership and account recovery steps.
+A verified customer can use each tenant that grants them access. Each tenant stores their appointments and history separately. See [invite-only customer access](#invite-only-customer-access) to restrict access to named customers. The [hosted pilot onboarding plan](PILOT_ONBOARDING.md) describes the remaining account setup and rollout work.
 
 ## Local tenant isolation
 
@@ -173,4 +216,16 @@ Save a manifest such as `data/tenants.json`:
 
 Set `BARBER_TENANTS_PATH=./data/tenants.json` alongside the existing Supabase Auth URL, publishable key, and mode. Use each business's real dev Auth UUID in its own list. Optional `schedule_path` and `catalog_path` entries resolve from the manifest directory and use the same JSON formats described above. Restart and open `http://127.0.0.1:8000/t/oficina-a/` or the corresponding URL for your tenant.
 
-Tenant mode serves application API routes only beneath configured tenant mounts. The existing single-business database stays available through the normal root app when you run without a tenant manifest. The browser keeps separate chat session IDs for different mounts. Keep this setup on loopback and use synthetic records while pilot access controls are being developed.
+Tenant mode serves application API routes only beneath configured tenant mounts. The existing single-business database stays available through the normal root app when you run without a tenant manifest. The browser keeps separate chat session IDs for different mounts. Keep this setup on loopback and use synthetic records.
+
+### Invite-only customer access
+
+Set `BARBER_CUSTOMER_AUTH_MODE=supabase` in the app environment and add a separate `customer_user_ids` array to each tenant entry you want to restrict. Use the verified Supabase account UUIDs of customers invited to that shop. The following line belongs inside a tenant entry.
+
+```json
+"customer_user_ids": ["33333333-3333-4333-8333-333333333333"]
+```
+
+An empty array denies all customer access while preserving the tenant's admin access. An omitted field keeps legacy local behavior, so include the field for each shop you intend to make invite-only. The app rejects a manifest with this field when customer Supabase Auth is disabled. Admin and customer grants are independent.
+
+Apply grant changes with an app restart. To revoke the last customer grant, leave `customer_user_ids` set to an empty array. After restart, that account's existing token can no longer access that shop's customer APIs. Its appointments and history stay in the database. Keep the manifest private.

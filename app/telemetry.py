@@ -13,8 +13,8 @@ from uuid import uuid4
 
 
 BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 45, 60)
-ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/appointments/summary', '/api/customer/appointments', '/api/customer/conversation', '/api/health', '/api/handoffs', '/api/handoffs/resolve', '/api/admin/access', '/api/admin/sign-in', '/api/customer/sign-in',
-                    '/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc'))
+ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/appointments/summary', '/api/customer/appointments', '/api/customer/conversation', '/api/health', '/api/handoffs', '/api/handoffs/resolve', '/api/admin/access', '/api/admin/sign-in', '/api/customer/sign-in', '/api/admin/whatsapp-held',
+                    '/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc', '/webhooks/whatsapp'))
 STATIC = frozenset(('/', '/index.html', '/app.js', '/style.css'))
 HTTP_LABELS = (
     ('method', frozenset(('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE'))),
@@ -50,7 +50,7 @@ SPECS = {
     'conversation_turns_total': ('counter', 'Conversation turn outcomes.', TURN_RESULT),
     'conversation_turn_duration_seconds': ('histogram', 'Conversation duration including lock wait.', TURN_RESULT),
     'conversation_intents_total': ('counter', 'Interpreted conversation intents.', (
-        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'unknown',
+        ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'greeting', 'unknown',
                              'needs_explicit_confirmation'))),
         ('source', frozenset(('provider', 'deterministic'))),
     )),
@@ -64,6 +64,9 @@ SPECS = {
     'booking_operation_duration_seconds': ('histogram', 'Appointment operation duration.', BOOKING_RESULT),
     'booking_confirmations_total': ('counter', 'Confirmation outcomes.', (
         ('outcome', frozenset(('required', 'no_proposal', 'success', 'rejected', 'storage_error'))),
+    )),
+    'whatsapp_deliveries_total': ('counter', 'WhatsApp delivery worker outcomes.', (
+        ('outcome', frozenset(('sent', 'retry', 'held', 'storage_error'))),
     )),
 }
 
@@ -172,6 +175,11 @@ def _log(context: RequestContext, event: str, **fields: str | int | float) -> No
 def _count(name: str, event: str, **fields: str) -> None:
     if context := _request.get():
         _log(context, event, **context.telemetry.add(name, **fields))
+
+
+def whatsapp_delivery_result(telemetry: Telemetry, outcome: str) -> None:
+    labels = telemetry.add('whatsapp_deliveries_total', outcome=outcome)
+    _log(RequestContext(telemetry, uuid4().hex), 'whatsapp.delivery', **labels)
 
 
 def _result(counter: str, histogram: str, event: str, duration: float, **fields: str) -> None:

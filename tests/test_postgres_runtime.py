@@ -45,11 +45,11 @@ def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
     connect, schema, runtime = postgres_runtime
     table = sql.Identifier(schema, 'schema_migrations')
     with connect() as db:
-        db.execute(sql.SQL('UPDATE {} SET version = 99').format(table))
+        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 2').format(table))
     with pytest.raises(SchemaNotReady, match='schema version is incompatible'):
         BookingStore(postgres_dsn=runtime, postgres_schema=schema)
     with connect() as db:
-        assert db.execute(sql.SQL('SELECT version FROM {}').format(table)).fetchall() == [(99,)]
+        assert db.execute(sql.SQL('SELECT version FROM {}').format(table)).fetchall() == [(1,), (99,)]
 
 
 @pytest.mark.parametrize(('password', 'message'), [
@@ -74,3 +74,60 @@ def test_role_setup_cli_explains_known_rejections(monkeypatch, password, message
         postgres_roles.main()
     assert password not in str(rejection.value)
     db.pgconn.encrypt_password.assert_not_called()
+
+
+def test_refresh_grants_selects_tenant_runtime_login_without_password(monkeypatch):
+    from unittest.mock import MagicMock
+
+    pytest.importorskip('psycopg')
+    from app import postgres_roles
+    from app.tenants import tenant_schema
+
+    db = MagicMock()
+    db.__enter__.return_value = db
+    refresh = MagicMock()
+    monkeypatch.setenv('BARBER_POSTGRES_MIGRATION_DSN', 'synthetic-test-connection')
+    monkeypatch.setattr(postgres_roles.getpass, 'getpass', MagicMock(side_effect=AssertionError('password prompt')))
+    monkeypatch.setattr(postgres_roles.psycopg, 'connect', lambda *args, **kwargs: db)
+    monkeypatch.setattr(postgres_roles, 'refresh_runtime_grants', refresh)
+
+    postgres_roles.main(['--tenant', 'synthetic', '--refresh-grants'])
+
+    schema = tenant_schema('synthetic')
+    refresh.assert_called_once_with(db, role=f'{schema}_app', schema=schema)
+
+
+def test_refresh_grants_restores_outbox_access_for_existing_login(postgres_runtime):
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict
+    from psycopg.errors import InsufficientPrivilege
+
+    from app.postgres_roles import refresh_runtime_grants
+
+    connect, schema, runtime = postgres_runtime
+    role = conninfo_to_dict(runtime)['user']
+    table = sql.Identifier(schema, 'whatsapp_outbox')
+    sequence = sql.Identifier(schema, 'whatsapp_outbox_id_seq')
+    with connect() as db:
+        db.execute(sql.SQL('REVOKE ALL ON TABLE {} FROM {}').format(table, sql.Identifier(role)))
+        db.execute(sql.SQL('REVOKE ALL ON SEQUENCE {} FROM {}').format(sequence, sql.Identifier(role)))
+
+    with psycopg.connect(runtime, autocommit=True) as db:
+        with pytest.raises(InsufficientPrivilege):
+            db.execute(sql.SQL('SELECT * FROM {}').format(table))
+    with connect() as db:
+        refresh_runtime_grants(db, role=role, schema=schema)
+    with psycopg.connect(runtime, autocommit=True) as db:
+        row_id, = db.execute(sql.SQL("""
+            INSERT INTO {} (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+            VALUES ('session', 'request', 'sender', 'phone', 'synthetic-recipient', 'Reply') RETURNING id
+        """).format(table)).fetchone()
+        db.execute(sql.SQL("UPDATE {} SET claim_token = 'claim' WHERE id = %s").format(table), (row_id,))
+        assert db.execute(sql.SQL('SELECT claim_token FROM {} WHERE id = %s').format(table), (row_id,)).fetchone() == (
+            'claim',
+        )
+        db.execute(sql.SQL('DELETE FROM {} WHERE id = %s').format(table), (row_id,))
+        assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(table)).fetchone() == (0,)
+        with pytest.raises(InsufficientPrivilege):
+            db.execute(sql.SQL('TRUNCATE {}').format(table))

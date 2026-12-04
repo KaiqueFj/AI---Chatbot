@@ -22,6 +22,7 @@ class TenantEntry(BaseModel):
     name: BusinessName
     database_env: DatabaseSetting
     admin_user_ids: frozenset[UUID] = Field(min_length=1)
+    customer_user_ids: frozenset[UUID] = Field(default_factory=frozenset)
     schedule_path: str | None = None
     catalog_path: str | None = None
 
@@ -39,6 +40,7 @@ class Tenant:
     admin_user_ids: frozenset[UUID]
     schedule_path: str | None = None
     catalog_path: str | None = None
+    customer_user_ids: frozenset[UUID] | None = field(default=None, repr=False)
 
 
 def tenant_schema(slug: str) -> str:
@@ -71,6 +73,7 @@ def load_tenants(path: Path) -> list[Tenant]:
         tenants.append(Tenant(
             slug, entry.name, tenant_schema(slug), dsn, entry.admin_user_ids,
             _configuration_path(path, entry.schedule_path), _configuration_path(path, entry.catalog_path),
+            customer_user_ids=entry.customer_user_ids if 'customer_user_ids' in entry.model_fields_set else None,
         ))
     return tenants
 

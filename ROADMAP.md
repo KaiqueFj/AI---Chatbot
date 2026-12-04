@@ -29,6 +29,7 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Show session-scoped customer appointment history with confirmed and canceled appointments.
 - [x] Add opt-in local conversation history with session isolation and limits of seven days and 30 successful turns.
 - [x] Show weekly administrative totals for confirmed appointments, cancellations, and scheduled value.
+- [x] Reuse the local simulator for a fictional martial arts gym. Verified its opening hours, membership price, disciplines, and class times from its own configuration.
 
 ## 4. SaaS foundation
 
@@ -38,9 +39,10 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Add local tenant mounts with separate PostgreSQL schemas, restricted logins, and per-tenant Supabase admin allowlists.
 - [x] Add optional Supabase customer sign-in and isolate bookings and conversation history by verified account.
 - [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
-- [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md) for shops, administrators, and invited customers.
-- [ ] Implement and rehearse invite-only customer membership per shop.
-- [ ] Rehearse account setup, recovery, and hosted access controls before inviting real customers.
+- [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md). Start with one barbershop, its administrator, and verified customers.
+- [x] Enforce invite-only customer access per shop. Verified tenant isolation and revocation after restart against local PostgreSQL with mocked Supabase Auth.
+- [ ] Rehearse hosted admin access and controls for the first barbershop. Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
+- [ ] Rehearse multi-shop isolation and optional invite-only access with live Supabase dev accounts before adding a second shop.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
 - [x] Add opt-in PostgreSQL persistence and verify booking, rescheduling, overlap checks, transaction rollback, and idempotent retries against PostgreSQL.
@@ -57,7 +59,20 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 
 ## 5. WhatsApp and production pilot
 
-- [ ] Add the official WhatsApp adapter, verify webhook signatures, and deduplicate inbound messages.
+- [x] Add a configurable Brazilian Portuguese receptionist voice and a barbershop sample. Verified focused replies, booking and change confirmations, and a local Ollama booking with receipt replay.
+- [x] Rehearse the full fictional barbershop conversation in demo mode and live Ollama. Verified a customer correction, one booking, rescheduling, cancellation, and duplicate and cross-sender protection.
+- [x] Validate a realistic fictional barbershop profile with sourced hours and durations, ambiguous-service protection, and separate policy review notes.
+- [ ] Review the intended shop’s actual wording and policies before connecting to Meta.
+
+- [x] Simulate inbound WhatsApp messages locally for one barbershop. Verified sender-scoped booking and duplicate delivery in demo tests and traced two real Ollama calls with no extra provider call or reply for the duplicate.
+- [x] Verify the Meta-format inbound adapter locally. Tested signed events, sender isolation, and suppression of duplicate booking confirmations after restart.
+- [x] Save pending WhatsApp replies with the booking and receipt in SQLite and PostgreSQL. Verified rollback, retry after restart, duplicate suppression, and transfer of pending replies.
+- [x] Verify the WhatsApp text sender with mocked Meta responses. Covered phone and business-scoped IDs, acknowledgment validation, and retry without duplicate booking.
+- [x] Verify signed local webhook ingress and automatic dispatch with mocked Meta responses. Transient replies retry, permanently rejected replies stay held, and later replies continue.
+- [x] Add a protected metadata-only view of held WhatsApp replies. Verified admin authorization, customer-data redaction, and restricted PostgreSQL access.
+- [x] Add a separate, environment-configured WhatsApp service that shares the dashboard’s shop settings and database. Verify a signed booking, replay after restart, and held-reply visibility with mocked Meta responses.
+- [ ] Configure and verify hosted HTTPS ingress, measure acknowledgment latency, and verify delivered replies with Meta test credentials.
+- [ ] Rehearse pause, restore, and operator recovery for held replies before using real customer data.
 - [ ] Add outbound replies, templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.
 - [ ] Review privacy and security requirements before deploying a pilot with real customer data.

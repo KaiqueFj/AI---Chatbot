@@ -14,16 +14,16 @@ from .admin_auth import (
     NO_STORE, bearer_token, customer_unauthorized, load_admin_token, load_supabase_admin_auth,
     load_supabase_customer_auth, require_admin_token,
 )
-from .booking import BookingStore, BUSINESS
-from .catalog import load_catalog
-from .agent import Agent
-from .conversation import ChatConflict, ConversationStore
+from .booking import BUSINESS
+from .business_runtime import ROOT, create_conversations, load_business_profile
+from .catalog import DEFAULT_CATALOG, load_catalog
+from .conversation import ChatConflict
 from .database import POSTGRES_SCHEMA
 from .schedule import load_schedule
 from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
 from .tenants import Tenant, check_tenant_roles, load_tenants
+from .whatsapp_outbox import WhatsAppOutbox
 
-ROOT=Path(__file__).resolve().parent.parent
 load_dotenv(ROOT/'.env')
 
 class Message(BaseModel):
@@ -53,13 +53,10 @@ def create_app(
     db_path=None, mode=None, *, postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA,
     tenant: Tenant | None = None,
 ):
-    mode=mode or os.getenv('AI_MODE','demo').lower()
-    if mode not in {'demo','ollama','openai'}: raise ValueError('AI_MODE must be demo, ollama or openai')
     if tenant is None:
         supabase_auth = load_supabase_admin_auth()
-        name = BUSINESS['name']
-        schedule = load_schedule(os.getenv('BUSINESS_SCHEDULE_PATH'))
-        catalog = load_catalog(os.getenv('BUSINESS_CATALOG_PATH'))
+        schedule, catalog = load_business_profile()
+        name = catalog.business_name or BUSINESS['name']
     else:
         supabase_auth = load_supabase_admin_auth(user_ids=tenant.admin_user_ids)
         if supabase_auth is None:
@@ -69,23 +66,17 @@ def create_app(
         catalog = load_catalog(tenant.catalog_path)
         postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
 
-    customer_auth = load_supabase_customer_auth()
+    customer_auth = load_supabase_customer_auth(user_ids=tenant.customer_user_ids if tenant else None)
     admin_token = load_admin_token() if supabase_auth is None else None
     admin_mode = 'token' if admin_token is not None else 'none'
     if supabase_auth is not None:
         admin_mode = 'supabase'
     if customer_auth is not None and admin_mode == 'none':
         raise ValueError('BARBER_CUSTOMER_AUTH_MODE requires configured admin authentication.')
-    if postgres_dsn is None and db_path is None:
-        postgres_dsn = os.getenv('BARBER_POSTGRES_DSN') or None
-    if postgres_dsn is None and db_path is None:
-        db_path = os.getenv('DB_PATH', str(ROOT/'data'/'appointments.db'))
-    store = BookingStore(db_path, schedule=schedule, catalog=catalog,
-                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
-    history_setting = os.getenv('CONVERSATION_HISTORY_ENABLED', '0')
-    if history_setting not in {'0', '1'}:
-        raise ValueError('CONVERSATION_HISTORY_ENABLED must be 0 or 1')
-    conversations = ConversationStore(store, Agent(store, mode, business_name=name), history_enabled=history_setting == '1')
+    conversations = create_conversations(db_path, mode, schedule=schedule, catalog=catalog, business_name=name,
+                                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
+    store = conversations.store
+    mode = conversations.agent.mode
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
     configure_logging()
@@ -155,11 +146,12 @@ def create_app(
     @app.get('/api/business')
     def business():
         return {'business': {
-            **BUSINESS, 'name': name, 'hours': schedule.hours, 'professionals': catalog.professionals,
+            **BUSINESS, 'name': name, 'address': BUSINESS['address'] if catalog is DEFAULT_CATALOG else catalog.address,
+            'hours': schedule.hours, 'professionals': catalog.professionals,
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
             'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
-            'customer_auth_required': customer_auth is not None}
+            'customer_auth_required': customer_auth is not None, 'customer_greeting': catalog.voice.greeting}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
     @app.post('/api/chat')
@@ -216,6 +208,15 @@ def create_app(
         if not conversations.handoffs.resolve(body.ticket_id):
             raise HTTPException(404, 'Pedido de atendimento não encontrado.')
         return Response(status_code=204)
+
+    if admin_mode != 'none':
+        outbox = WhatsAppOutbox(store)
+
+        @app.get('/api/admin/whatsapp-held', dependencies=[Depends(require_local_admin)])
+        def held_whatsapp_replies(response: Response):
+            response.headers.update(NO_STORE)
+            total, replies = outbox.held_for_review()
+            return {'total': total, 'replies': replies}
 
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app

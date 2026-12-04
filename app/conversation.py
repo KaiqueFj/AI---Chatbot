@@ -1,6 +1,8 @@
 import hashlib
 import json
+from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass
 from threading import Lock
 from time import perf_counter
 from typing import Iterator
@@ -18,6 +20,12 @@ DraftState = dict[str, str | int | bool | list[dict[str, str]]]
 
 class ChatConflict(ValueError):
     pass
+
+
+@dataclass(frozen=True)
+class ConversationReply:
+    text: str
+    replayed: bool = False
 
 
 class ConversationStore:
@@ -55,6 +63,14 @@ class ConversationStore:
                     self.sessions[session_id] = lock, count - 1
 
     def reply(self, session_id: str, message: str, request_id: str | None) -> str:
+        return self.process_turn(session_id, message, request_id).text
+
+    def process_turn(
+        self, session_id: str, message: str, request_id: str | None, *,
+        persist_reply: Callable[[DatabaseConnection, str], None] | None = None,
+    ) -> ConversationReply:
+        if persist_reply is not None and request_id is None:
+            raise ValueError('Persisting a delivery requires a request ID.')
         started = perf_counter()
         outcome = 'storage_error'
         message = message.strip()
@@ -111,12 +127,14 @@ class ConversationStore:
                             'INSERT INTO chat_receipts(session_id, request_id, message_hash, reply) VALUES (?, ?, ?, ?)',
                             (session_id, request_id, message_hash, reply),
                         )
+                    if persist_reply is not None:
+                        persist_reply(db, reply)
 
                 state_transition(self.stage(prior), self.stage(state))
                 if prior and parsed.get('intent') == 'reset':
                     conversation_event('recovery')
                 outcome = 'success'
-                return reply
+                return ConversationReply(reply)
         except ChatConflict:
             outcome = 'conflict'
             raise
@@ -124,10 +142,10 @@ class ConversationStore:
             turn_result(outcome, perf_counter() - started)
 
     @staticmethod
-    def replay(reply: str) -> str:
+    def replay(reply: str) -> ConversationReply:
         bypass('replay')
         conversation_event('replay')
-        return reply
+        return ConversationReply(reply, replayed=True)
 
     @staticmethod
     def stage(state: DraftState) -> str:
