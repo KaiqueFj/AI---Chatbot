@@ -1,8 +1,8 @@
-# Barber AI
+# AtendeFlow
 
 **A WhatsApp receptionist platform for service businesses.** The goal is to let barbershops, salons, gyms, and other appointment-based businesses set up an assistant using their own services, hours, prices, and policies. Customers can ask questions in Brazilian Portuguese and book through chat. The business keeps the appointment records and can see what was booked, when, and for how much.
 
-Barber AI started with barbershops. The same engine already runs a [martial arts gym demo](docs/LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym) that answers questions about memberships and group class times and books private lessons. A salon can use the same configuration model for treatments, stylists, and appointment lengths.
+AtendeFlow started with barbershops. The same engine already runs a [martial arts gym demo](docs/LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym) that answers questions about memberships and group class times and books private lessons. A salon can use the same configuration model for treatments, stylists, and appointment lengths.
 
 ## What works today
 
@@ -22,7 +22,7 @@ Start from the [Ponto Certo barbershop catalog](examples/barbershop_profile/cata
 
 ## Keep track of bookings and sales
 
-Today the database saves the service, professional, appointment date and time, quoted price, and booking status. The weekly summary totals the quoted prices of confirmed appointments as **scheduled value**. The product direction includes reporting on completed sales and collected payments, importing a business’s existing information, and exporting records for use in other tools. The current [SQLite-to-PostgreSQL importer](docs/CONFIGURATION.md#import-a-sqlite-backup-into-postgresql) moves Barber AI’s own application data between databases.
+Today the database saves the service, professional, appointment date and time, quoted price, and booking status. The weekly summary totals the quoted prices of confirmed appointments as **scheduled value**. The product direction includes reporting on completed sales and collected payments, importing a business’s existing information, and exporting records for use in other tools. The current [SQLite-to-PostgreSQL importer](docs/CONFIGURATION.md#import-a-sqlite-backup-into-postgresql) moves AtendeFlow’s own application data between databases.
 
 ## Run locally
 
