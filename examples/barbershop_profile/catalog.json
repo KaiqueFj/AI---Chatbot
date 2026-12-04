@@ -126,11 +126,55 @@
       "service": "corte"
     },
     {
+      "questions": ["Quanto tempo demora a barba?", "Qual a duração da barba?"],
+      "source": "duration",
+      "service": "barba"
+    },
+    {
+      "questions": ["Quanto tempo demora o combo?", "Qual a duração do corte e barba?"],
+      "source": "duration",
+      "service": "corte_barba"
+    },
+    {
+      "questions": ["Quanto tempo demora a sobrancelha?", "Qual a duração do design de sobrancelha?"],
+      "source": "duration",
+      "service": "sobrancelha"
+    },
+    {
+      "questions": ["Quanto tempo demora o combo premium?", "Qual a duração do pacote completo?"],
+      "source": "duration",
+      "service": "corte_barba_sobrancelha"
+    },
+    {
       "questions": [
         "Consigo cancelar meu horário?",
         "Como cancelo meu agendamento?"
       ],
       "answer": "Informe o número do agendamento. Vou pedir sua confirmação antes de cancelar."
+    },
+    {
+      "questions": ["Como faço para mudar meu horário?", "Como funciona a remarcação?"],
+      "answer": "Envie o número do agendamento e diga o novo dia e horário que você prefere. Vou conferir a agenda e pedir sua confirmação."
+    },
+    {
+      "questions": ["Tem taxa se eu cancelar em cima da hora?", "Tem taxa de cancelamento?"],
+      "answer": "Ainda não tenho confirmação sobre taxas de cancelamento. Se preferir, posso registrar um pedido para a equipe."
+    },
+    {
+      "questions": ["Vocês abrem no feriado?", "Qual o horário no feriado?", "Como funciona em feriados?"],
+      "answer": "Ainda não tenho confirmação sobre o funcionamento em feriados. Se preferir, posso registrar um pedido para a equipe."
+    },
+    {
+      "questions": ["Precisa pagar sinal?", "Tem que pagar adiantado?"],
+      "answer": "Ainda não tenho confirmação sobre pagamento antecipado ou sinal."
+    },
+    {
+      "questions": ["Qual a tolerância para atraso?", "Quantos minutos posso atrasar?"],
+      "answer": "Ainda não tenho confirmação sobre a tolerância para atrasos. Se precisar mudar o horário, posso consultar a agenda."
+    },
+    {
+      "questions": ["Vocês cortam cabelo de criança?", "Vocês fazem corte infantil?"],
+      "answer": "Ainda não tenho confirmação sobre atendimento infantil. Se preferir, posso registrar um pedido para a equipe."
     },
     {
       "questions": [
@@ -141,8 +185,13 @@
   ],
   "voice": {
     "greeting": "Opa! Tudo certo? Aqui é da Barbearia Ponto Certo. Como posso te ajudar?",
+    "fallback": "Posso consultar preços e horários, ajudar com agendamentos ou registrar um pedido para a equipe. Como posso te ajudar?",
     "booking_proposal": "Posso confirmar esse horário pra você?",
+    "reschedule_proposal": "Posso trocar seu horário?",
+    "cancellation_proposal": "Posso cancelar esse agendamento?",
     "booking_success": "Fechado! Seu horário tá marcado. Esperamos você por aqui!",
+    "reschedule_success": "Pronto, seu horário foi alterado!",
+    "cancellation_success": "Pronto, cancelei seu horário.",
     "focused_information": true
   }
 }

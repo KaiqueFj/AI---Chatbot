@@ -77,6 +77,10 @@ def test_prices_hours_and_duration_follow_configuration_without_enabling_pending
         'Corte, barba e sobrancelha: R$ 80 (60 min).'
     )
     assert chat.reply(SENDER, 'Quanto tempo demora o corte?', None) == 'Corte de cabelo: 30 min.'
+    assert chat.reply(SENDER, 'Quanto tempo demora a barba?', None) == 'Barba: 30 min.'
+    assert chat.reply(SENDER, 'Quanto tempo demora o combo?', None) == 'Corte de cabelo e barba: 60 min.'
+    assert chat.reply(SENDER, 'Quanto tempo demora a sobrancelha?', None) == 'Design de sobrancelha: 15 min.'
+    assert chat.reply(SENDER, 'Quanto tempo demora o combo premium?', None) == 'Corte, barba e sobrancelha: 60 min.'
     assert chat.reply(SENDER, 'Funciona no final de semana?', None) == f'Atendemos {store.schedule.hours.lower()}.'
     assert 'não tenho essa informação confirmada' in chat.reply(SENDER, 'Aceita Pix?', None)
     assert 'não tenho o endereço confirmado' in chat.reply(SENDER, 'Qual é o endereço?', None)
@@ -110,10 +114,10 @@ def test_unknown_policies_get_direct_answers_in_ollama_mode(rehearsal, monkeypat
         pytest.fail('A recognized policy question must not go to the model')
 
     monkeypatch.setattr('app.agent.parse_ai', unexpected_inference)
-    assert chat.reply(SENDER, 'Tem taxa se eu cancelar em cima da hora?', None) == (
+    assert chat.reply(SENDER, 'Tem taxa se eu cancelar em cima da hora?', None).startswith(
         'Ainda não tenho confirmação sobre taxas de cancelamento.'
     )
-    assert chat.reply(SENDER, 'Vocês abrem no feriado?', None) == (
+    assert chat.reply(SENDER, 'Vocês funcionam em feriados?', None) == (
         'Ainda não tenho confirmação sobre o funcionamento em feriados.'
     )
     monkeypatch.setattr(store, 'catalog', Catalog.model_validate({

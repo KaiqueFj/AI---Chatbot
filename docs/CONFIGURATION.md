@@ -66,7 +66,7 @@ Keep the wording brief and use one question per prompt. Put actual prices, dates
 
 ### Fictional Barbearia Ponto Certo profile
 
-The [catalog](../examples/barbershop_profile/catalog.json) and [schedule](../examples/barbershop_profile/schedule.json) are independently loadable. The [review notes](../examples/barbershop_profile/policies_to_review.json) are kept outside the app configuration. The active profile gives a neutral answer for unverified payment and walk-in information. An unknown address stays unpublished. An explicit human handoff request creates a local ticket without promising a human response.
+The [catalog](../examples/barbershop_profile/catalog.json) and [schedule](../examples/barbershop_profile/schedule.json) are independently loadable. The catalog answers duration questions from the configured services and explains how to request a booking change. It flags unconfirmed payment, walk-in, holiday, cancellation fee, deposit, late arrival, and children's service information. The [review notes](../examples/barbershop_profile/policies_to_review.json) are kept outside the app configuration. An explicit human handoff request creates a local ticket without promising a human response.
 
 For a single-business run, point `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` to the two files. For an existing tenant manifest, point its `catalog_path` and `schedule_path` to the corresponding files. Use one set per business. A tenant’s manifest supplies that tenant’s display name.
 
