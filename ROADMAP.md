@@ -70,7 +70,9 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Verify the WhatsApp text sender with mocked Meta responses. Covered phone and business-scoped IDs, acknowledgment validation, and retry without duplicate booking.
 - [x] Verify signed local webhook ingress and automatic dispatch with mocked Meta responses. Transient replies retry, permanently rejected replies stay held, and later replies continue.
 - [x] Add a protected metadata-only view of held WhatsApp replies. Verified admin authorization, customer-data redaction, and restricted PostgreSQL access.
-- [ ] Wire hosted HTTPS ingress and operational recovery, then verify with Meta test credentials.
+- [x] Add a separate, environment-configured WhatsApp service that shares the dashboard’s shop settings and database. Verify a signed booking, replay after restart, and held-reply visibility with mocked Meta responses.
+- [ ] Configure and verify hosted HTTPS ingress, measure acknowledgment latency, and verify delivered replies with Meta test credentials.
+- [ ] Rehearse pause, restore, and operator recovery for held replies before using real customer data.
 - [ ] Add outbound replies, templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.
 - [ ] Review privacy and security requirements before deploying a pilot with real customer data.

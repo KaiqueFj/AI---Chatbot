@@ -1,9 +1,9 @@
-"""Compose the signed webhook and worker for an in-process, loopback-only rehearsal."""
+"""Serve only the signed WhatsApp webhook and run its delivery worker."""
 
 import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, nullcontext
 
 from fastapi import FastAPI, Request
 from starlette.concurrency import run_in_threadpool
@@ -11,6 +11,7 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import PlainTextResponse, Response
 
 from .conversation import ChatConflict
+from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging, whatsapp_delivery_result
 from .whatsapp_outbox import Delivery
 from .whatsapp_webhook import (
     MAX_WEBHOOK_BYTES,
@@ -36,19 +37,28 @@ def is_loopback(request: Request) -> bool:
 def create_whatsapp_rehearsal_app(
     webhook: WhatsAppWebhook, send: Callable[[Delivery], None], *, poll_seconds: float = 1.0,
 ) -> FastAPI:
+    return create_whatsapp_http_app(webhook, lambda: nullcontext(send), poll_seconds=poll_seconds)
+
+
+def create_whatsapp_http_app(
+    webhook: WhatsAppWebhook, open_sender: Callable[[], AbstractContextManager[Callable[[Delivery], None]]],
+    *, poll_seconds: float = 1.0,
+) -> FastAPI:
     if not 0 < poll_seconds <= 60:
         raise ValueError('Choose a positive worker polling interval no greater than 60 seconds.')
+    metrics = Telemetry()
 
-    async def run_worker(stop: asyncio.Event) -> None:
+    async def run_worker(stop: asyncio.Event, send: Callable[[Delivery], None]) -> None:
         while not stop.is_set():
             try:
-                result = await run_in_threadpool(webhook.outbox.dispatch_one, send)
+                result = await run_in_threadpool(
+                    webhook.outbox.dispatch_one, send, phone_number_id=webhook.phone_number_id,
+                )
             except Exception:
-                logger.warning('WhatsApp rehearsal worker could not update the outbox.')
+                whatsapp_delivery_result(metrics, 'storage_error')
                 result = 'empty'
-            if result == 'held':
-                logger.warning('WhatsApp reply held for operator review.')
             if result != 'empty':
+                whatsapp_delivery_result(metrics, result)
                 continue
             try:
                 await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
@@ -57,15 +67,18 @@ def create_whatsapp_rehearsal_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        stop = asyncio.Event()
-        worker = asyncio.create_task(run_worker(stop))
-        try:
-            yield
-        finally:
-            stop.set()
-            await worker
+        with open_sender() as send:
+            stop = asyncio.Event()
+            worker = asyncio.create_task(run_worker(stop, send))
+            try:
+                yield
+            finally:
+                stop.set()
+                await worker
 
-    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+    configure_logging()
+    app.add_middleware(RequestTelemetryMiddleware, telemetry=metrics)
 
     @app.get('/webhooks/whatsapp')
     async def verify_subscription(request: Request) -> Response:
@@ -105,7 +118,7 @@ def create_whatsapp_rehearsal_app(
         except ChatConflict:
             return reply_status(409)
         except Exception:
-            logger.warning('WhatsApp rehearsal could not process an inbound event.')
+            logger.warning('WhatsApp webhook could not process an inbound event.')
             return reply_status(503)
         return reply_status(200)
 

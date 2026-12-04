@@ -74,7 +74,7 @@ class WhatsAppOutbox:
             {'id': row['id'], 'queued_at': queued_at_utc(row['created_at'])} for row in rows
         ])
 
-    def _claim(self, token: str) -> Delivery | None:
+    def _claim(self, token: str, phone_number_id: str | None) -> Delivery | None:
         with self.store.connect(write=True) as db:
             now = int(self.clock())
             row = db.execute("""
@@ -82,6 +82,7 @@ class WhatsAppOutbox:
                        candidate.recipient, candidate.reply
                 FROM whatsapp_outbox AS candidate
                 WHERE candidate.ready_at <= ?
+                  AND (? OR candidate.phone_number_id = ?)
                   AND NOT EXISTS (
                     SELECT 1 FROM whatsapp_outbox AS earlier
                     WHERE earlier.session_id = candidate.session_id AND earlier.id < candidate.id
@@ -89,7 +90,7 @@ class WhatsAppOutbox:
                   )
                 ORDER BY candidate.id
                 LIMIT 1
-            """, (now, HELD_READY_AT)).fetchone()
+            """, (now, phone_number_id is None, phone_number_id, HELD_READY_AT)).fetchone()
             if row is None:
                 return None
             db.execute(
@@ -98,9 +99,9 @@ class WhatsAppOutbox:
             )
             return Delivery(row['id'], row['phone_number_id'], row['recipient_kind'], row['recipient'], row['reply'])
 
-    def dispatch_one(self, send: Callable[[Delivery], None]) -> DeliveryStatus:
+    def dispatch_one(self, send: Callable[[Delivery], None], *, phone_number_id: str | None = None) -> DeliveryStatus:
         token = uuid4().hex
-        delivery = self._claim(token)
+        delivery = self._claim(token, phone_number_id)
         if delivery is None:
             return 'empty'
         try:

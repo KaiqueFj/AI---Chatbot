@@ -91,7 +91,7 @@ Run this from the repository root in PowerShell.
 
 Expect two JSON replies. The duplicate second line produces no reply. A reused ID with different text from the same sender stops the run with an error. Use `--input path.jsonl` to read a UTF-8 fixture. To exercise local AI, start Ollama and add `--mode ollama`. A provider error fails the run.
 
-Booking and confirmation work across lines of the same run. The CLI removes its scratch database when it exits. The simulator reads fictional events and prints replies locally. Live webhook verification and reliable outbound delivery belong to the future Meta adapter.
+Booking and confirmation work across lines of the same run. The CLI removes its scratch database when it exits. The simulator reads fictional events and prints replies locally. To exercise signed HTTP ingress and delivery, run the [webhook rehearsal](#test-the-webhook-and-background-worker-together).
 
 ### Try a fictional martial arts gym
 
@@ -152,10 +152,10 @@ The queue deletes the recipient and reply row after a successful send. It protec
 Run the loopback HTTP rehearsal with a mocked Meta sender.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py tests/test_whatsapp_runtime.py
 ```
 
-This exercises the endpoint in process with synthetic requests. It verifies signed input, retry on rate limits, and a held reply after an expired service window. The test app accepts loopback requests and the worker runs for the app’s lifespan.
+These tests exercise the service factory with a mock Graph API transport and scratch SQLite. They verify signed input, retry on rate limits, a held reply after an expired service window, a booking visible in the private panel, and replay after restart. The webhook and worker use the same settings and lifecycle as the [WhatsApp launcher](#launch-the-whatsapp-service-for-a-meta-test).
 
 ### Review held replies
 
@@ -163,7 +163,36 @@ With local admin authentication configured, sign in and open **Respostas retidas
 
 To exercise held and pending entries with synthetic data, run `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_held_review.py`. The standalone webhook rehearsal uses a separate temporary database.
 
-Before hosting, wire public HTTPS ingress with access logs that omit the verification query, decouple slow inference from webhook acknowledgment as needed, and define how an operator resolves or purges held replies. Real Meta credentials and delivery-status validation are pending.
+### Launch the WhatsApp service for a Meta test
+
+Use a test number, a dedicated rehearsal database, and one worker process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. For PostgreSQL, migrate first and use the restricted app role. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+
+| Setting | Value |
+| --- | --- |
+| `BARBER_WHATSAPP_ENABLED` | `1` to start the service explicitly |
+| `BARBER_WHATSAPP_PHONE_NUMBER_ID` | The test sender’s Phone Number ID in Meta |
+| `BARBER_WHATSAPP_API_VERSION` | The Graph API version selected for the test |
+| `BARBER_WHATSAPP_APP_SECRET` | The Meta app secret for verifying signed POST bodies |
+| `BARBER_WHATSAPP_ACCESS_TOKEN` | The Meta messaging token used to send replies |
+| `BARBER_WHATSAPP_VERIFY_TOKEN` | A 32–128 character URL-safe secret. Enter the same value in Meta’s webhook configuration. |
+| `BARBER_WHATSAPP_IDENTITY_KEY` | A 32-byte secret encoded as 64 hex characters. Retain it across restarts and backups so sender identity and replay protection stay consistent. |
+
+Generate the last two values separately with `secrets.token_urlsafe(32)` and `secrets.token_hex(32)`, and store them with the Meta credentials in private environment settings. Keep the identity key paired with the database backup.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.whatsapp_runtime
+```
+
+The launcher binds to `127.0.0.1:8001` with access logging and forwarded-header parsing disabled. It serves only `/webhooks/whatsapp`. Run the dashboard on its separate local port with administrative authentication.
+
+At the HTTPS proxy, forward exact `GET` and `POST` requests for `/webhooks/whatsapp` to `http://127.0.0.1:8001/webhooks/whatsapp`. Set the upstream `Host` to `127.0.0.1:8001`. Preserve the query for the verification challenge, and preserve the POST body and signature header byte-for-byte. Configure the proxy to omit the query string from logs and keep the dashboard and database on private listeners. In the Meta app, set the publicly reachable HTTPS callback and verification token, then subscribe to `messages`. [Meta webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint)
+
+### Verify and operate the test
+
+1. Send a pricing question and a synthetic booking request from the test recipient. Verify the reply on the phone and the confirmed booking in the private panel. Replay the same inbound event in the simulator and check that it creates no second booking.
+2. Measure webhook response time with cold and warm inference on the intended host. This handler acknowledges after processing and persistence. If it cannot reliably meet Meta’s acknowledgment requirements, queue inbound events durably before acknowledging them.
+3. Watch the `whatsapp.delivery` log events for `retry`, `held`, and `storage_error`. Graph API acceptance does not establish device delivery. Verify delivery on the test phone and validate Meta’s status events before customer rollout.
+4. To pause the channel, disable ingress and stop the WhatsApp worker. Preserve the database and credentials for recovery. Review held rows from the private panel and use the shop's agreed manual follow-up process. The panel is read-only. Verify database restore, data retention, and the operator’s recovery procedure before using customer data.
 
 ## Tests
 
@@ -201,7 +230,7 @@ The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar d
 - `GET /api/health` — health check
 - `GET /metrics` — process-local Prometheus metrics
 
-FastAPI resolves the customer identity before passing each browser message to the conversation layer. The conversation layer calls the agent and commits draft and appointment changes through the configured SQLite or PostgreSQL store. A future WhatsApp adapter will map sender identity to a verified internal customer and call the same conversation layer.
+FastAPI resolves the customer identity before passing each browser message to the conversation layer. The conversation layer calls the agent and commits draft and appointment changes through the configured SQLite or PostgreSQL store. The WhatsApp service maps the sender from a verified webhook to a shop-scoped identity and uses that same conversation layer.
 
 ## Reschedule an appointment
 
