@@ -30,6 +30,14 @@ BUSINESS_INFO_QUESTION = re.compile(
     rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
     r')[.!? ]*'
 )
+UNKNOWN_POLICY_QUESTIONS = (
+    (re.compile(r'(?:tem|ha|existe|voces cobram) (?:alguma )?(?:taxa|multa) '
+                r'(?:de cancelamento|se eu (?:cancelar|desmarcar)(?: em cima da hora)?)[.!? ]*'),
+     'Ainda não tenho confirmação sobre taxas de cancelamento.'),
+    (re.compile(r'(?:voces? |a barbearia )?(?:abrem?|funcionam?|atendem?) '
+                r'(?:(?:no|nos|em|aos) )?feriados?[.!? ]*'),
+     'Ainda não tenho confirmação sobre o funcionamento em feriados.'),
+)
 GREETING = re.compile(r'(?:oi|ola|opa|bom dia|boa tarde|boa noite)(?:[,! ]+tudo bem)?[.!? ]*')
 
 SPOKEN_HOURS = {
@@ -423,9 +431,14 @@ class Agent:
             telemetry.bypass('deterministic')
             telemetry.intent_result('greeting', 'deterministic')
             return {'intent': 'greeting'}
+        faq = catalog.find_faq(message)
+        for question, answer in UNKNOWN_POLICY_QUESTIONS:
+            if question.fullmatch(normalized):
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', 'faq_answer': faq.answer if faq and faq.answer else answer}
         standalone = _reschedule_request(normalized) or _standalone_booking(normalized, catalog)
         direct = {'intent': 'info'} if business_question else standalone or parse_demo(message, catalog)
-        faq = catalog.find_faq(message)
         booking_request = direct['intent'] == 'book' and (
             direct.get('ambiguous_service') or (direct.get('service') and direct.get('day'))
             or re.search(r'\b(?:quero|gostaria de|pode|poderia|vamos) (?:agendar|marcar|reservar)\b', normalized)

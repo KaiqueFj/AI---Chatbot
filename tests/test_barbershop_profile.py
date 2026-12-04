@@ -102,6 +102,28 @@ def test_faq_information_does_not_create_or_skip_actions(rehearsal):
     assert store.list()[0]['status'] == 'confirmed'
 
 
+def test_unknown_policies_get_direct_answers_in_ollama_mode(rehearsal, monkeypatch):
+    store, chat = rehearsal
+    chat.agent.mode = 'ollama'
+
+    def unexpected_inference(*_args):
+        pytest.fail('A recognized policy question must not go to the model')
+
+    monkeypatch.setattr('app.agent.parse_ai', unexpected_inference)
+    assert chat.reply(SENDER, 'Tem taxa se eu cancelar em cima da hora?', None) == (
+        'Ainda não tenho confirmação sobre taxas de cancelamento.'
+    )
+    assert chat.reply(SENDER, 'Vocês abrem no feriado?', None) == (
+        'Ainda não tenho confirmação sobre o funcionamento em feriados.'
+    )
+    monkeypatch.setattr(store, 'catalog', Catalog.model_validate({
+        **store.catalog.model_dump(),
+        'faqs': [{'questions': ['Vocês abrem no feriado?'], 'answer': 'Fechamos nos feriados.'}],
+    }))
+    assert chat.reply(SENDER, 'Vocês abrem no feriado?', None) == 'Fechamos nos feriados.'
+    assert store.list() == []
+
+
 def test_duration_is_independent_of_start_grid_and_overlap_checks_use_actual_time(rehearsal):
     store, _ = rehearsal
     day = '2030-06-04'

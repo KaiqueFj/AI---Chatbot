@@ -76,6 +76,8 @@ Package aliases take priority over individual names inside the same phrase. Inde
 
 The schedule currently uses one opening window across the selected weekdays and a common catalog and prices for all professionals. Holiday exceptions, professional breaks, staff-specific services and prices, deposits, and custom cancellation cutoffs belong in the review notes until supported and approved.
 
+For recognized questions about holiday hours and cancellation fees, the assistant says the policy is unconfirmed unless a matching catalog FAQ supplies an answer. A FAQ provides information to the customer. It does not change the booking schedule or apply a fee.
+
 ## Database schema
 
 The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
