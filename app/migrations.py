@@ -1,6 +1,70 @@
 from sqlite3 import Connection
 
 
+def whatsapp_delivery_migration(identity: str) -> tuple[str, ...]:
+    return (
+        'ALTER TABLE whatsapp_inbox ADD COLUMN provider_sent_at BIGINT',
+        'ALTER TABLE whatsapp_inbox ADD COLUMN recovery_version INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN created_at BIGINT NOT NULL DEFAULT 0',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN expires_at BIGINT',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN updated_at BIGINT NOT NULL DEFAULT 0',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN recovery_version INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN delivery_state TEXT',
+        'ALTER TABLE whatsapp_outbox ADD COLUMN failure_reason TEXT',
+        """CREATE INDEX whatsapp_outbox_pending ON whatsapp_outbox(phone_number_id, ready_at, id)
+           WHERE delivery_state IS NULL""",
+        f"""
+        CREATE TABLE whatsapp_delivery_attempts (
+            id {identity},
+            outbox_id BIGINT NOT NULL REFERENCES whatsapp_outbox(id),
+            phone_number_id TEXT NOT NULL,
+            callback_token TEXT NOT NULL UNIQUE,
+            meta_message_id TEXT,
+            delivery_state TEXT,
+            provider_at BIGINT,
+            updated_at BIGINT NOT NULL,
+            UNIQUE (phone_number_id, meta_message_id)
+        )
+        """,
+        'CREATE INDEX whatsapp_delivery_attempts_reply ON whatsapp_delivery_attempts(outbox_id, id)',
+    )
+
+
+def whatsapp_inbox_migration(identity: str) -> tuple[str, ...]:
+    return (
+        f"""
+        CREATE TABLE whatsapp_inbox (
+            id {identity},
+            phone_number_id TEXT NOT NULL,
+            message_id TEXT NOT NULL,
+            session_id TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            message_type TEXT NOT NULL,
+            payload TEXT,
+            recipient_kind TEXT,
+            recipient TEXT,
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'processing', 'completed', 'failed')),
+            attempts INTEGER NOT NULL DEFAULT 0,
+            ready_at BIGINT NOT NULL,
+            created_at BIGINT NOT NULL,
+            updated_at BIGINT NOT NULL,
+            worker_slot INTEGER,
+            claim_token TEXT,
+            failure_reason TEXT,
+            UNIQUE (phone_number_id, message_id)
+        )
+        """,
+        """CREATE INDEX whatsapp_inbox_active_session
+           ON whatsapp_inbox(phone_number_id, session_id, id) WHERE status <> 'completed'""",
+        """CREATE INDEX whatsapp_inbox_active
+           ON whatsapp_inbox(phone_number_id, status, ready_at, id) WHERE status <> 'completed'""",
+        """CREATE UNIQUE INDEX whatsapp_inbox_worker_slot
+           ON whatsapp_inbox(phone_number_id, worker_slot) WHERE status = 'processing'""",
+    )
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
         """
@@ -75,6 +139,8 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         """,
         'CREATE INDEX whatsapp_outbox_session ON whatsapp_outbox(session_id, id)',
     ),
+    whatsapp_inbox_migration('INTEGER PRIMARY KEY'),
+    whatsapp_delivery_migration('INTEGER PRIMARY KEY'),
 )
 
 

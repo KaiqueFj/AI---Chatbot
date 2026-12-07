@@ -27,11 +27,11 @@ def test_explicit_business_information_bypasses_inference(agent, monkeypatch, me
     assert agent.reply('synthetic-customer', message, {}) == info()
 
 
-@pytest.mark.parametrize('message', [
-    'Vocês abrem no sábado? Quero marcar corte às 18h',
-    'Tem horário no sábado às 18h?',
+@pytest.mark.parametrize(('message', 'uses_provider'), [
+    ('Vocês abrem no sábado? Quero marcar corte às 18h', False),
+    ('Tem horário no sábado às 18h?', True),
 ])
-def test_availability_and_mixed_requests_still_use_provider(agent, monkeypatch, message):
+def test_availability_and_grounded_mixed_requests(agent, monkeypatch, message, uses_provider):
     calls = []
 
     def classify(text, provider):
@@ -41,7 +41,9 @@ def test_availability_and_mixed_requests_still_use_provider(agent, monkeypatch, 
     monkeypatch.setattr('app.agent.parse_ai', classify)
     state = {'service': 'corte', 'professional': 'Pedro'}
     reply = agent.reply('synthetic-customer', message, state)
-    assert calls == [(message, 'ollama')]
+    assert calls == ([(message, 'ollama')] if uses_provider else [])
+    if not uses_provider:
+        assert 'Sim. Atendemos' in reply
     assert 'Confirmar Corte de cabelo com Pedro' in reply
     assert '2026-11-28 às 18:00' in reply
     assert agent.store.list('synthetic-customer') == []

@@ -21,8 +21,13 @@ TABLE_PRIVILEGES = {
     'handoff_requests': 'SELECT, INSERT, UPDATE',
     'chat_history': 'SELECT, INSERT, DELETE',
     'whatsapp_outbox': 'SELECT, INSERT, UPDATE, DELETE',
+    'whatsapp_inbox': 'SELECT, INSERT, UPDATE',
+    'whatsapp_delivery_attempts': 'SELECT, INSERT, UPDATE',
 }
-IDENTITY_TABLES = ('appointments', 'handoff_requests', 'chat_history', 'whatsapp_outbox')
+IDENTITY_TABLES = (
+    'appointments', 'handoff_requests', 'chat_history', 'whatsapp_outbox', 'whatsapp_inbox',
+    'whatsapp_delivery_attempts',
+)
 
 
 class RoleSetupRejected(ValueError):

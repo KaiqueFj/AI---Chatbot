@@ -1,5 +1,7 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from threading import Event
 from time import monotonic, sleep
 
 import httpx
@@ -41,14 +43,16 @@ def client_for(app, *, host='127.0.0.1', base_url='http://127.0.0.1'):
     return TestClient(app, base_url=base_url, client=(host, 50000))
 
 
-def post(client, message_id, message):
-    body, signature = signed_message(SECRET, PHONE_ID, message_id, message)
+def post(client, message_id, message, *, reply_to=None):
+    body, signature = signed_message(SECRET, PHONE_ID, message_id, message, reply_to=reply_to)
     return client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
 
 
 def queued_times(store):
     with store.connect() as db:
-        return [row['ready_at'] for row in db.execute('SELECT ready_at FROM whatsapp_outbox ORDER BY id')]
+        return [row['ready_at'] for row in db.execute(
+            'SELECT ready_at FROM whatsapp_outbox WHERE delivery_state IS NULL ORDER BY id',
+        )]
 
 
 def wait_until(predicate):
@@ -88,27 +92,76 @@ def test_webhook_challenge_and_requests_require_local_authentic_input(channel):
 
     assert store.list() == []
     assert queued_times(store) == []
+    assert webhook.inbox.queue_stats().depth == 0
+
+
+def test_acknowledges_while_inference_is_blocked(channel, monkeypatch):
+    store, webhook = channel
+    entered, release = Event(), Event()
+    agent = webhook.inbox.conversations.agent
+    interpret = agent.interpret
+
+    def blocked(message):
+        entered.set()
+        assert release.wait(timeout=10)
+        return interpret(message)
+
+    monkeypatch.setattr(agent, 'interpret', blocked)
+    sent = []
+
+    def capture(delivery):
+        sent.append(delivery)
+        return 'wamid.blocked-reply'
+
+    app = create_whatsapp_rehearsal_app(webhook, capture, poll_seconds=0.01)
+    with client_for(app) as client, ThreadPoolExecutor() as executor:
+        acknowledgment = executor.submit(post, client, 'wamid.blocked', 'Quanto custa o corte?')
+        try:
+            assert entered.wait(timeout=5)
+            assert acknowledgment.result(timeout=2).status_code == 200
+            assert post(client, 'wamid.blocked', 'Quanto custa o corte?').status_code == 200
+            assert webhook.inbox.queue_stats().depth == 1
+            assert queued_times(store) == [] and sent == []
+        finally:
+            release.set()
+        wait_until(lambda: len(sent) == 1 and webhook.inbox.queue_stats().depth == 0)
+    metrics = app.state.telemetry.render()
+    assert 'barber_whatsapp_inbound_events_total{outcome="duplicate"} 1' in metrics
+    assert 'barber_whatsapp_inbound_processing_total{outcome="completed"} 1' in metrics
+    assert 'barber_whatsapp_inbound_processing_duration_seconds_count{outcome="completed"} 1' in metrics
+    assert 'barber_api_request_duration_seconds_count{method="POST",route="/webhooks/whatsapp"} 2' in metrics
+    assert 'barber_whatsapp_inbound_worker_poll_age_seconds ' in metrics
+
+
+def test_webhook_returns_503_when_inbox_insert_fails(channel):
+    store, webhook = channel
+    with store.connect(write=True) as db:
+        db.execute("""
+            CREATE TRIGGER reject_inbox BEFORE INSERT ON whatsapp_inbox
+            BEGIN SELECT RAISE(ABORT, 'synthetic inbox write failure'); END
+        """)
+    app = create_whatsapp_rehearsal_app(webhook, lambda _: 'wamid.retry-accepted', poll_seconds=0.01)
+    with client_for(app) as client:
+        assert post(client, 'wamid.write-failure', 'Quanto custa o corte?').status_code == 503
+        assert webhook.inbox.queue_stats().depth == 0
+        with store.connect(write=True) as db:
+            db.execute('DROP TRIGGER reject_inbox')
+        assert post(client, 'wamid.write-failure', 'Quanto custa o corte?').status_code == 200
+        wait_until(lambda: webhook.inbox.queue_stats().depth == 0)
 
 
 def test_http_worker_retries_transient_and_holds_permanent_failures(channel):
     store, webhook = channel
     now = 1000
     webhook.outbox.clock = lambda: now
+    webhook.outbox.jitter = lambda low, high: high
     attempts = []
-    success = {'messages': [{'id': 'wamid.synthetic-accepted'}]}
-    replies = iter([
-        (200, success),
-        (400, {'error': {'code': 130429}}),
-        (200, success),
-        (400, {'error': {'code': 131047}}),
-        (200, success),
-        (200, success),
-    ])
 
     def mock_meta(request):
         attempts.append(json.loads(request.content)['text']['body'])
-        status, payload = next(replies)
-        return httpx.Response(status, json=payload)
+        if code := {2: 130429, 4: 131047}.get(len(attempts)):
+            return httpx.Response(400, json={'error': {'code': code}})
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-{len(attempts)}'}]})
 
     with httpx.Client(transport=httpx.MockTransport(mock_meta)) as transport:
         sender = MetaWhatsAppSender(transport, api_version='v27.0', phone_number_id=PHONE_ID,
@@ -119,11 +172,11 @@ def test_http_worker_retries_transient_and_holds_permanent_failures(channel):
             wait_until(lambda: len(attempts) == 1 and queued_times(store) == [])
             assert store.list() == []
 
-            assert post(client, 'wamid.confirm', 'sim').status_code == 200
+            assert post(client, 'wamid.confirm', 'sim', reply_to='wamid.synthetic-1').status_code == 200
             wait_until(lambda: queued_times(store) == [1000 + RETRY_SECONDS])
             booking, = store.list()
             assert post(client, 'wamid.confirm', 'sim').status_code == 200
-            assert post(client, 'wamid.confirm', 'não').status_code == 409
+            assert post(client, 'wamid.confirm', 'não').status_code == 200
             assert queued_times(store) == [1000 + RETRY_SECONDS]
             assert len(attempts) == 2
 

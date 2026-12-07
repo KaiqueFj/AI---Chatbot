@@ -25,9 +25,9 @@ BUSINESS_INFO_QUESTION = re.compile(
     r'(?:'
     r'qual (?:e )?(?:o )?horario de funcionamento'
     r'|quais (?:sao )?(?:os )?servicos(?: voces oferecem)?'
-    r'|que horas (?:abrem?|fecham?)'
+    rf'|que horas (?:abrem?|fecham?)(?: (?:na |no |as |aos )?(?:{"|".join(WEEKDAYS)})(?:-feira|s)?)?'
     r'|quais (?:sao )?(?:os )?(?:barbeiros|profissionais)(?: (?:atendem|voces tem))?'
-    rf'|(?:voces? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
+    rf'|(?:voces? |vcs? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
     rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
     r')[.!? ]*'
 )
@@ -63,10 +63,25 @@ NUMERIC_TIME = re.compile(
     r'\b(?P<hour>[01]?\d|2[0-3])(?:[:h](?P<minute>[0-5]\d)|h)\b'
     r'(?: (?:da|de) (?P<period>manha|tarde|noite|madrugada)\b)?'
 )
+LOWER_TIME = re.compile(r'\b(depois|dps|apos|a partir)(?: das| as| de)?\s*$')
+UPPER_TIME = re.compile(r'\b(antes|ate)(?: das| as| de)?\s*$')
+EXCLUDED_TIME = re.compile(r'\b(?:menos|exceto|nao (?:quero|pode ser))(?: as| pelas)?\s*$')
+TIME_PREFERENCES = ('after', 'after_exclusive', 'before', 'before_inclusive', 'excluded_time')
+UNRESOLVED_CLOCK = re.compile(
+    r'\b(?:entre|antes|ate|depois|dps|apos|a partir|menos|exceto)(?: das| as| de)?\s+'
+    rf'(?:\d{{1,2}}h?|{"|".join(SPOKEN_HOURS)})\b'
+)
 ORDINALS = {
     'primeiro': 1, 'primeira': 1, 'segundo': 2, 'segunda': 2, 'terceiro': 3, 'terceira': 3,
 }
 MAX_OFFERED_SLOTS = 10
+MAX_WHATSAPP_SLOTS = 6
+QUESTION_SPLIT = re.compile(
+    r'[!?;\n]+|\.\s+|\s+e\s+(?=(?:quanto|qnt|qual|quais|que horas|tem|teria|ha|'
+    r'(?:voces? |vcs? |a barbearia )?(?:abrem?|funcionam?|fecham?))\b)'
+)
+PRICE_QUESTION = re.compile(r'\b(?:preco|precos|quanto|qnt|valor|valores)\b')
+DURATION_QUESTION = re.compile(r'\b(?:duracao|(?:quanto |qnt )?(?:tempo )?(?:dura|demora|leva))\b')
 
 
 def _booking_follow_up(message: str) -> dict | None:
@@ -118,37 +133,83 @@ def _offered_slots(value: object) -> list[dict[str, str]]:
     return value
 
 
+def _clock_value(match: re.Match[str], *, spoken: bool = False) -> str | None:
+    if spoken:
+        hour, minute = SPOKEN_HOURS[match['hour']], SPOKEN_MINUTES.get(match['minute'], 0)
+    else:
+        hour, minute = int(match['hour']), int(match['minute'] or 0)
+    period = match['period']
+    if ((spoken and hour <= 12 and not period) or (hour >= 12 and period == 'manha')
+            or (hour > 12 and period == 'madrugada')):
+        return None
+    if hour == 12 and period in ('noite', 'madrugada'):
+        hour = 0
+    elif hour < 12 and period in ('tarde', 'noite'):
+        hour += 12
+    return f'{hour:02}:{minute:02}'
+
+
 def clock_fields(message: str, professionals: tuple[str, ...] = ()) -> dict[str, str | bool]:
-    numeric = NUMERIC_TIME.search(message)
-    spoken = SPOKEN_TIME.search(message) if numeric is None else None
+    numeric = list(NUMERIC_TIME.finditer(message))
+    spoken = SPOKEN_TIME.search(message) if not numeric else None
     if spoken and spoken.start('hour') == 0:
         names = '|'.join(re.escape(normalize(name)) for name in professionals)
         if not re.fullmatch(rf'(?: com (?:{names}))?[.!? ]*', message[spoken.end():]):
             spoken = None
 
-    match = numeric or spoken
-    if not match:
+    if not numeric and spoken is None:
         if re.fullmatch(r'\d{1,2}', message) and int(message) < 24:
             return {'time': f'{int(message):02}:00'}
+        if UNRESOLVED_CLOCK.search(message):
+            return {'ambiguous_time': True}
         return {}
 
-    if numeric:
-        hour, minute = int(match['hour']), int(match['minute'] or 0)
-    else:
-        hour, minute = SPOKEN_HOURS[match['hour']], SPOKEN_MINUTES.get(match['minute'], 0)
-    period = match['period']
-    if (spoken and hour <= 12 and not period) or (hour >= 12 and period == 'manha'):
-        return {'ambiguous_time': True}
-    if hour > 12 and period == 'madrugada':
-        return {'ambiguous_time': True}
-    if hour == 12 and period in ('noite', 'madrugada'):
-        hour = 0
-    elif hour < 12 and period in ('tarde', 'noite'):
-        hour += 12
+    matches = numeric if numeric else [spoken]
+    constraints: dict[str, str | bool] = {}
+    previous_end = 0
+    for match in matches:
+        value = _clock_value(match, spoken=spoken is not None)
+        if value is None:
+            return {'ambiguous_time': True}
+        prefix = message[previous_end:match.start('hour')]
+        previous_end = match.end()
+        if EXCLUDED_TIME.search(prefix):
+            field = 'excluded_time'
+        elif lower := LOWER_TIME.search(prefix):
+            field = 'after'
+            constraints['after_exclusive'] = lower[1] != 'a partir'
+        elif upper := UPPER_TIME.search(prefix):
+            field = 'before'
+            constraints['before_inclusive'] = upper[1] == 'ate'
+        elif re.search(r'\bentre\s*$', prefix):
+            field = 'after'
+            constraints['after_exclusive'] = False
+        elif 'after' in constraints and re.fullmatch(r'\s+e\s+', prefix) and re.search(
+            r'\bentre\s*$', message[:matches[0].start('hour')]
+        ):
+            field = 'before'
+            constraints['before_inclusive'] = True
+        else:
+            field = 'time'
+        if field in constraints:
+            return {'ambiguous_time': True}
+        constraints[field] = value
 
-    prefix = message[:match.start('hour')]
-    after = re.search(r'\b(?:depois|dps|a partir|apos)(?: (?:das|as|de))?\s*$', prefix)
-    return {'after' if after else 'time': f'{hour:02}:{minute:02}'}
+    lower, upper = constraints.get('after'), constraints.get('before')
+    incomplete_range = re.search(r'\bentre\s*$', message[:matches[0].start('hour')]) and not upper
+    if (incomplete_range or (lower and upper and lower >= upper)
+            or ('time' in constraints and any(key in constraints for key in TIME_PREFERENCES))):
+        return {'ambiguous_time': True}
+    return constraints
+
+
+def _within_time_preferences(clock: str, state: dict) -> bool:
+    minimum, maximum = state.get('after'), state.get('before')
+    return (
+        (not minimum or clock > minimum or (clock == minimum and not state.get('after_exclusive')))
+        and (not maximum or clock < maximum or (clock == maximum and state.get('before_inclusive')))
+        and clock != state.get('excluded_time')
+    )
 
 
 def calendar_fields(message: str) -> dict[str, str | bool]:
@@ -240,7 +301,7 @@ def parse_demo(message: str, catalog: Catalog = DEFAULT_CATALOG) -> dict:
             break
     out.update(calendar_fields(s))
     out.update(clock_fields(s, catalog.professionals))
-    if out or re.search(r'agend|marcar|dispon|horario|reserv',s): out['intent']='book'
+    if out or re.search(r'agend|marcar|dispon|horario|reserv|\bvagas?\b',s): out['intent']='book'
     else: out['intent']='unknown'
     return out
 
@@ -441,6 +502,7 @@ class Agent:
         state.pop('pending_book', None)
         state.pop('pending_cancel', None)
         state.pop('offered_slots', None)
+        state.pop('proposal_request_id', None)
 
     def reply(self, customer_id: str, message: str, state: dict) -> str:
         try:
@@ -450,9 +512,64 @@ class Agent:
             raise
         return self.apply(customer_id, parsed, state)
 
+    def _business_fact(self, clause: str) -> dict | None:
+        catalog = self.store.catalog
+        for question, answer in UNKNOWN_POLICY_QUESTIONS:
+            if question.fullmatch(clause):
+                return {'faq_answer': answer}
+        if faq := catalog.find_faq(clause):
+            return {'faq_answer': faq.answer, 'topic': faq.source, 'service': faq.service}
+        if PRICE_QUESTION.search(clause) and DURATION_QUESTION.search(clause):
+            service = catalog.explicit_service(clause)
+            return ({'topic': 'duration', 'service': service} if service
+                    else {'faq_answer': 'De qual serviço você quer saber a duração?'})
+        if BUSINESS_INFO_QUESTION.fullmatch(clause):
+            if re.search(r'\b(?:barbeiros|profissionais)\b', clause):
+                return {'topic': 'professionals'}
+            if 'servicos' in clause:
+                return {'topic': 'services'}
+            day = re.search(r'\b(' + '|'.join(WEEKDAYS) + r')(?:-feira|s)?\b', clause)
+            return {'topic': 'hours', **({'weekday': WEEKDAYS.index(day[1])} if day else {})}
+        if PRICE_QUESTION.search(clause) and parse_demo(clause, catalog)['intent'] == 'info':
+            return {'topic': 'prices', 'service': catalog.explicit_service(clause)}
+        return None
+
+    def _combined_questions(self, normalized: str) -> dict | None:
+        clauses = [clause.strip(' ,.') for clause in QUESTION_SPLIT.split(normalized) if clause.strip(' ,.')]
+        if len(clauses) < 2:
+            return None
+        facts, remaining = [], []
+        for clause in clauses:
+            if fact := self._business_fact(clause):
+                if fact not in facts:
+                    facts.append(fact)
+            elif not GREETING.fullmatch(clause) and clause not in ('oi', 'ola', 'opa'):
+                remaining.append(clause)
+        if not facts:
+            return None
+        result = {'intent': 'info', 'facts': facts}
+        if len(remaining) == 1:
+            catalog = self.store.catalog
+            request = _standalone_booking(remaining[0], catalog) or parse_demo(remaining[0], catalog)
+            if request['intent'] == 'book':
+                services = {fact['service'] for fact in facts if fact.get('service')}
+                if len(services) == 1 and not request.get('ambiguous_service'):
+                    request.setdefault('service', next(iter(services)))
+                weekdays = {fact['weekday'] for fact in facts if 'weekday' in fact}
+                if len(weekdays) == 1 and 'day' not in request and not request.get('ambiguous_day'):
+                    request.update(calendar_fields(WEEKDAYS[next(iter(weekdays))]))
+                return {**request, 'facts': facts}
+        if remaining:
+            result['clarify_remaining'] = True
+        return result
+
     def interpret(self, message: str) -> dict:
         # Only deterministic recognition can authorize a confirmation.
         normalized = normalize(message)
+        if combined := self._combined_questions(normalized):
+            telemetry.bypass('deterministic')
+            telemetry.intent_result(combined['intent'], 'deterministic')
+            return combined
         business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
         catalog = self.store.catalog
         if self.greeting is not None and GREETING.fullmatch(normalized):
@@ -483,9 +600,7 @@ class Agent:
         catalog_request = (catalog is not DEFAULT_CATALOG and direct['intent'] == 'book'
                            and (direct.get('ambiguous_service') or catalog.explicit_service(normalized)
                                 is not None or professional_choice))
-        explicit_price = direct['intent'] == 'info' and re.search(
-            r'\b(preco|precos|quanto|qnt|valor|valores)\b', normalized
-        )
+        explicit_price = direct['intent'] == 'info' and PRICE_QUESTION.search(normalized)
         if catalog.voice.focused_information and direct['intent'] == 'info':
             asks_hours = re.search(r'\b(?:funcionamento|abre|abrem|funcionam?|fecham?)\b', normalized) is not None
             if explicit_price and not asks_hours:
@@ -497,6 +612,7 @@ class Agent:
                     if day:
                         direct['weekday'] = WEEKDAYS.index(day[1])
         if (direct['intent'] in ('confirm', 'reset', 'handoff') or direct.get('follow_up') or direct.get('topic')
+                or (direct['intent'] == 'book' and any(key in direct for key in (*TIME_PREFERENCES, 'ambiguous_time')))
                 or business_question or standalone is not None or explicit_price or catalog_request or self.mode == 'demo'):
             telemetry.bypass('deterministic')
             telemetry.intent_result(direct['intent'], 'deterministic')
@@ -521,7 +637,48 @@ class Agent:
             return {'intent': 'clarify_handoff'}
         return parsed
 
+    def _information_reply(self, parsed: dict) -> str:
+        catalog = self.store.catalog
+        if parsed.get('faq_answer'):
+            return parsed['faq_answer']
+        topic = parsed.get('topic')
+        if topic == 'hours':
+            schedule = self.store.schedule
+            hours_reply = f'Atendemos {schedule.hours.lower()}.'
+            if 'weekday' in parsed:
+                prefix = 'Sim.' if parsed['weekday'] in schedule.weekdays else 'Nesse dia, estamos fechados.'
+                return f'{prefix} {hours_reply}'
+            return hours_reply
+        if topic == 'duration':
+            service = catalog.services[parsed['service']]
+            return f'{service.name}: {service.minutes} min.'
+        if topic == 'prices':
+            selected_service = catalog.services.get(parsed.get('service'))
+            services = (selected_service,) if selected_service else catalog.services.values()
+            prices = (f'{service.name}: R$ {service.price} ({service.minutes} min)' for service in services)
+            if self.whatsapp_format and selected_service is None:
+                return whatsapp_list('Preços', prices)
+            return '\n'.join(f'{price}.' for price in prices)
+        if topic == 'services':
+            return 'Serviços: ' + ', '.join(service.name for service in catalog.services.values()) + '.'
+        if topic == 'professionals':
+            return 'Profissionais: ' + ', '.join(catalog.professionals) + '.'
+        return info(self.store.schedule.hours, catalog, name=self.business_name, whatsapp_format=self.whatsapp_format)
+
     def apply(self, customer_id: str, parsed: dict, state: dict, *, db: DatabaseConnection | None = None) -> str:
+        if facts := parsed.get('facts'):
+            answers = [self._information_reply(fact) for fact in facts]
+            if parsed['intent'] == 'book':
+                answers.append(self._apply(customer_id, parsed, state, db=db))
+            else:
+                self.disarm(state)
+                if parsed.get('clarify_remaining'):
+                    telemetry.conversation_event('clarification')
+                    answers.append('Pode me explicar a outra parte do pedido?')
+            return '\n\n'.join(dict.fromkeys(answers))
+        return self._apply(customer_id, parsed, state, db=db)
+
+    def _apply(self, customer_id: str, parsed: dict, state: dict, *, db: DatabaseConnection | None = None) -> str:
         intent = parsed.get('intent')
         catalog = self.store.catalog
         voice = catalog.voice
@@ -538,27 +695,7 @@ class Agent:
         if intent == 'greeting' and (greeting := self.greeting) is not None:
             return greeting
         if intent == 'info':
-            if parsed.get('faq_answer'):
-                return parsed['faq_answer']
-            if parsed.get('topic') == 'hours':
-                schedule = self.store.schedule
-                hours_reply = f'Atendemos {schedule.hours.lower()}.'
-                if 'weekday' in parsed:
-                    if parsed['weekday'] not in schedule.weekdays:
-                        return f'Nesse dia, estamos fechados. {hours_reply}'
-                    return f'Sim. {hours_reply}'
-                return hours_reply
-            if parsed.get('topic') == 'duration':
-                service = catalog.services[parsed['service']]
-                return f'{service.name}: {service.minutes} min.'
-            if parsed.get('topic') == 'prices':
-                selected_service = catalog.services.get(parsed.get('service'))
-                services = (selected_service,) if selected_service else catalog.services.values()
-                prices = (f'{service.name}: R$ {service.price} ({service.minutes} min)' for service in services)
-                if self.whatsapp_format and selected_service is None:
-                    return whatsapp_list('Preços', prices)
-                return '\n'.join(f'{price}.' for price in prices)
-            return info(self.store.schedule.hours, catalog, name=self.business_name, whatsapp_format=self.whatsapp_format)
+            return self._information_reply(parsed)
         if intent in ('handoff', 'clarify_handoff'):
             telemetry.conversation_event('clarification')
             return 'Quer atendimento humano? Envie “quero falar com um atendente”.'
@@ -667,9 +804,8 @@ class Agent:
             return title + '\n' + self.describe(appointment)
         if intent != 'book':
             telemetry.conversation_event('unsupported')
-            return voice.fallback or (
-                'Olá! Posso consultar preços, agendar um serviço, listar ou cancelar seus horários. Qual serviço você deseja?'
-            )
+            fallback = 'Posso consultar preços, agendar um serviço, listar ou cancelar seus horários. Qual serviço você deseja?'
+            return voice.fallback or (fallback if self.whatsapp_format else f'Olá! {fallback}')
         if parsed.get('ambiguous_service'):
             if 'reschedule_id' not in state:
                 state.pop('service', None)
@@ -711,6 +847,7 @@ class Agent:
                 telemetry.conversation_event('clarification')
                 return 'Qual horário devo usar como referência? Informe o dia e o horário que prefere.'
             state.pop('after', None)
+            state.pop('after_exclusive', None)
             telemetry.conversation_event('recovery')
         elif follow_up == 'any_professional':
             state.pop('professional', None)
@@ -727,17 +864,25 @@ class Agent:
             if follow_up == 'clarify_professional':
                 return 'Você quer manter o profissional da conversa atual ou marcar com o profissional da última vez?'
             return 'Você quer repetir o mesmo serviço ou marcar com o mesmo profissional?'
-        if any(k in parsed for k in ('day', 'service', 'after', 'ambiguous_day', 'ambiguous_time')): state.pop('time',None)
-        for k in ('service','day','professional','time','after'):
+        if any(k in parsed for k in ('day', 'service', 'ambiguous_day', 'ambiguous_time', *TIME_PREFERENCES)):
+            state.pop('time', None)
+        for k in ('service','day','professional','time'):
             v=parsed.get(k)
             if isinstance(v,str) and v: state[k]=v
+        state.update({key: parsed[key] for key in TIME_PREFERENCES if key in parsed})
         if parsed.get('ambiguous_day'):
             state.pop('day', None)
             telemetry.conversation_event('clarification')
             return 'Qual dia você prefere? Pode informar uma data no formato DD/MM.'
         if parsed.get('ambiguous_time'):
             telemetry.conversation_event('clarification')
-            return 'Pode informar o horário no formato de 24 horas, como 19h30?'
+            return 'Pode informar um horário, ou um intervalo como “entre 10h e 12h”, no formato de 24 horas?'
+        minimum, maximum = state.get('after'), state.get('before')
+        if minimum and maximum and (minimum > maximum or (
+            minimum == maximum and (state.get('after_exclusive') or not state.get('before_inclusive'))
+        )):
+            telemetry.conversation_event('clarification')
+            return 'Os limites de horário não coincidem. Qual intervalo funciona para você?'
         if moving is None and state.get('service') not in catalog.services:
             state.pop('service', None)
             telemetry.conversation_event('clarification')
@@ -767,14 +912,14 @@ class Agent:
         try:
             slots = self.store.available(
                 state['service'], state['day'], state.get('professional'),
-                None if state.get('time') else state.get('after'), customer_id=customer_id, db=db,
+                state.get('after'), customer_id=customer_id, db=db,
                 exclude_id=moving['id'] if moving else None,
                 duration=self.store.duration(moving) if moving else None,
             )
         except BookingError as exc:
             state.pop('day', None)
-            state.pop('after', None)
             return str(exc)
+        slots = [slot for slot in slots if _within_time_preferences(slot['time'], state)]
         if moving and state['day'] == moving['start_at'][:10]:
             slots = [slot for slot in slots if (slot['time'], slot['professional']) !=
                      (moving['start_at'][11:16], catalog.professional(moving['professional']))]
@@ -827,7 +972,7 @@ class Agent:
         if not slots:
             return (self.store.catalog.voice.no_availability
                     or 'Não há horários disponíveis nesse período. Informe outra data ou outro profissional.')
-        offered = slots[:MAX_OFFERED_SLOTS]
+        offered = slots[:MAX_WHATSAPP_SLOTS if self.whatsapp_format else MAX_OFFERED_SLOTS]
         state['offered_slots'] = offered
         if self.whatsapp_format:
             options = whatsapp_list(f"Horários para {self.date_label(state['day'])}",

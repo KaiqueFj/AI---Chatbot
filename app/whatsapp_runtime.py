@@ -59,7 +59,7 @@ def create_whatsapp_service(
     )
 
     @contextmanager
-    def open_sender() -> Iterator[Callable[[Delivery], None]]:
+    def open_sender() -> Iterator[Callable[[Delivery], str]]:
         with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False, transport=transport) as client:
             yield MetaWhatsAppSender(
                 client, api_version=settings.api_version, phone_number_id=settings.phone_number_id,

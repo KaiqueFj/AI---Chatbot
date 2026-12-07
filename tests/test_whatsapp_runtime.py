@@ -70,8 +70,8 @@ def local_client(app):
     return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
-def post(client, message_id, text, phone_number_id=PHONE_ID):
-    body, signature = signed_message(APP_SECRET.encode(), phone_number_id, message_id, text)
+def post(client, message_id, text, phone_number_id=PHONE_ID, *, reply_to=None):
+    body, signature = signed_message(APP_SECRET.encode(), phone_number_id, message_id, text, reply_to=reply_to)
     return client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
 
 
@@ -100,7 +100,7 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
         sends.append(json.loads(request.content)['text']['body'])
         if len(sends) == 2:
             return httpx.Response(400, json={'error': {'code': 131047}})
-        return httpx.Response(200, json={'messages': [{'id': 'wamid.synthetic-runtime-accepted'}]})
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-runtime-{len(sends)}'}]})
 
     secrets = repr(WhatsAppSettings.from_environment())
     assert all(value not in secrets for value in (APP_SECRET, ACCESS_TOKEN, VERIFY_TOKEN))
@@ -126,14 +126,15 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
             assert '2030-06-04' not in sends[0]
             assert post(webhook, 'wamid.request', 'Quero combo premium amanhã às 10h com Pedro').status_code == 200
             assert dashboard.get('/api/appointments', headers=admin).json() == {'appointments': []}
-            assert post(webhook, 'wamid.confirm', 'sim').status_code == 200
-            booking, = dashboard.get('/api/appointments', headers=admin).json()['appointments']
-            assert (booking['service'], booking['price'], booking['status']) == ('corte_barba_sobrancelha', 80, 'confirmed')
+            wait_until(lambda: recorded_submission(store, 'wamid.synthetic-runtime-1'))
+            assert post(webhook, 'wamid.confirm', 'sim', reply_to='wamid.synthetic-runtime-1').status_code == 200
 
             def held():
                 return dashboard.get('/api/admin/whatsapp-held', headers=admin).json()['total']
 
             wait_until(lambda: held() == 1)
+            booking, = dashboard.get('/api/appointments', headers=admin).json()['appointments']
+            assert (booking['service'], booking['price'], booking['status']) == ('corte_barba_sobrancelha', 80, 'confirmed')
             assert dashboard.get('/api/admin/whatsapp-held').status_code == 401
 
         with local_client(create_app(transport=httpx.MockTransport(mock_meta))) as restarted:
@@ -149,18 +150,27 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
     assert untouched is not None and untouched['ready_at'] == 0
 
 
+def recorded_submission(store, provider_id):
+    with store.connect() as db:
+        return db.execute('SELECT 1 FROM whatsapp_delivery_attempts WHERE meta_message_id = ?',
+                          (provider_id,)).fetchone() is not None
+
+
 def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
     replies = []
 
     def mock_meta(request):
         replies.append(json.loads(request.content)['text']['body'])
-        return httpx.Response(200, json={'messages': [{'id': 'wamid.synthetic-format-accepted'}]})
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-format-{len(replies)}'}]})
 
     store = BookingStore(runtime_env)
     with local_client(create_app(transport=httpx.MockTransport(mock_meta))) as webhook:
         def send(text):
             count = len(replies)
-            assert post(webhook, f'wamid.format-{count}', text).status_code == 200
+            reply_to = f'wamid.synthetic-format-{count}' if text == 'sim' else None
+            if reply_to:
+                wait_until(lambda: recorded_submission(store, reply_to))
+            assert post(webhook, f'wamid.format-{count}', text, reply_to=reply_to).status_code == 200
             wait_until(lambda: len(replies) == count + 1)
             return replies[-1]
 

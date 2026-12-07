@@ -25,11 +25,26 @@ TABLES = {
     'handoff_requests': ('id', 'session_id', 'created_at', 'resolved_at'),
     'chat_history': ('id', 'session_id', 'message', 'reply', 'created_at'),
     'whatsapp_outbox': ('id', 'session_id', 'request_id', 'phone_number_id', 'recipient_kind', 'recipient', 'reply',
-                        'ready_at', 'claim_token'),
+                        'ready_at', 'claim_token', 'created_at', 'expires_at', 'updated_at', 'attempts',
+                        'recovery_version', 'delivery_state', 'failure_reason'),
+    'whatsapp_inbox': ('id', 'phone_number_id', 'message_id', 'session_id', 'request_id', 'message_type', 'payload',
+                       'recipient_kind', 'recipient', 'status', 'attempts', 'ready_at', 'created_at', 'updated_at',
+                       'worker_slot', 'claim_token', 'failure_reason', 'provider_sent_at', 'recovery_version'),
+    'whatsapp_delivery_attempts': ('id', 'outbox_id', 'phone_number_id', 'callback_token', 'meta_message_id',
+                                  'delivery_state', 'provider_at', 'updated_at'),
 }
 
 
 TEXT_KEYS = {'chat_drafts': ('session_id',), 'chat_receipts': ('session_id', 'request_id')}
+WHATSAPP_TABLE_VERSIONS = {'whatsapp_outbox': 2, 'whatsapp_inbox': 3, 'whatsapp_delivery_attempts': 4}
+FIRST_V4_COLUMN = {'whatsapp_outbox': 'created_at', 'whatsapp_inbox': 'provider_sent_at'}
+
+
+def source_columns(table: str, version: int) -> tuple[str, ...]:
+    columns = TABLES[table]
+    if version < 4 and table in FIRST_V4_COLUMN:
+        return columns[:columns.index(FIRST_V4_COLUMN[table])]
+    return columns
 
 
 @dataclass(frozen=True)
@@ -68,7 +83,7 @@ def _converted_row(table: str, row: tuple) -> tuple:
 
 
 @contextmanager
-def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, set[str]]]:
+def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, set[str], int]]:
     uri = source_path.resolve(strict=True).as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as source:
         source.execute('BEGIN')
@@ -76,15 +91,15 @@ def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, se
         if not 0 <= version <= len(SQLITE_MIGRATIONS):
             raise ImportRejected('Unsupported SQLite schema version.')
         present = {name for name, in source.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        required = TABLES.keys() - {'whatsapp_outbox'} if version == 1 else TABLES.keys()
+        required = {table for table in TABLES if WHATSAPP_TABLE_VERSIONS.get(table, 1) <= version}
         if 'appointments' not in present or (version != 0 and not required <= present):
             raise ImportRejected('The source does not have the expected Barber AI tables.')
 
-        yield source, present
+        yield source, present, version
 
 
 def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA) -> dict[str, int]:
-    with _sqlite_snapshot(source_path) as (source, present), psycopg.connect(dsn, connect_timeout=5) as target:
+    with _sqlite_snapshot(source_path) as (source, present, version), psycopg.connect(dsn, connect_timeout=5) as target:
         migrate(target, schema)
         tables = {name: sql.Identifier(schema, name) for name in TABLES}
         counts: dict[str, int] = {}
@@ -99,7 +114,8 @@ def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA)
                     raise ImportRejected('The destination contains application data. Use an empty schema.')
 
             with target.cursor() as cursor:
-                for table, columns in TABLES.items():
+                for table in TABLES:
+                    columns = source_columns(table, version)
                     count = 0
                     if table in present:
                         # SQLite identifiers come from the fixed TABLES mapping.
@@ -137,9 +153,10 @@ def _same_row(table: str, left: tuple, right: tuple) -> bool:
 
 def verify_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA) -> dict[str, TableComparison]:
     comparisons: dict[str, TableComparison] = {}
-    with _sqlite_snapshot(source_path) as (source, present), psycopg.connect(dsn, connect_timeout=5) as target:
+    with _sqlite_snapshot(source_path) as (source, present, version), psycopg.connect(dsn, connect_timeout=5) as target:
         target.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY')
-        for table, columns in TABLES.items():
+        for table in TABLES:
+            columns = source_columns(table, version)
             keys = TEXT_KEYS.get(table, ('id',))
             sqlite_order = ', '.join(f'{key} COLLATE BINARY' for key in keys) if table in TEXT_KEYS else 'id'
             # Columns and order keys come from the fixed schema mappings.

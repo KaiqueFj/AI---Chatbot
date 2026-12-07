@@ -36,7 +36,8 @@ def test_natural_reschedule_preserves_identity_price_and_receipt_after_restart(s
     original = store.book(customer, 'barba', THURSDAY, 'Pedro', '15:00')
     with local_client(create_app(path, 'demo')) as client:
         assert f"#{original['id']}" in send(client, customer, 'preciso mudar meu horário de amanhã')
-        assert '18:00 com Pedro' in send(client, customer, 'pode ser sexta depois das 18h?')
+        choices = send(client, customer, 'pode ser sexta depois das 18h?')
+        assert '18:30 com Pedro' in choices and '18:00 com Pedro' not in choices
         proposal = send(client, customer, '19h')
         assert '15:00' in proposal and '19:00' in proposal and '“sim”' in proposal
         assert 'responda “sim”' in send(client, customer, 'ok').lower()

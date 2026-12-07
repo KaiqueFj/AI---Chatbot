@@ -1,7 +1,9 @@
 import os
 import logging
+import re
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Annotated
 from uuid import UUID
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -20,9 +22,11 @@ from .catalog import DEFAULT_CATALOG, load_catalog
 from .conversation import ChatConflict
 from .database import POSTGRES_SCHEMA
 from .schedule import load_schedule
-from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging
+from .telemetry import RequestTelemetryMiddleware, Telemetry, configure_logging, whatsapp_recovery_result
 from .tenants import Tenant, check_tenant_roles, load_tenants
 from .whatsapp_outbox import WhatsAppOutbox
+from .whatsapp_operations import RecoveryKind, WhatsAppOperations
+from .whatsapp_webhook import PHONE_NUMBER_ID_PATTERN
 
 load_dotenv(ROOT/'.env')
 
@@ -47,6 +51,12 @@ class SignInRequest(BaseModel):
 
 class HandoffResolution(BaseModel):
     ticket_id: StrictInt = Field(gt=0, le=2**63 - 1)
+
+
+class WhatsAppRequeue(BaseModel):
+    kind: RecoveryKind
+    id: Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
+    version: Annotated[StrictInt, Field(ge=0, lt=2**31 - 1)]
 
 
 def create_app(
@@ -76,6 +86,10 @@ def create_app(
     conversations = create_conversations(db_path, mode, schedule=schedule, catalog=catalog, business_name=name,
                                          postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
     store = conversations.store
+    whatsapp_phone = os.getenv('BARBER_WHATSAPP_PHONE_NUMBER_ID', '')
+    whatsapp_operations = None
+    if tenant is None and admin_mode != 'none' and re.fullmatch(PHONE_NUMBER_ID_PATTERN, whatsapp_phone):
+        whatsapp_operations = WhatsAppOperations(store, whatsapp_phone)
     mode = conversations.agent.mode
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
     metrics = Telemetry()
@@ -84,7 +98,10 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def redact_sign_in_errors(request: Request, error: RequestValidationError):
-        if getattr(request.scope.get('route'), 'path', None) in {'/api/admin/sign-in', '/api/customer/sign-in'}:
+        path = getattr(request.scope.get('route'), 'path', None)
+        if path == '/api/admin/whatsapp/requeue':
+            return JSONResponse({'detail': 'Informe uma recuperação válida.'}, status_code=422, headers=NO_STORE)
+        if path in {'/api/admin/sign-in', '/api/customer/sign-in'}:
             return JSONResponse({'detail': 'Informe um e-mail e uma senha válidos.'},
                                 status_code=422, headers=NO_STORE)
         return await request_validation_exception_handler(request, error)
@@ -147,6 +164,7 @@ def create_app(
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
             'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
+            'whatsapp_operations': whatsapp_operations is not None,
             'customer_auth_required': customer_auth is not None, 'customer_greeting': catalog.voice.greeting}
     @app.get('/api/health')
     def health(): return {'status':'ok','mode':mode}
@@ -213,6 +231,27 @@ def create_app(
             response.headers.update(NO_STORE)
             total, replies = outbox.held_for_review()
             return {'total': total, 'replies': replies}
+
+    if whatsapp_operations is not None:
+        @app.get('/api/admin/whatsapp', dependencies=[Depends(require_local_admin)])
+        def review_whatsapp(response: Response):
+            response.headers.update(NO_STORE)
+            return whatsapp_operations.review()
+
+        @app.post('/api/admin/whatsapp/requeue', status_code=204, dependencies=[Depends(require_local_admin)])
+        def requeue_whatsapp(body: WhatsAppRequeue):
+            item_id = int(body.id)
+            if item_id > 2**63 - 1:
+                raise HTTPException(422, 'Informe uma recuperação válida.', headers=NO_STORE)
+            try:
+                changed = whatsapp_operations.requeue(body.kind, item_id, body.version)
+            except Exception:
+                whatsapp_recovery_result(body.kind, 'storage_error')
+                raise HTTPException(503, 'Não foi possível reenfileirar a mensagem.', headers=NO_STORE) from None
+            whatsapp_recovery_result(body.kind, 'requeued' if changed else 'conflict')
+            if not changed:
+                raise HTTPException(409, 'A mensagem mudou ou não pode ser reenfileirada.', headers=NO_STORE)
+            return Response(status_code=204, headers=NO_STORE)
 
     app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app

@@ -58,8 +58,7 @@ def test_configured_barbershop_pilot_conversation(tmp_path, monkeypatch, pytestc
     assert calls == []
 
     send(customer, 'request', 'opa, tem horário amanhã dps das 9h?', 'Qual serviço você quer fazer?')
-    if mode == 'ollama':
-        assert calls == [(OLLAMA_URL, OLLAMA_MODEL)]
+    assert calls == []
     first = send(customer, 'proposal', 'corte de cabelo amanhã às 10h com Pedro',
                  'Posso confirmar esse horário pra você?')
     assert '2030-06-04 às 10:00' in first
