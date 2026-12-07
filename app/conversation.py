@@ -118,6 +118,11 @@ class ConversationStore:
                         reply = f'Pedido #{ticket_id} registrado na fila local de atendimento.'
                     else:
                         reply = self.agent.apply(session_id, parsed, state, db=db)
+                    if (request_id is not None and self.agent.whatsapp_format and parsed['intent'] != 'greeting'
+                            and (greeting := self.agent.greeting) is not None
+                            and db.execute('SELECT 1 FROM chat_receipts WHERE session_id=? LIMIT 1',
+                                           (session_id,)).fetchone() is None):
+                        reply = f'{greeting}\n\n{reply}'
                     if state != prior:
                         self.save(db, session_id, state)
                     if self.history_enabled:

@@ -56,7 +56,7 @@ The optional `voice` object in each catalog controls the Brazilian Portuguese wo
 
 | Fields | What they control |
 | --- | --- |
-| `greeting`, `fallback` | The browser welcome, standalone greetings in chat, and the reply when the assistant cannot identify a supported request. |
+| `greeting`, `fallback` | The browser welcome, standalone greetings in chat, the first WhatsApp response, and the reply when the assistant cannot identify a supported request. |
 | `ask_service`, `ask_day`, `ask_professional`, `ask_slot`, `no_availability` | The main booking questions. The engine adds current services and professional options where needed. |
 | `booking_proposal`, `reschedule_proposal`, `cancellation_proposal` | A short question before the backend’s recap and fixed instruction to reply **sim**. |
 | `booking_success`, `reschedule_success`, `cancellation_success` | The wording of a successful operation. The backend sends these messages after it commits the appointment change. |

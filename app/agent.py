@@ -1,5 +1,6 @@
 import os
 import re
+from collections.abc import Iterable
 from datetime import timedelta, date
 from time import perf_counter
 from typing import Literal
@@ -39,6 +40,8 @@ UNKNOWN_POLICY_QUESTIONS = (
      'Ainda não tenho confirmação sobre o funcionamento em feriados.'),
 )
 GREETING = re.compile(r'(?:oi|ola|opa|bom dia|boa tarde|boa noite)(?:[,! ]+tudo bem)?[.!? ]*')
+WHATSAPP_GREETING = 'Olá! Vou cuidar do seu atendimento. Como posso ajudar hoje?'
+DISPLAY_WEEKDAYS = ('segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo')
 
 SPOKEN_HOURS = {
     'uma': 1, 'duas': 2, 'tres': 3, 'quatro': 4, 'cinco': 5, 'seis': 6,
@@ -379,16 +382,26 @@ def _usage_tokens(usage: object, field: str) -> int | None:
     return value if type(value) is int and value >= 0 else None
 
 
-def info(hours: str = BUSINESS['hours'], catalog: Catalog = DEFAULT_CATALOG, *, name: str = BUSINESS['name']) -> str:
-    services = '\n'.join(
-        f'• {service.name}: R$ {service.price} ({service.minutes} min)' for service in catalog.services.values()
-    )
-    professionals = ' e '.join(catalog.professionals)
+def whatsapp_list(title: str, items: Iterable[str]) -> str:
+    lines = [f'*{title}*']
+    lines.extend(f'- {item}' for item in items)
+    return '\n'.join(lines)
+
+
+def info(hours: str = BUSINESS['hours'], catalog: Catalog = DEFAULT_CATALOG, *, name: str = BUSINESS['name'],
+         whatsapp_format: bool = False) -> str:
+    prices = [f'{service.name}: R$ {service.price} ({service.minutes} min)' for service in catalog.services.values()]
+    if whatsapp_format:
+        services = whatsapp_list('Serviços', prices)
+        professionals = whatsapp_list('Profissionais', catalog.professionals)
+    else:
+        services = '\n'.join(f'• {price}' for price in prices)
+        professionals = 'Profissionais: ' + ' e '.join(catalog.professionals) + '.'
     address = BUSINESS['address'] if catalog is DEFAULT_CATALOG else catalog.address
     parts = [f'{name} — {hours}.', services]
     if address:
         parts.append(address)
-    parts.append(f'Profissionais: {professionals}.')
+    parts.append(professionals)
     return '\n'.join(parts)
 
 
@@ -399,15 +412,30 @@ def confirmation_prompt(action: str, details: str, question: str | None) -> str:
     return f'{action} {details}? {instruction}'
 
 
-def describe(a, catalog: Catalog) -> str:
-    return f"#{a['id']} — {catalog.service_name(a['service'])} com {a['professional']} em {a['start_at'][:10]} às {a['start_at'][11:16]} — R$ {a['price']} ({'confirmado' if a['status']=='confirmed' else 'cancelado'})"
-
-
 class Agent:
-    def __init__(self, store, mode='demo', *, business_name: str | None = None):
+    def __init__(self, store, mode='demo', *, business_name: str | None = None, whatsapp_format: bool = False):
         self.business_name = business_name or store.catalog.business_name or BUSINESS['name']
         self.store=store
         self.mode=mode
+        self.whatsapp_format = whatsapp_format
+
+    @property
+    def greeting(self) -> str | None:
+        return self.store.catalog.voice.greeting or (WHATSAPP_GREETING if self.whatsapp_format else None)
+
+    def date_label(self, iso_day: str) -> str:
+        if not self.whatsapp_format:
+            return iso_day
+        day = date.fromisoformat(iso_day)
+        return f'{DISPLAY_WEEKDAYS[day.weekday()]}, {day:%d/%m}'
+
+    def describe(self, appointment: dict) -> str:
+        start = appointment['start_at']
+        service = self.store.catalog.service_name(appointment['service'])
+        status = 'confirmado' if appointment['status'] == 'confirmed' else 'cancelado'
+        return (f"#{appointment['id']} — {service} com {appointment['professional']} em "
+                f"{self.date_label(start[:10])} às {start[11:16]} — R$ {appointment['price']} ({status})")
+
     @staticmethod
     def disarm(state: dict) -> None:
         state.pop('pending_book', None)
@@ -427,7 +455,7 @@ class Agent:
         normalized = normalize(message)
         business_question = BUSINESS_INFO_QUESTION.fullmatch(normalized) is not None
         catalog = self.store.catalog
-        if catalog.voice.greeting is not None and GREETING.fullmatch(normalized):
+        if self.greeting is not None and GREETING.fullmatch(normalized):
             telemetry.bypass('deterministic')
             telemetry.intent_result('greeting', 'deterministic')
             return {'intent': 'greeting'}
@@ -507,8 +535,8 @@ class Agent:
             return 'Para confirmar, responda exatamente “sim” ou “confirmar”.'
         if intent=='reset':
             state.clear(); return 'Tudo bem. Como posso ajudar?'
-        if intent == 'greeting' and voice.greeting is not None:
-            return voice.greeting
+        if intent == 'greeting' and (greeting := self.greeting) is not None:
+            return greeting
         if intent == 'info':
             if parsed.get('faq_answer'):
                 return parsed['faq_answer']
@@ -526,14 +554,20 @@ class Agent:
             if parsed.get('topic') == 'prices':
                 selected_service = catalog.services.get(parsed.get('service'))
                 services = (selected_service,) if selected_service else catalog.services.values()
-                return '\n'.join(f'{service.name}: R$ {service.price} ({service.minutes} min).' for service in services)
-            return info(self.store.schedule.hours, catalog, name=self.business_name)
+                prices = (f'{service.name}: R$ {service.price} ({service.minutes} min)' for service in services)
+                if self.whatsapp_format and selected_service is None:
+                    return whatsapp_list('Preços', prices)
+                return '\n'.join(f'{price}.' for price in prices)
+            return info(self.store.schedule.hours, catalog, name=self.business_name, whatsapp_format=self.whatsapp_format)
         if intent in ('handoff', 'clarify_handoff'):
             telemetry.conversation_event('clarification')
             return 'Quer atendimento humano? Envie “quero falar com um atendente”.'
         if intent=='list':
             rows=self.store.list(customer_id, db=db)
-            return '\n'.join(describe(row, catalog) for row in rows) if rows else 'Você ainda não tem agendamentos.'
+            if not rows:
+                return 'Você ainda não tem agendamentos.'
+            descriptions = (self.describe(row) for row in rows)
+            return whatsapp_list('Seus agendamentos', descriptions) if self.whatsapp_format else '\n'.join(descriptions)
         if intent == 'reschedule':
             state.clear()
             appointment_id = parsed.get('appointment_id')
@@ -551,7 +585,7 @@ class Agent:
                 if len(candidates) > 1:
                     telemetry.conversation_event('clarification')
                     return 'Qual agendamento quer alterar? Use “reagendar #” seguido do número.\n' + '\n'.join(
-                        describe(row, catalog) for row in candidates[:10]
+                        ('- ' if self.whatsapp_format else '') + self.describe(row) for row in candidates[:10]
                     )
                 found = candidates[0] if candidates else None
             if found is None:
@@ -560,7 +594,7 @@ class Agent:
                 'reschedule_id': found['id'], 'service': found['service'], 'professional': found['professional'],
                 'original_start': found['start_at'], 'original_professional': found['professional'],
             })
-            return f'Vamos alterar {describe(found, catalog)}. Para qual dia e horário você quer mudar?'
+            return f'Vamos alterar {self.describe(found)}. Para qual dia e horário você quer mudar?'
         if intent=='cancel':
             appointment_id=parsed.get('appointment_id')
             if not isinstance(appointment_id, int) or isinstance(appointment_id, bool):
@@ -571,7 +605,7 @@ class Agent:
             state.clear()
             state['pending_cancel'] = appointment_id
             telemetry.confirmation_result('required')
-            return confirmation_prompt('Cancelar', describe(found, catalog), voice.cancellation_proposal)
+            return confirmation_prompt('Cancelar', self.describe(found), voice.cancellation_proposal)
         if intent == 'confirm':
             if 'pending_cancel' in state:
                 try:
@@ -623,9 +657,14 @@ class Agent:
                 title = voice.booking_success or 'Agendamento confirmado!'
             else:
                 title = voice.reschedule_success or 'Agendamento alterado!'
-            reply = title + '\n' + describe(appointment, catalog)
             telemetry.confirmation_result('success')
-            return reply
+            if self.whatsapp_format:
+                start = appointment['start_at']
+                service_name = catalog.service_name(appointment['service'])
+                return (f"*{title}*\nAgendamento de {service_name} para {self.date_label(start[:10])} às {start[11:16]}.\n"
+                        f"- Profissional: {appointment['professional']}\n- Valor: R$ {appointment['price']}\n"
+                        f"- Agendamento: #{appointment['id']}")
+            return title + '\n' + self.describe(appointment)
         if intent != 'book':
             telemetry.conversation_event('unsupported')
             return voice.fallback or (
@@ -702,6 +741,9 @@ class Agent:
         if moving is None and state.get('service') not in catalog.services:
             state.pop('service', None)
             telemetry.conversation_event('clarification')
+            if self.whatsapp_format:
+                options = whatsapp_list('Serviços', (service.name for service in catalog.services.values()))
+                return f'{voice.ask_service or "Qual serviço deseja?"}\n{options}'
             names = ', '.join(service.name for service in catalog.services.values())
             if voice.ask_service:
                 return f'{voice.ask_service}\nServiços: {names}.'
@@ -714,6 +756,9 @@ class Agent:
             if professional is None:
                 state.pop('professional', None)
                 telemetry.conversation_event('clarification')
+                if self.whatsapp_format:
+                    options = whatsapp_list('Profissionais', catalog.professionals)
+                    return f'{voice.ask_professional or "Qual profissional prefere?"}\n{options}'
                 professionals = ' e '.join(catalog.professionals)
                 if voice.ask_professional:
                     return f'{voice.ask_professional}\nProfissionais: {professionals}.'
@@ -745,6 +790,9 @@ class Agent:
                 telemetry.conversation_event('clarification')
                 offered_choices = choices[:MAX_OFFERED_SLOTS]
                 state['offered_slots'] = offered_choices
+                if self.whatsapp_format:
+                    options = whatsapp_list('Profissionais disponíveis', (slot['professional'] for slot in offered_choices))
+                    return f'{voice.ask_professional or "Qual profissional prefere?"}\n{options}'
                 professionals = ' e '.join(slot['professional'] for slot in offered_choices)
                 if voice.ask_professional:
                     return f'{voice.ask_professional}\nDisponíveis nesse horário: {professionals}.'
@@ -755,13 +803,13 @@ class Agent:
                 telemetry.confirmation_result('required')
                 if moving:
                     state['pending_book'] = True
-                    details = (f"#{moving['id']} de {moving['start_at'][:10]} às {moving['start_at'][11:16]} "
-                               f"com {moving['professional']} para {state['day']} às {slot['time']} "
+                    details = (f"#{moving['id']} de {self.date_label(moving['start_at'][:10])} às {moving['start_at'][11:16]} "
+                               f"com {moving['professional']} para {self.date_label(state['day'])} às {slot['time']} "
                                f"com {slot['professional']}")
                     return confirmation_prompt('Alterar', details, voice.reschedule_proposal)
                 service = catalog.services[state['service']]
                 state['pending_book'] = service.terms().model_dump()
-                details = (f"{service.name} com {slot['professional']} no dia {state['day']} às {slot['time']}, "
+                details = (f"{service.name} com {slot['professional']} no dia {self.date_label(state['day'])} às {slot['time']}, "
                            f"por R$ {service.price} ({service.minutes} min)")
                 return confirmation_prompt('Confirmar', details, voice.booking_proposal)
             state.pop('time', None)
@@ -781,6 +829,11 @@ class Agent:
                     or 'Não há horários disponíveis nesse período. Informe outra data ou outro profissional.')
         offered = slots[:MAX_OFFERED_SLOTS]
         state['offered_slots'] = offered
+        if self.whatsapp_format:
+            options = whatsapp_list(f"Horários para {self.date_label(state['day'])}",
+                                    (f"{slot['time']} com {slot['professional']}" for slot in offered))
+            prompt = self.store.catalog.voice.ask_slot or 'Qual horário e profissional você prefere?'
+            return f'{options}\n{prompt}'
         lines = '\n'.join(f"• {slot['time']} com {slot['professional']}" for slot in offered)
         if prompt := self.store.catalog.voice.ask_slot:
             return f'Tenho estes horários:\n{lines}\n{prompt}'

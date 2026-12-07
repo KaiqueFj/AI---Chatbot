@@ -184,7 +184,7 @@
     }
   ],
   "voice": {
-    "greeting": "Opa! Tudo certo? Aqui é da Barbearia Ponto Certo. Como posso te ajudar?",
+    "greeting": "Olá! Vou cuidar do seu atendimento na Barbearia Ponto Certo. Como posso ajudar hoje?",
     "fallback": "Posso consultar preços e horários, ajudar com agendamentos ou registrar um pedido para a equipe. Como posso te ajudar?",
     "booking_proposal": "Posso confirmar esse horário pra você?",
     "reschedule_proposal": "Posso trocar seu horário?",

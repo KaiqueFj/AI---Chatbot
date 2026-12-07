@@ -77,7 +77,7 @@ def create_app(*, transport: httpx.BaseTransport | None = None) -> FastAPI:
     if bool(os.getenv('DB_PATH')) == bool(os.getenv('BARBER_POSTGRES_DSN')):
         raise ValueError('Set exactly one of DB_PATH or BARBER_POSTGRES_DSN for the WhatsApp service.')
     schedule, catalog = load_business_profile()
-    conversations = create_conversations(schedule=schedule, catalog=catalog)
+    conversations = create_conversations(schedule=schedule, catalog=catalog, whatsapp_format=True)
     return create_whatsapp_service(settings, conversations, transport=transport)
 
 

@@ -185,6 +185,8 @@ Generate the last two values separately with `secrets.token_urlsafe(32)` and `se
 
 The launcher binds to `127.0.0.1:8001` with access logging and forwarded-header parsing disabled. It serves only `/webhooks/whatsapp`. Run the dashboard on its separate local port with administrative authentication.
 
+The first reply to a new WhatsApp conversation includes the catalog greeting and answers the customer's request in the same message. Appointment replies use São Paulo time with a weekday and a short date such as `terça-feira, 08/12 às 14:00`. Service, professional, and availability lists use WhatsApp bold headings and bullets. [WhatsApp formatting](https://faq.whatsapp.com/539178204879377/)
+
 At the HTTPS proxy, forward exact `GET` and `POST` requests for `/webhooks/whatsapp` to `http://127.0.0.1:8001/webhooks/whatsapp`. Set the upstream `Host` to `127.0.0.1:8001`. Preserve the query for the verification challenge, and preserve the POST body and signature header byte-for-byte. Configure the proxy to omit the query string from logs and keep the dashboard and database on private listeners. In the Meta app, set the publicly reachable HTTPS callback and verification token, then subscribe to `messages`. [Meta webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint)
 
 ### Verify and operate the test
