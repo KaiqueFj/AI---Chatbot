@@ -45,7 +45,7 @@ def propose(client, customer):
     return send(client, customer, 'Quero hidratar o cabelo amanhã às 10h com Julia Nunes')
 
 
-def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypatch):
+def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypatch, local_client):
     path, configure = setup
     customer, new_customer, confirmation = (str(uuid4()) for _ in range(3))
 
@@ -53,7 +53,7 @@ def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypa
         pytest.fail('Explicit configured catalog names should resolve locally')
 
     monkeypatch.setattr('app.agent.parse_ai', unexpected_provider)
-    with TestClient(create_app(path, 'ollama')) as client:
+    with local_client(create_app(path, 'ollama')) as client:
         business = client.get('/api/business').json()['business']
         assert business['services'] == {'hidratacao': {'name': SERVICE['name'], 'price': 75, 'minutes': 60}}
         assert business['professionals'] == ['Júlia Nunes', 'Caio']
@@ -64,7 +64,7 @@ def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypa
         assert client.get('/api/appointments').json()['appointments'] == []
 
     catalog = configure({**SERVICE, 'price': 110, 'minutes': 30})
-    with TestClient(create_app(path, 'ollama')) as client:
+    with local_client(create_app(path, 'ollama')) as client:
         reply = send(client, customer, 'sim', confirmation)
         assert 'Agendamento confirmado!' in reply and 'R$ 75' in reply
         assert send(client, customer, 'sim', confirmation) == reply

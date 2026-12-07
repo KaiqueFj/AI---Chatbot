@@ -157,7 +157,7 @@ To protect the local dashboard, generate a token and store it as `BARBER_ADMIN_T
 
 Restart the app and use **Acesso administrativo** to unlock the agenda and handoff queue. The dashboard keeps the token in page memory and locks again when you sign out or reload. When configured, the token protects the global appointment list, weekly summary, handoff endpoints, and `/metrics`. API clients send it as `Authorization: Bearer <token>` from loopback. Chat and customer history remain available through the browser session.
 
-The existing local demo behavior applies when neither admin mode is configured. Keep this app bound to loopback and use fictional data. Individual sign-in, verified customer identity, and tenant isolation are separate roadmap items.
+The appointment list and metrics require a loopback connection and a loopback request hostname in every admin mode. When a request includes an Origin header, it must match the server origin. Keep this app bound to loopback and use fictional data. Individual sign-in, verified customer identity, and tenant isolation are separate roadmap items.
 
 ### Individual admin sign-in with Supabase Auth
 

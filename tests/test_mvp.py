@@ -2,7 +2,6 @@ from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import pytest
-from fastapi.testclient import TestClient
 from app.booking import BookingStore, BookingError, now
 from app.main import create_app
 from app.agent import Agent
@@ -40,8 +39,8 @@ def test_cancel_ownership(store,day):
     store.cancel('a',a['id'])
     assert store.book('b','corte',day,'Pedro','10:00')['status']=='confirmed'
 
-def test_chat_http(tmp_path,day):
-    client=TestClient(create_app(tmp_path/'http.db','demo')); sid=str(uuid4())
+def test_chat_http(tmp_path,day, local_client):
+    client=local_client(create_app(tmp_path/'http.db','demo')); sid=str(uuid4())
     def send(message):
         r=client.post('/api/chat',json={'session_id':sid,'message':message}); assert r.status_code==200; return r.json()['reply']
     assert 'R$ 45' in send('Quais são os preços?')

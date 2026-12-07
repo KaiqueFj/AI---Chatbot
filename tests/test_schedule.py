@@ -53,10 +53,10 @@ def test_availability_matches_write_validation(tmp_path, schedule_file):
     assert store.available('corte', SUNDAY, 'Pedro', after='11:10') == []
 
 
-def test_chat_and_api_share_configured_hours(tmp_path, schedule_file, monkeypatch):
+def test_chat_and_api_share_configured_hours(tmp_path, schedule_file, monkeypatch, local_client):
     monkeypatch.setenv('BUSINESS_SCHEDULE_PATH', str(schedule_file))
     customer = str(uuid4())
-    with TestClient(create_app(tmp_path / 'api.db', 'demo')) as client:
+    with local_client(create_app(tmp_path / 'api.db', 'demo')) as client:
         business = client.get('/api/business').json()['business']
         assert business['hours'] == 'Domingo, 10h10 às 12h'
 

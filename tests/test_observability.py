@@ -10,7 +10,6 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 from httpx import Request
 from openai import APIConnectionError, APITimeoutError
 
@@ -55,7 +54,7 @@ def day():
     return candidate.isoformat()
 
 
-def test_request_metrics_and_logs_leave_out_untrusted_values(tmp_path, caplog):
+def test_request_metrics_and_logs_leave_out_untrusted_values(tmp_path, caplog, local_client):
     user_message = 'synthetic-sensitive-message-4abb6c9a'
     provided_correlation = 'untrusted-correlation-09a2ee28'
     unknown_route = '/api/untrusted-path-588ceff0'
@@ -64,7 +63,7 @@ def test_request_metrics_and_logs_leave_out_untrusted_values(tmp_path, caplog):
     session, key = uuid4(), uuid4()
     caplog.set_level(logging.INFO, logger='barber_ai.telemetry')
 
-    with TestClient(create_app(tmp_path / 'metrics.db', 'demo')) as client:
+    with local_client(create_app(tmp_path / 'metrics.db', 'demo')) as client:
         first = send(
             client, session, user_message, key, headers={'X-Request-ID': provided_correlation},
         )
@@ -110,7 +109,7 @@ def test_request_metrics_and_logs_leave_out_untrusted_values(tmp_path, caplog):
     assert first_id not in text
 
 
-def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, caplog):
+def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, caplog, local_client):
     entered = Event()
     release = Event()
     provider_secret = 'synthetic-provider-exception-secret-218fd8a6'
@@ -145,7 +144,7 @@ def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, 
     monkeypatch.setenv('AI_MODEL', 'qwen2.5:3b')
     caplog.set_level(logging.INFO, logger='barber_ai.telemetry')
     session, request_id = uuid4(), uuid4()
-    with TestClient(create_app(tmp_path / 'metrics.db', 'ollama')) as client:
+    with local_client(create_app(tmp_path / 'metrics.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=1) as worker:
             future = worker.submit(send, client, session, customer_message, request_id)
             try:
@@ -181,10 +180,10 @@ def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, 
         assert all(secret not in message for message in messages)
 
 
-def test_booking_metrics_follow_committed_transactions(tmp_path, day):
+def test_booking_metrics_follow_committed_transactions(tmp_path, day, local_client):
     path = tmp_path / 'metrics.db'
     session, competing_session, duplicate_session, key = (uuid4() for _ in range(4))
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         message = f'corte {day} 10h com Pedro'
         assert 'Confirmar' in send(client, session, message).json()['reply']
         assert 'Confirmar' in send(client, competing_session, message).json()['reply']
@@ -230,7 +229,7 @@ def test_booking_metrics_follow_committed_transactions(tmp_path, day):
 
 
 @pytest.mark.parametrize('outcome', ['connection_error', 'invalid_response', 'provider_error', 'configuration_error'])
-def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatch, outcome):
+def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatch, outcome, local_client):
     request = Request('POST', 'http://127.0.0.1/v1/chat/completions')
 
     def create(**kwargs):
@@ -261,7 +260,7 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
         monkeypatch.setenv('AI_MODEL', 'qwen2.5:3b')
 
     session = uuid4()
-    with TestClient(create_app(tmp_path / 'metrics.db', 'ollama')) as client:
+    with local_client(create_app(tmp_path / 'metrics.db', 'ollama')) as client:
         # An explicit confirmation with no proposal is a normal business response.
         business = send(client, session, 'sim')
         assert business.status_code == 200
@@ -277,7 +276,7 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
     assert total(samples, 'barber_booking_confirmations_total', outcome='no_proposal') == 1
 
 
-def test_unhandled_exception_has_correlated_500_response(tmp_path, monkeypatch, caplog):
+def test_unhandled_exception_has_correlated_500_response(tmp_path, monkeypatch, caplog, local_client):
     sentinel = 'synthetic-unhandled-storage-error-43b5fe11'
 
     def fail(*args, **kwargs):
@@ -285,7 +284,7 @@ def test_unhandled_exception_has_correlated_500_response(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(BookingStore, 'list', fail)
     caplog.set_level(logging.INFO, logger='barber_ai.telemetry')
-    with TestClient(create_app(tmp_path / 'metrics.db', 'demo'), raise_server_exceptions=False) as client:
+    with local_client(create_app(tmp_path / 'metrics.db', 'demo'), raise_server_exceptions=False) as client:
         error = client.get('/api/appointments', headers={'x-request-id': 'client-controlled'})
         assert error.status_code == 500
         assert sentinel not in error.text

@@ -64,19 +64,19 @@ def test_receipt_replays_across_app_restart_without_inference(tmp_path, monkeypa
         assert calls == [(message, 'ollama'), ('Outra mensagem', 'ollama')]
 
 
-def test_draft_booking_and_cancellation_survive_restart_without_request_id(tmp_path, day):
+def test_draft_booking_and_cancellation_survive_restart_without_request_id(tmp_path, day, local_client):
     path = tmp_path / 'chat.db'
     session = uuid4()
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Para qual dia' in reply(send(client, session, 'cabelo e barba'))
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         proposal = reply(send(client, session, f'{day} 10h com Pedro'))
         assert 'Confirmar Cabelo e barba com Pedro' in proposal
         assert appointments(client) == []
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Agendamento confirmado' in reply(send(client, session, 'sim'))
         assert 'Ainda não há' in reply(send(client, session, 'sim'))
         booking, = appointments(client)
@@ -87,22 +87,22 @@ def test_draft_booking_and_cancellation_survive_restart_without_request_id(tmp_p
         assert 'Cancelar' in cancellation
         assert appointments(client)[0]['status'] == 'confirmed'
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Agendamento cancelado' in reply(send(client, session, 'sim'))
         assert 'Ainda não há' in reply(send(client, session, 'sim'))
         assert [booking['status'] for booking in appointments(client)] == ['cancelled']
 
 
-def test_replayed_confirmation_cannot_confirm_a_new_proposal(tmp_path, day):
+def test_replayed_confirmation_cannot_confirm_a_new_proposal(tmp_path, day, local_client):
     path = tmp_path / 'chat.db'
     session, first_key, second_key = uuid4(), uuid4(), uuid4()
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Confirmar' in reply(send(client, session, f'corte {day} 10h com Pedro'))
         first = send(client, session, 'sim', first_key)
         assert 'Agendamento confirmado' in reply(first)
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Confirmar' in reply(send(client, session, f'barba {day} 11h com Pedro'))
         replay = send(client, session, 'sim', first_key)
         assert replay.status_code == 200
@@ -116,7 +116,7 @@ def test_replayed_confirmation_cannot_confirm_a_new_proposal(tmp_path, day):
 
 @pytest.mark.parametrize('pending_action', ['book', 'cancel'])
 def test_provider_failure_disarms_pending_proposal_after_restart(
-    tmp_path, day, monkeypatch, pending_action,
+    tmp_path, day, monkeypatch, pending_action, local_client,
 ):
     path = tmp_path / 'chat.db'
     session = uuid4()
@@ -134,21 +134,21 @@ def test_provider_failure_disarms_pending_proposal_after_restart(
         raise TimeoutError('synthetic provider failure')
 
     monkeypatch.setattr('app.agent.parse_ai', classify)
-    with TestClient(create_app(path, 'ollama')) as client:
+    with local_client(create_app(path, 'ollama')) as client:
         assert proposal_fragment in reply(send(client, session, proposal_message))
         assert send(client, session, 'Estou pensando ainda').status_code == 502
 
-    with TestClient(create_app(path, 'ollama')) as client:
+    with local_client(create_app(path, 'ollama')) as client:
         assert 'Ainda não há' in reply(send(client, session, 'sim'))
         expected_statuses = ['confirmed'] if pending_action == 'cancel' else []
         assert [row['status'] for row in appointments(client)] == expected_statuses
 
 
-def test_receipt_insert_failure_rolls_back_booking_and_allows_retry(tmp_path, day):
+def test_receipt_insert_failure_rolls_back_booking_and_allows_retry(tmp_path, day, local_client):
     path = tmp_path / 'chat.db'
     session, key = uuid4(), uuid4()
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert 'Confirmar' in reply(send(client, session, f'corte {day} 10h com Pedro'))
         with closing(connect(path)) as db, db:
             db.execute("""
@@ -165,7 +165,7 @@ def test_receipt_insert_failure_rolls_back_booking_and_allows_retry(tmp_path, da
             assert db.execute('SELECT COUNT(*) FROM chat_receipts').fetchone() == (0,)
             db.execute('DROP TRIGGER fail_receipt')
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         retried = send(client, session, 'sim', key)
         assert 'Agendamento confirmado' in reply(retried)
         replay = send(client, session, 'sim', key)
@@ -199,7 +199,7 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
 
 
 
-def test_appointments_only_database_upgrades_without_losing_bookings(tmp_path, day):
+def test_appointments_only_database_upgrades_without_losing_bookings(tmp_path, day, local_client):
     path = tmp_path / 'legacy.db'
     session = uuid4()
     original = {
@@ -221,7 +221,7 @@ def test_appointments_only_database_upgrades_without_losing_bookings(tmp_path, d
             VALUES (:id, :customer_id, :service, :professional, :start_at, :end_at, :price, :status)
         """, original)
 
-    with TestClient(create_app(path, 'demo')) as client:
+    with local_client(create_app(path, 'demo')) as client:
         assert appointments(client) == [{
             key: value for key, value in original.items() if key != 'customer_id'
         }]

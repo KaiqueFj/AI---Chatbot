@@ -106,10 +106,6 @@ def create_app(
         else:
             require_admin_token(request, admin_token)
 
-    def require_configured_admin(request: Request) -> None:
-        if admin_mode != 'none':
-            require_local_admin(request)
-
     def customer_key(request: Request, session_id: UUID | None) -> str:
         if customer_auth is not None:
             require_local_browser(request)
@@ -118,7 +114,7 @@ def create_app(
             raise HTTPException(422, 'Informe uma sessão válida.')
         return str(session_id)
 
-    @app.get('/metrics', include_in_schema=False, dependencies=[Depends(require_configured_admin)])
+    @app.get('/metrics', include_in_schema=False, dependencies=[Depends(require_local_admin)])
     def scrape_metrics():
         return Response(metrics.render(), media_type='text/plain; version=0.0.4; charset=utf-8',
                         headers={'Cache-Control': 'no-store'})
@@ -168,7 +164,7 @@ def create_app(
             logging.getLogger(__name__).warning('Chat failed: %s', type(exc).__name__)
             raise HTTPException(502, 'Não foi possível responder. Verifique a configuração da IA e tente novamente.') from None
         return {'reply':reply,'mode':mode}
-    @app.get('/api/appointments', dependencies=[Depends(require_configured_admin)])
+    @app.get('/api/appointments', dependencies=[Depends(require_local_admin)])
     def appointments(response: Response):
         response.headers['Cache-Control'] = 'no-store'
         return {'appointments':[{k:v for k,v in a.items() if k!='customer_id'} for a in store.list()]}
