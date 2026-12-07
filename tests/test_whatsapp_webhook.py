@@ -170,7 +170,7 @@ def test_ignores_status_non_text_and_other_phone_number_notifications(tmp_path):
     assert webhook.receive(body, signed(body)) == []
 
 
-def test_prefers_business_scoped_id_and_isolates_same_phone_users(tmp_path, monkeypatch):
+def test_uses_phone_for_delivery_and_business_scoped_id_for_conversation(tmp_path, monkeypatch):
     webhook, store = make_webhook(tmp_path / 'identity.db', monkeypatch)
     same_phone = '5511999999999'
     first_body = encode(notification(text_message(
@@ -178,22 +178,27 @@ def test_prefers_business_scoped_id_and_isolates_same_phone_users(tmp_path, monk
         user_id='BR.user-one', phone=same_phone,
     )))
     first_reply, = webhook.receive(first_body, signed(first_body))
-    assert first_reply.recipient == 'BR.user-one'
-    assert first_reply.recipient_kind == 'business_scoped_id'
+    assert first_reply.recipient == same_phone
+    assert first_reply.recipient_kind == 'phone'
+    with store.connect() as db:
+        queued = db.execute('SELECT recipient_kind, recipient FROM whatsapp_outbox').fetchone()
+    assert (queued['recipient_kind'], queued['recipient']) == ('phone', same_phone)
 
     second_body = encode(notification(text_message(
         'wamid-second-confirm', 'sim', user_id='BR.user-two', phone=same_phone,
     )))
     second_reply, = webhook.receive(second_body, signed(second_body))
-    assert second_reply.recipient == 'BR.user-two'
-    assert second_reply.recipient_kind == 'business_scoped_id'
+    assert second_reply.recipient == same_phone
+    assert second_reply.recipient_kind == 'phone'
     assert 'Ainda não há' in second_reply.text
     assert store.list() == []
 
     confirm_body = encode(notification(text_message(
-        'wamid-first-confirm', 'sim', user_id='BR.user-one', phone=same_phone,
+        'wamid-first-confirm', 'sim', user_id='BR.user-one',
     )))
     confirmation, = webhook.receive(confirm_body, signed(confirm_body))
+    assert confirmation.recipient == 'BR.user-one'
+    assert confirmation.recipient_kind == 'business_scoped_id'
     assert 'Agendamento confirmado' in confirmation.text
     appointment, = store.list()
     assert appointment['customer_id'].startswith('wa:')

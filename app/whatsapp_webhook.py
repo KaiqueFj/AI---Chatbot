@@ -104,20 +104,22 @@ class WhatsAppWebhook:
 
         messages = self._validated_messages(body)
         replies = []
-        for message, recipient, kind in messages:
-            scoped_id = f'{self.phone_number_id}\0{kind}\0{recipient}'.encode()
+        for message, sender, sender_kind in messages:
+            scoped_id = f'{self.phone_number_id}\0{sender_kind}\0{sender}'.encode()
             session_id = 'wa:' + digest(self.identity_key, scoped_id, 'sha256').hex()
             request_id = digest(self.identity_key, f'wamid\0{message.id}'.encode(), 'sha256').hex()
+            recipient_kind: RecipientKind = 'phone' if message.from_phone is not None else sender_kind
+            recipient = message.from_phone or sender
             persist_reply = partial(
                 self.outbox.enqueue, session_id=session_id, request_id=request_id,
-                phone_number_id=self.phone_number_id, recipient_kind=kind, recipient=recipient,
+                phone_number_id=self.phone_number_id, recipient_kind=recipient_kind, recipient=recipient,
             )
             result = self.conversations.process_turn(
                 session_id, message.text.body, request_id,
                 persist_reply=persist_reply,
             )
             if not result.replayed:
-                replies.append(WhatsAppReply(recipient, kind, message.id, result.text))
+                replies.append(WhatsAppReply(recipient, recipient_kind, message.id, result.text))
         return replies
 
     def _validated_messages(self, body: bytes) -> list[tuple[TextMessage, str, RecipientKind]]:
