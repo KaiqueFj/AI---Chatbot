@@ -1,7 +1,9 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from threading import Barrier, Event
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,6 +14,7 @@ from app.telemetry import Telemetry, whatsapp_inbound_health
 from app.whatsapp_http import create_whatsapp_rehearsal_app
 from app.whatsapp_inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
 from app.whatsapp_outbox import WhatsAppOutbox
+from app.whatsapp_sender import MetaWhatsAppSender
 from app.whatsapp_webhook import WhatsAppWebhook
 from test_whatsapp_webhook import (
     acknowledge_proposal,
@@ -64,6 +67,85 @@ def turn_counts(webhook):
     with webhook.inbox.store.connect() as db:
         return tuple(db.execute(f'SELECT COUNT(*) AS total FROM {table}').fetchone()['total']
                      for table in ('appointments', 'chat_receipts', 'whatsapp_outbox'))
+
+
+def test_interactive_confirmation_tracks_current_proposal_and_replays_safely(channel):
+    webhook = channel()
+    store = webhook.inbox.store
+    outbound = []
+
+    def meta(request):
+        outbound.append(json.loads(request.content))
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.out-{len(outbound)}'}]})
+
+    with httpx.Client(transport=httpx.MockTransport(meta)) as client:
+        sender = MetaWhatsAppSender(client, api_version='v27.0', phone_number_id=PHONE_NUMBER_ID,
+                                    access_token='synthetic-test-token')
+
+        def drain():
+            assert webhook.inbox.process_one() == 'completed'
+            assert webhook.outbox.dispatch_one(sender.send) == 'accepted'
+            return outbound[-1]
+
+        def proposal(message_id, text):
+            assert accept(webhook, message_id, text, sender='BR.button-user', phone='15550100001').accepted == 1
+            payload = drain()
+            assert payload['type'] == 'interactive'
+            interactive = payload['interactive']
+            assert interactive['type'] == 'button'
+            assert 'Responda “sim”' in interactive['body']['text']
+            button, = interactive['action']['buttons']
+            assert button['type'] == 'reply' and button['reply']['title'] == 'Confirmar'
+            return button['reply']['id']
+
+        def tap(message_id, button_id, *, customer='BR.button-user', shop=PHONE_NUMBER_ID):
+            body = encode(notification({
+                'type': 'interactive', 'id': message_id, 'from_user_id': customer, 'from': '15550100001',
+                'interactive': {'type': 'button_reply', 'button_reply': {'id': button_id, 'title': 'ignored'}},
+            }, phone_number_id=shop))
+            return webhook.receive(body, signed(body))
+
+        old = proposal('wamid.first', 'Quero corte amanhã às 10h com Pedro')
+        current = proposal('wamid.corrected', '11h com Pedro')
+        assert old != current and store.list() == []
+        assert tap('wamid.wrong-shop', current, shop='123456789012346').accepted == 0
+        assert tap('wamid.other-button', 'another-feature').accepted == 0
+        for message_id, button_id, customer in (
+            ('wamid.stale', old, 'BR.button-user'),
+            ('wamid.wrong-sender', current, 'BR.other-user'),
+            ('wamid.unknown', 'confirm:' + '0' * 32, 'BR.button-user'),
+        ):
+            assert tap(message_id, button_id, customer=customer).accepted == 1
+            assert drain()['type'] == 'text'
+            assert store.list() == []
+
+        webhook = channel()
+        assert tap('wamid.current', current).accepted == 1
+        assert drain()['type'] == 'text'
+        booking, = store.list()
+        assert booking['start_at'] == '2030-06-04T11:00:00'
+        counts = turn_counts(webhook)
+        assert tap('wamid.current', current).duplicates == 1
+        assert webhook.inbox.process_one() == 'empty'
+        assert webhook.outbox.dispatch_one(sender.send) == 'empty'
+        assert turn_counts(webhook) == counts
+        assert tap('wamid.another-tap', current).accepted == 1
+        assert 'não está mais disponível' in drain()['text']['body']
+        assert store.list() == [booking]
+
+        move = proposal('wamid.move', f"Reagendar #{booking['id']} para quarta às 11h com Lucas")
+        assert tap('wamid.move-confirm', move).accepted == 1
+        drain()
+        moved, = store.list()
+        assert (moved['id'], moved['start_at'], moved['professional']) == (
+            booking['id'], '2030-06-05T11:00:00', 'Lucas',
+        )
+
+        cancel = proposal('wamid.cancel', f"Cancelar #{moved['id']}")
+        assert tap('wamid.cancel-confirm', cancel).accepted == 1
+        drain()
+        cancelled, = store.list()
+        assert cancelled['id'] == moved['id'] and cancelled['status'] == 'cancelled'
 
 
 def test_concurrent_duplicates_create_one_job(channel):
@@ -146,8 +228,8 @@ def test_worker_restart_recovers_without_repeating_booking_or_reply(channel, mon
         if commit_before_exit:
             process_turn(*args, persist_reply=persist_reply, **kwargs)
         else:
-            def exit_after_writes(db, text):
-                persist_reply(db, text)
+            def exit_after_writes(db, text, is_proposal):
+                persist_reply(db, text, is_proposal)
                 raise Interrupted
 
             process_turn(*args, persist_reply=exit_after_writes, **kwargs)

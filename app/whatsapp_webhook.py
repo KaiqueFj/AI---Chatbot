@@ -1,4 +1,4 @@
-"""Validate signed WhatsApp text messages and delivery updates for the configured shop."""
+"""Validate signed WhatsApp messages and delivery updates for the configured shop."""
 
 import json
 import re
@@ -11,7 +11,7 @@ from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, Valid
 from .conversation import ConversationStore
 from .whatsapp_delivery import META_MESSAGE_ID_PATTERN, DeliveryEvent, record_delivery
 from .whatsapp_inbox import InboundMessage, WhatsAppInbox
-from .whatsapp_outbox import RecipientKind, WhatsAppOutbox
+from .whatsapp_outbox import CONFIRMATION_BUTTON_PATTERN, RecipientKind, WhatsAppOutbox
 
 
 MAX_WEBHOOK_BYTES = 1_048_576
@@ -75,13 +75,29 @@ class TextContext(BaseModel):
     id: MetaMessageId | None = Field(default=None, repr=False)
 
 
-class TextMessage(BaseModel):
+class IncomingMessage(BaseModel):
     id: MessageId
     from_user_id: BusinessScopedId | None = Field(default=None, repr=False)
     from_phone: SenderPhone | None = Field(default=None, alias='from', repr=False)
-    text: TextBody = Field(repr=False)
     timestamp: Timestamp | None = None
     context: TextContext | None = Field(default=None, repr=False)
+
+
+class TextMessage(IncomingMessage):
+    text: TextBody = Field(repr=False)
+
+
+class ButtonReply(BaseModel):
+    id: Annotated[str, StringConstraints(min_length=1, max_length=256)]
+
+
+class InteractiveBody(BaseModel):
+    type: Literal['button_reply']
+    button_reply: ButtonReply = Field(repr=False)
+
+
+class InteractiveMessage(IncomingMessage):
+    interactive: InteractiveBody = Field(repr=False)
 
 
 class StatusMessage(BaseModel):
@@ -140,10 +156,12 @@ class WhatsAppWebhook:
             recipient_kind: RecipientKind = 'phone' if message.from_phone is not None else sender_kind
             recipient = message.from_phone or sender
             reply_to = message.context.id if message.context is not None else None
-            message_type, payload = (
-                ('text_reply', json.dumps((message.text.body, reply_to), ensure_ascii=False))
-                if reply_to is not None else ('text', message.text.body)
-            )
+            if isinstance(message, InteractiveMessage):
+                message_type, payload = 'button_reply', message.interactive.button_reply.id
+            elif reply_to is not None:
+                message_type, payload = 'text_reply', json.dumps((message.text.body, reply_to), ensure_ascii=False)
+            else:
+                message_type, payload = 'text', message.text.body
             messages.append(InboundMessage(
                 message.id, session_id, request_id, message_type, payload, recipient_kind, recipient,
                 message.timestamp,
@@ -162,7 +180,7 @@ class WhatsAppWebhook:
 
     def _validated_events(
         self, body: bytes,
-    ) -> tuple[list[tuple[TextMessage, str, RecipientKind]], list[DeliveryEvent]]:
+    ) -> tuple[list[tuple[TextMessage | InteractiveMessage, str, RecipientKind]], list[DeliveryEvent]]:
         messages = []
         statuses = []
         try:
@@ -185,9 +203,20 @@ class WhatsAppWebhook:
                     for raw in value.messages:
                         if not isinstance(raw.get('type'), str):
                             raise WebhookPayloadError('Invalid WhatsApp message type.')
-                        if raw['type'] != 'text':
+                        message: TextMessage | InteractiveMessage
+                        if raw['type'] == 'text':
+                            message = TextMessage.model_validate(raw)
+                        elif raw['type'] == 'interactive':
+                            interactive = raw.get('interactive')
+                            if not isinstance(interactive, dict) or not isinstance(interactive.get('type'), str):
+                                raise WebhookPayloadError('Invalid WhatsApp interactive message.')
+                            if interactive['type'] != 'button_reply':
+                                continue
+                            message = InteractiveMessage.model_validate(raw)
+                            if not re.fullmatch(CONFIRMATION_BUTTON_PATTERN, message.interactive.button_reply.id):
+                                continue
+                        else:
                             continue
-                        message = TextMessage.model_validate(raw)
                         if message.from_user_id is not None:
                             messages.append((message, message.from_user_id, 'business_scoped_id'))
                         elif message.from_phone is not None:

@@ -65,6 +65,11 @@ def whatsapp_inbox_migration(identity: str) -> tuple[str, ...]:
     )
 
 
+WHATSAPP_BUTTON_MIGRATION = (
+    'ALTER TABLE whatsapp_outbox ADD COLUMN confirmation_button_id TEXT',
+)
+
+
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
         """
@@ -141,6 +146,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     ),
     whatsapp_inbox_migration('INTEGER PRIMARY KEY'),
     whatsapp_delivery_migration('INTEGER PRIMARY KEY'),
+    WHATSAPP_BUTTON_MIGRATION,
 )
 
 

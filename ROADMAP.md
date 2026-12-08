@@ -4,6 +4,18 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 
 See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
 
+## Current priorities
+
+AtendeFlow is a WhatsApp receptionist running locally on Windows. The private dashboard supports the operator. Focus on one shop. Cloud deployment, enterprise and multi-product work, public web signup, and commercial billing are deferred. The sections below retain implementation history and the deferred backlog.
+
+- [x] Compose natural WhatsApp replies from validated prices, durations, opening hours, and staff. Preserve the planner budget and booking safeguards. [Verification](docs/knowledge-base/ai-evaluation.md#grounded-whatsapp-replies-on-windows)
+- [x] Resolve the availability clarification miss and verify a full Windows WhatsApp booking journey with local Qwen 2.5. [Verification](docs/knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery)
+- [x] Rehearse with a real Meta test phone and the local Windows service. Verified delivery, acknowledgment latency, a confirmed booking, and replay protection. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
+- [x] Add interactive confirmations bound to the current proposal. [Local verification](ACTIVE_TASK.md#verification)
+- [ ] Add audio transcription through the same guarded conversation flow.
+- [ ] Extend the handoff queue into operator takeover and safe resumption.
+- [ ] Verify business customization across a complete local WhatsApp journey.
+
 ## 1. Local MVP and validation
 
 - [x] Serve a Brazilian Portuguese web chat and local appointment dashboard through FastAPI.
@@ -47,7 +59,7 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
 - [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md). Start with one barbershop, its administrator, and verified customers.
 - [x] Enforce invite-only customer access per shop. Verified tenant isolation and revocation after restart against local PostgreSQL with mocked Supabase Auth.
-- [x] Rehearse admin access and controls for the first barbershop on the private loopback dashboard backed by hosted Supabase dev. [Rehearsal evidence](ACTIVE_TASK.md)
+- [x] Rehearse admin access and controls for the first barbershop on the private loopback dashboard backed by hosted Supabase dev. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#private-admin-rehearsal-results)
 - [ ] Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
 - [ ] Rehearse multi-shop isolation and optional invite-only access with live Supabase dev accounts before adding a second shop.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
@@ -81,7 +93,7 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Commit signed inbound WhatsApp text events before acknowledgment. Process queued conversations in order with bounded retries and atomic inbox completion alongside the booking, receipt, and outbound reply.
 - [x] Track Meta acceptance, sent, delivered, read, and failed states from signed webhooks. Bound outbound retries and add authenticated online recovery for eligible inbound failures and held replies.
 - [x] Improve WhatsApp intent handling for combined questions and temporal constraints; bind confirmations to the current delivered proposal. Validate local Brazilian Portuguese journeys with qwen2.5:3b.
-- [ ] Configure and verify hosted HTTPS ingress, measure acknowledgment latency, and verify delivered replies with Meta test credentials.
+- [ ] Verify hosted HTTPS ingress and deployment after cloud work resumes.
 - [ ] Rehearse pause, restore, and operator recovery on the intended host before using real customer data.
 - [ ] Add message templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.

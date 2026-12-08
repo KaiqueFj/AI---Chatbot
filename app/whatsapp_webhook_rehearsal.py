@@ -59,7 +59,9 @@ def main() -> None:
         status, provider_id = next(responses)
         if status == 429:
             return httpx.Response(status, json={'error': {'code': 130429}})
-        print(json.loads(request.content)['text']['body'])
+        payload = json.loads(request.content)
+        body = payload[payload['type']]['body']
+        print(body['text'] if payload['type'] == 'interactive' else body)
         return httpx.Response(status, json={'messages': [{'id': provider_id}]})
 
     with (TemporaryDirectory(prefix='barber-wa-webhook-') as directory,

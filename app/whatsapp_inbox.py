@@ -183,30 +183,35 @@ class WhatsAppInbox:
             if changed != 1:
                 raise ClaimLost
 
-        def persist_reply(db: DatabaseConnection, text: str) -> None:
+        def persist_reply(db: DatabaseConnection, text: str, is_proposal: bool) -> None:
             received_at = min(row['created_at'], row['provider_sent_at'] or row['created_at'])
             WhatsAppOutbox.enqueue(
                 db, text, session_id=row['session_id'], request_id=row['request_id'],
                 phone_number_id=self.phone_number_id, recipient_kind=row['recipient_kind'],
                 recipient=row['recipient'], created_at=int(self.clock()),
                 expires_at=received_at + SERVICE_WINDOW_SECONDS,
+                is_proposal=is_proposal,
             )
             complete(db)
 
         try:
+            button_id = None
             if row['message_type'] == 'text':
                 text, reply_to = row['payload'], None
             elif row['message_type'] == 'text_reply':
                 text, reply_to = json.loads(row['payload'])
+            elif row['message_type'] == 'button_reply':
+                text, reply_to, button_id = 'sim', None, row['payload']
             else:
                 return self._record_failure(row['id'], token, 'unsupported_type')
 
             def confirmation_guard(db: DatabaseConnection, proposal: str) -> bool:
-                return self._matches_proposal(db, row, proposal, reply_to)
+                return self._matches_proposal(db, row, proposal, reply_to, button_id)
 
             result = self.conversations.process_turn(
                 row['session_id'], text, row['request_id'],
                 persist_reply=persist_reply, guard_write=guard_write, confirmation_guard=confirmation_guard,
+                interactive_confirmation=button_id is not None,
             )
             if result.replayed:
                 # A receipt from before the inbox upgrade can already own this turn.
@@ -222,8 +227,15 @@ class WhatsAppInbox:
         return 'completed'
 
     def _matches_proposal(
-        self, db: DatabaseConnection, row: InboxRow, proposal: str, reply_to: str | None,
+        self, db: DatabaseConnection, row: InboxRow, proposal: str, reply_to: str | None, button_id: str | None,
     ) -> bool:
+        if button_id is not None:
+            # The signed callback returns an opaque ID from the dispatched button.
+            # It can arrive before the separate send acknowledgment is stored.
+            return db.execute("""
+                SELECT 1 FROM whatsapp_outbox
+                WHERE phone_number_id = ? AND session_id = ? AND request_id = ? AND confirmation_button_id = ?
+            """, (self.phone_number_id, row['session_id'], proposal, button_id)).fetchone() is not None
         if reply_to is not None:
             evidence = """delivery.meta_message_id = ?
                 AND delivery.delivery_state IN ('accepted', 'sent', 'delivered', 'read')"""

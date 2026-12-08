@@ -158,7 +158,9 @@ def test_http_worker_retries_transient_and_holds_permanent_failures(channel):
     attempts = []
 
     def mock_meta(request):
-        attempts.append(json.loads(request.content)['text']['body'])
+        payload = json.loads(request.content)
+        content = payload[payload['type']]['body']
+        attempts.append(content['text'] if payload['type'] == 'interactive' else content)
         if code := {2: 130429, 4: 131047}.get(len(attempts)):
             return httpx.Response(400, json={'error': {'code': code}})
         return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-{len(attempts)}'}]})

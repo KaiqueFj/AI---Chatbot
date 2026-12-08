@@ -83,6 +83,12 @@ def wait_until(predicate):
         sleep(0.01)
 
 
+def outbound_text(request):
+    payload = json.loads(request.content)
+    content = payload[payload['type']]['body']
+    return content['text'] if payload['type'] == 'interactive' else content
+
+
 def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_env, caplog):
     sends = []
     panel = create_panel()
@@ -97,7 +103,7 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
     def mock_meta(request):
         assert request.url == f'https://graph.facebook.com/v27.0/{PHONE_ID}/messages'
         assert request.headers['authorization'] == f'Bearer {ACCESS_TOKEN}'
-        sends.append(json.loads(request.content)['text']['body'])
+        sends.append(outbound_text(request))
         if len(sends) == 2:
             return httpx.Response(400, json={'error': {'code': 131047}})
         return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-runtime-{len(sends)}'}]})
@@ -141,7 +147,7 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
             assert post(restarted, 'wamid.confirm', 'sim').status_code == 200
             assert post(restarted, 'wamid.after-restart', 'Quanto custa o combo premium?').status_code == 200
             wait_until(lambda: len(sends) == 3)
-            assert sends[-1] == 'Corte, barba e sobrancelha: R$ 80 (60 min).'
+            assert sends[-1] == 'Corte, barba e sobrancelha custa R$ 80 e leva 60 min.'
             assert dashboard.get('/api/appointments', headers=admin).json() == {'appointments': [booking]}
 
     assert all(value not in caplog.text for value in (APP_SECRET, ACCESS_TOKEN, VERIFY_TOKEN, 'wamid.confirm'))
@@ -160,7 +166,7 @@ def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
     replies = []
 
     def mock_meta(request):
-        replies.append(json.loads(request.content)['text']['body'])
+        replies.append(outbound_text(request))
         return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-format-{len(replies)}'}]})
 
     store = BookingStore(runtime_env)
@@ -180,6 +186,12 @@ def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
         assert '*Serviços*\n- Corte de cabelo: R$ 45' in services
         assert '*Profissionais*\n- Pedro\n- Lucas' in services
         assert 'Vou cuidar do seu atendimento' not in services
+
+        information = send('Quanto custa o corte? Vocês abrem no domingo?')
+        assert 'Corte de cabelo custa R$ 45 e leva 30 min.' in information
+        assert 'Estamos fechados no domingo.' in information
+        assert send('Quais profissionais atendem?') == 'Nossa equipe tem Pedro e Lucas.'
+        assert store.list() == []
 
         availability = send('Quero corte amanhã')
         assert '*Horários para terça-feira, 04/06*\n- 09:00 com Pedro' in availability

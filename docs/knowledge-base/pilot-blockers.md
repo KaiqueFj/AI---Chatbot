@@ -16,8 +16,8 @@ last_updated: 2026-12-08
 
 ## Pilot release gates
 
-- Verify single-shop HTTPS ingress, callback acknowledgment latency, and test-phone delivery on the intended host. [Pilot plan](../PILOT_ONBOARDING.md)
-- The private admin rehearsal passed on the Windows loopback dashboard backed by Supabase dev. The rehearsal covered the restricted database login, fictional agenda and handoff records, signed-out requests, two verified non-admin accounts, and admin sign-out. [Rehearsal evidence](../../ACTIVE_TASK.md)
+- Real test-phone delivery and callback acknowledgment passed with the local Windows WhatsApp service and a temporary tunnel. Hosted deployment is deferred. [Live test evidence](../PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
+- The private admin rehearsal passed on the Windows loopback dashboard backed by Supabase dev. The rehearsal covered the restricted database login, fictional agenda and handoff records, signed-out requests, two verified non-admin accounts, and admin sign-out. [Rehearsal evidence](../PILOT_ONBOARDING.md#private-admin-rehearsal-results)
 - Review the shop's catalog, wording, and policies. Rehearse pause, restore, and operator recovery on the intended host. [Runbooks](runbooks.md)
 - Agree on privacy, retention, secrets, auditing, and usage controls. Verify production rate limits, observability, and backup and recovery. [Authoritative release backlog](../../ROADMAP.md)
 

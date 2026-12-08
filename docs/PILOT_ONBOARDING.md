@@ -28,7 +28,25 @@ For the single-business browser rehearsal, enable Supabase customer sign-in and 
 | Sign in as an administrator and try the same dashboard routes as a customer | The administrator can use the calendar and handoff queue. The customer receives an authorization error. |
 | Simulate a duplicate WhatsApp delivery | A repeated message event does not create a second booking or send a duplicate reply. |
 
-The two-account booking history smoke test passed on the local browser app with Supabase dev. The private admin rehearsal also passed on that setup. The admin saw a fictional booking and handoff, two verified non-admin accounts were denied, and the dashboard locked after sign-out. The local WhatsApp rehearsal used signed events and mocked Meta delivery. Live Meta test-phone delivery and public ingress remain pending. [Recorded validation](../ROADMAP.md)
+The two-account booking history smoke test passed on the local browser app with Supabase dev. The WhatsApp rehearsal verified real test-phone delivery from the Windows service through a temporary HTTPS callback. [Recorded validation](../ROADMAP.md)
+
+### Private admin rehearsal results
+
+On December 8, 2026, the Windows loopback dashboard ran against Supabase dev through the session pooler with hostname-verified TLS and the restricted runtime role. Supabase MCP confirmed schema version 4 and verified that the confirmed fictional appointment and open handoff persisted.
+
+The allowlisted admin saw both records in Chrome. Both non-admin accounts could sign in as customers and received HTTP 403 from protected dashboard endpoints. Signed-out requests and an invalid token received HTTP 401. Sign-out locked the dashboard and cleared both views. The local preflight passed 93 tests with disposable SQLite and mocked Auth. Separate app hosting and public ingress were outside the rehearsal. The full checkpoint was recorded in `b9aae72`.
+
+### Local WhatsApp preflight
+
+On December 8, 2026, the Windows preflight on `b9aae72` passed 31 webhook, HTTP, runtime, and delivery lifecycle tests with disposable SQLite and mocked Meta. Seven additional delivery lifecycle cases passed against disposable PostgreSQL 17. These runs exercised signed ingress, booking and delivery state, replay, and recovery. [Local test procedure](LOCAL_DEVELOPMENT.md#launch-the-whatsapp-service-for-a-meta-test)
+
+### Live Meta test-phone rehearsal
+
+On December 8, 2026, the Windows loopback WhatsApp service used demo mode, a fictional shop, a scratch SQLite database, and a temporary HTTPS callback. The callback echoed the verification challenge, rejected an invalid signature, and acknowledged one signed empty event in 72 ms end to end. The root, dashboard, metrics, and documentation paths returned HTTP 404 through the tunnel.
+
+The designated test phone received the pricing reply, the proposal, and the booking confirmation. Meta recorded all three as read. A standalone confirmation matched the current proposal using earlier signed delivery evidence and saved one fictional appointment. The application measured acknowledgment durations of 13.4, 12.6, and 20.4 ms for the three accepted inbound callbacks.
+
+A signed reconstruction of the confirmation using its original Meta message ID was deduplicated on a snapshot of the live test database. The appointment and outbound reply counts stayed unchanged. The live transport run used zero AI calls. The [separate local Ollama rehearsal](knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery) verified the model-backed Windows booking flow.
 
 ## Release gates and rollback
 

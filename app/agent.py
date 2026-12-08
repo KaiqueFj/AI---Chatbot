@@ -121,6 +121,10 @@ NEW_BOOKING = re.compile(r'^(?:(?:eu )?(?:quero|queria|preciso|gostaria de|pode|
 MOVE_REQUEST = re.compile(r'^(?:(?:eu )?(?:quero|queria|preciso|gostaria de|pode|poderia|vamos) )?'
                           r'(?:reagendar|remarcar)\b')
 SLOT_QUESTION = re.compile(r'^(?:(?:opa|oi), )?(?:tem|teria|ha)\b')
+AVAILABILITY_WINDOW_QUESTION = re.compile(
+    r'^(?:(?:opa|oi), )?(?:tem|teria|ha) (?:algum |alguma )?(?:horarios?|vagas?) '
+    r'(?:hoje|hj|amanha|depois de amanha) (?:depois|dps|apos|a partir|antes|ate|entre)\b'
+)
 NEGATED_LOOKUP = re.compile(r'nao (?:quero (?:ver|consultar)|(?:me )?(?:mostre|liste)) (.+)')
 CHANGE_TARGET = re.compile(
     r'\b(?:(?:outr[oa]|nov[oa]) |(?:alterar|mudar|trocar) (?:[oa] |meu |minha )?)'
@@ -864,8 +868,24 @@ class Agent:
                 return direct
             booking_evidence = any(key in direct for key in (*BOOKING_FIELDS, *BOOKING_CLARIFICATIONS))
             correcting = bool(state and BOOKING_CORRECTION.search(normalized))
+            availability_without_service = (
+                not state and len(clauses) == 1 and not direct.get('service') and 'day' in direct
+                and ('after' in direct or 'before' in direct)
+                and AVAILABILITY_WINDOW_QUESTION.match(clauses[0]) is not None
+            )
+            service_answer = False
+            if (state and 'service' not in state and 'day' in state and len(clauses) == 1
+                    and ('after' in state or 'before' in state)
+                    and not any(key in state for key in ('pending_book', 'pending_cancel', 'reschedule_id', 'original'))
+                    and (service := catalog.services.get(direct.get('service'))) is not None):
+                label = re.sub(r'^(?:eu )?(?:quero|queria|prefiro)(?: [ao])? ', '', clauses[0])
+                service_answer = catalog.service_key(label) in {
+                    catalog.service_key(name) for name in (service.name, *service.aliases)
+                }
             explicit_booking = direct['intent'] == 'book' and (
                 new_booking or direct.get('follow_up')
+                or availability_without_service
+                or service_answer
                 or (booking_evidence and correcting)
                 or (direct.get('service') and direct.get('day'))
                 or (state and direct.get('time') and direct.get('professional'))
@@ -966,7 +986,7 @@ class Agent:
                 for key in (*BOOKING_FIELDS, 'follow_up', 'ordinal'):
                     if key in direct:
                         booking_action[key] = direct[key]
-                    elif key != 'service' or (state and key in state):
+                    elif key != 'service' or availability_without_service or (state and key in state):
                         booking_action.pop(key, None)
                 for key in BOOKING_CLARIFICATIONS:
                     if key in direct:
@@ -1024,9 +1044,12 @@ class Agent:
                            and (direct.get('ambiguous_service') or catalog.explicit_service(normalized)
                                 is not None or professional_choice))
         explicit_price = direct['intent'] == 'info' and PRICE_QUESTION.search(normalized)
-        if catalog.voice.focused_information and direct['intent'] == 'info':
+        if direct['intent'] == 'info' and (self.whatsapp_format or catalog.voice.focused_information):
+            fact = self._business_fact(normalized) if self.whatsapp_format else None
             asks_hours = re.search(r'\b(?:funcionamento|abre|abrem|funcionam?|fecham?)\b', normalized) is not None
-            if explicit_price and not asks_hours:
+            if fact and fact.get('topic') in {'duration', 'professionals'}:
+                direct.update(fact)
+            elif explicit_price and not asks_hours:
                 direct.update(topic='prices', service=catalog.explicit_service(normalized))
             elif asks_hours and not explicit_price:
                 direct['topic'] = 'hours'
@@ -1073,14 +1096,25 @@ class Agent:
             schedule = self.store.schedule
             hours_reply = f'Atendemos {schedule.hours.lower()}.'
             if 'weekday' in parsed:
-                prefix = 'Sim.' if parsed['weekday'] in schedule.weekdays else 'Nesse dia, estamos fechados.'
+                weekday = parsed['weekday']
+                is_open = weekday in schedule.weekdays
+                if self.whatsapp_format:
+                    preposition = 'no' if weekday >= 5 else 'na'
+                    opening = 'Abrimos' if is_open else 'Estamos fechados'
+                    return f'{opening} {preposition} {DISPLAY_WEEKDAYS[weekday]}. {hours_reply}'
+                prefix = 'Sim.' if is_open else 'Nesse dia, estamos fechados.'
                 return f'{prefix} {hours_reply}'
             return hours_reply
         if topic == 'duration':
             service = catalog.services[parsed['service']]
+            if self.whatsapp_format:
+                return f'{service.name} leva {service.minutes} min.'
             return f'{service.name}: {service.minutes} min.'
         if topic == 'prices':
             selected_service = catalog.services.get(parsed.get('service'))
+            if self.whatsapp_format and selected_service is not None:
+                return (f'{selected_service.name} custa R$ {selected_service.price} '
+                        f'e leva {selected_service.minutes} min.')
             services = (selected_service,) if selected_service else catalog.services.values()
             prices = (f'{service.name}: R$ {service.price} ({service.minutes} min)' for service in services)
             if self.whatsapp_format and selected_service is None:
@@ -1093,6 +1127,10 @@ class Agent:
                        else 'Serviços: ' + '; '.join(services) + '.')
             return listing + '\n' + 'Profissionais: ' + ', '.join(catalog.professionals) + '.'
         if topic == 'professionals':
+            if self.whatsapp_format:
+                first, last = catalog.professionals[:-1], catalog.professionals[-1]
+                names = f'{", ".join(first)} e {last}' if first else last
+                return f'Nossa equipe tem {names}.'
             return 'Profissionais: ' + ', '.join(catalog.professionals) + '.'
         return info(self.store.schedule.hours, catalog, name=self.business_name, whatsapp_format=self.whatsapp_format)
 

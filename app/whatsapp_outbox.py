@@ -18,6 +18,9 @@ RETRY_SECONDS = 30
 LEASE_SECONDS = 60
 MAX_DELIVERY_ATTEMPTS = 4
 SERVICE_WINDOW_SECONDS = 24 * 60 * 60
+CONFIRMATION_BUTTON_PREFIX = 'confirm:'
+CONFIRMATION_BUTTON_PATTERN = rf'^{CONFIRMATION_BUTTON_PREFIX}[0-9a-f]{{32}}$'
+MAX_INTERACTIVE_BODY = 1024
 # Reserved timestamp for a reply awaiting operator review. Supported by both databases.
 HELD_READY_AT = 2**63 - 1
 HELD_REVIEW_LIMIT = 25
@@ -45,6 +48,7 @@ class Delivery:
     recipient: str = field(repr=False)
     text: str = field(repr=False)
     callback_token: str | None = field(default=None, repr=False)
+    confirmation_button_id: str | None = field(default=None, repr=False)
 
 
 def queued_at_utc(value: str | datetime | None) -> str | None:
@@ -69,14 +73,19 @@ class WhatsAppOutbox:
         db: DatabaseConnection, text: str, *, session_id: str, request_id: str, phone_number_id: str,
         recipient_kind: RecipientKind, recipient: str,
         created_at: int | None = None, expires_at: int | None = None,
+        is_proposal: bool = False,
     ) -> None:
         queued_at = int(time()) if created_at is None else created_at
+        button_id = (
+            CONFIRMATION_BUTTON_PREFIX + uuid4().hex if is_proposal and len(text) <= MAX_INTERACTIVE_BODY else None
+        )
         db.execute(
             """INSERT INTO whatsapp_outbox
                (session_id, request_id, phone_number_id, recipient_kind, recipient, reply,
-                created_at, updated_at, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (session_id, request_id, phone_number_id, recipient_kind, recipient, text, queued_at, queued_at, expires_at),
+                created_at, updated_at, expires_at, confirmation_button_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (session_id, request_id, phone_number_id, recipient_kind, recipient, text, queued_at, queued_at,
+             expires_at, button_id),
         )
 
     def held_for_review(self) -> tuple[int, list[dict[str, int | str | None]]]:
@@ -109,7 +118,7 @@ class WhatsAppOutbox:
             row = db.execute("""
                 SELECT candidate.id, candidate.phone_number_id, candidate.recipient_kind,
                        candidate.recipient, candidate.reply, candidate.attempts, candidate.created_at,
-                       candidate.expires_at
+                       candidate.expires_at, candidate.confirmation_button_id
                 FROM whatsapp_outbox AS candidate
                 WHERE candidate.delivery_state IS NULL AND candidate.ready_at <= ?
                   AND (? OR candidate.phone_number_id = ?)
@@ -158,6 +167,7 @@ class WhatsAppOutbox:
             """, (row['id'], row['phone_number_id'], token, now))
             delivery = Delivery(
                 row['id'], row['phone_number_id'], row['recipient_kind'], row['recipient'], row['reply'], token,
+                row['confirmation_button_id'],
             )
             return delivery, attempt, expires_at
 

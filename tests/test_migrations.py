@@ -30,9 +30,9 @@ def test_brand_new_database_is_initialized_once_for_concurrent_startups(tmp_path
         stores = list(workers.map(BookingStore, [path, path]))
 
     with stores[0].connect() as db:
-        assert schema(db) == (4, FEATURE_TABLES)
+        assert schema(db) == (5, FEATURE_TABLES)
     with BookingStore(path).connect() as db:
-        assert schema(db) == (4, FEATURE_TABLES)
+        assert schema(db) == (5, FEATURE_TABLES)
 
 
 def test_unversioned_database_keeps_appointments_and_receipts(tmp_path):
@@ -71,7 +71,7 @@ def test_unversioned_database_keeps_appointments_and_receipts(tmp_path):
 
     store = BookingStore(path)
     with store.connect() as db:
-        assert schema(db) == (4, FEATURE_TABLES)
+        assert schema(db) == (5, FEATURE_TABLES)
         assert db.execute('SELECT COUNT(*) FROM chat_receipts').fetchone()[0] == 1
     appointment, = store.list(session)
     assert appointment['id'] == 7 and appointment['price'] == 50
@@ -89,7 +89,7 @@ def test_failed_migration_rolls_back_schema_and_version(tmp_path, monkeypatch):
         BookingStore(path)
 
     with closing(sqlite3.connect(path)) as db:
-        assert schema(db) == (4, FEATURE_TABLES)
+        assert schema(db) == (5, FEATURE_TABLES)
 
 
 def test_newer_schema_is_rejected_without_changes(tmp_path):
@@ -118,7 +118,7 @@ def test_v1_upgrade_adds_outbox_without_rewriting_receipts(tmp_path):
 
     store = BookingStore(path)
     with store.connect(write=True) as db:
-        assert schema(db) == (4, FEATURE_TABLES)
+        assert schema(db) == (5, FEATURE_TABLES)
         assert db.execute('SELECT reply FROM chat_receipts').fetchone()[0] == 'Reply'
         insert = """
             INSERT INTO whatsapp_outbox (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)

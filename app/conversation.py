@@ -67,12 +67,15 @@ class ConversationStore:
 
     def process_turn(
         self, session_id: str, message: str, request_id: str | None, *,
-        persist_reply: Callable[[DatabaseConnection, str], None] | None = None,
+        persist_reply: Callable[[DatabaseConnection, str, bool], None] | None = None,
         guard_write: Callable[[DatabaseConnection], None] | None = None,
         confirmation_guard: Callable[[DatabaseConnection, str], bool] | None = None,
+        interactive_confirmation: bool = False,
     ) -> ConversationReply:
         if (persist_reply is not None or confirmation_guard is not None) and request_id is None:
             raise ValueError('Persisting a delivery requires a request ID.')
+        if interactive_confirmation and confirmation_guard is None:
+            raise ValueError('Interactive confirmation requires a proposal guard.')
         started = perf_counter()
         outcome = 'storage_error'
         message = message.strip()
@@ -88,14 +91,18 @@ class ConversationStore:
 
                 planner_state: DraftState | None = None
                 try:
-                    with self.store.connect() as db:
-                        planner_state = self.load(db, session_id)
-                        planner_history = (ConversationHistory.read(db, session_id)
-                                           if self.history_enabled else [])
-                    if self.agent.mode in {'ollama', 'openai'}:
-                        parsed = self.agent.interpret(message, history=planner_history, state=planner_state)
+                    if interactive_confirmation:
+                        bypass('deterministic')
+                        parsed = {'intent': 'confirm', 'move_confirmation': True}
                     else:
-                        parsed = self.agent.interpret(message)
+                        with self.store.connect() as db:
+                            planner_state = self.load(db, session_id)
+                            planner_history = (ConversationHistory.read(db, session_id)
+                                               if self.history_enabled else [])
+                        if self.agent.mode in {'ollama', 'openai'}:
+                            parsed = self.agent.interpret(message, history=planner_history, state=planner_state)
+                        else:
+                            parsed = self.agent.interpret(message)
                 except Exception:
                     with self.store.connect(write=True) as db:
                         cached = self.receipt(db, session_id, request_id, message_hash)
@@ -138,6 +145,12 @@ class ConversationStore:
                         state.clear()
                         ticket_id = self.handoffs.request(db, session_id)
                         reply = f'Pedido #{ticket_id} registrado na fila local de atendimento.'
+                    elif interactive_confirmation and (
+                        not (state.get('pending_book') or state.get('pending_cancel'))
+                        or not isinstance(state.get('proposal_request_id'), str)
+                    ):
+                        confirmation_result('no_proposal')
+                        reply = 'Essa proposta não está mais disponível. Se quiser, peça uma nova.'
                     else:
                         reply = self._apply_turn(db, session_id, request_id, parsed, state, confirmation_guard)
                     if (request_id is not None and self.agent.whatsapp_format and parsed['intent'] != 'greeting'
@@ -155,7 +168,8 @@ class ConversationStore:
                             (session_id, request_id, message_hash, reply),
                         )
                     if persist_reply is not None:
-                        persist_reply(db, reply)
+                        is_proposal = not stale_plan and state.get('proposal_request_id') == request_id
+                        persist_reply(db, reply, is_proposal)
 
                 state_transition(self.stage(prior), self.stage(state))
                 if prior and parsed.get('intent') == 'reset':

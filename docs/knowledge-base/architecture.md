@@ -1,7 +1,7 @@
 ---
 status: current
 category: architecture
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # System architecture
@@ -61,6 +61,8 @@ sequenceDiagram
 
 Appointment writes require explicit confirmation, with WhatsApp confirmation tied to the current proposal. Replay and transaction guarantees are described in the [booking integrity ADR](decisions/0001-confirmed-transactional-bookings.md) and the [WhatsApp runtime ADR](decisions/0002-isolated-whatsapp-runtime.md).
 
+The WhatsApp outbox stores a random button ID with each eligible proposal so retries send the same button. The signed button callback is scoped to the configured shop and sender. In the appointment transaction, the inbox checks that the button ID belongs to the reply bound to the current draft. A stale tap leaves the current draft intact. The inbound Meta message ID deduplicates webhook retries. SQLite import and PostgreSQL transfer preserve button IDs from schema version 5 onward.
+
 ## In-progress AI change
 
-The working-tree TurnPlan path uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. Exact confirmations and protocol handling still use application rules. Hosted ingress and related production controls remain pending. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)
+TurnPlan uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. The WhatsApp renderer uses conversational sentences for individual prices, duration, weekday hours, and staff. Exact confirmations and protocol handling use application rules. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)

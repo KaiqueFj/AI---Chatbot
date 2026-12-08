@@ -179,6 +179,35 @@ All four plans matched the expected actions and arguments. The application kept 
 
 The provider reported 3,979 input and 273 completion tokens with zero cached reads or reasoning tokens. The Standard usage-based estimate is US$0.010688 before any cache-write adjustment. The conservative reservation was US$0.09072. These results validate the tested planner flow and leave composed responses to a separate evaluation. [Model rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol#pricing)
 
+## Grounded WhatsApp replies on Windows
+
+The WhatsApp renderer phrases individual prices, durations, weekday hours, and staff using configured values. It uses the existing planner or deterministic routing and sends no additional provider request. The planner schema and input bound are unchanged.
+
+Four focused Windows cases passed. The full offline suite passed 454 tests, with 55 opt-in Ollama and PostgreSQL cases skipped. It covered the default and customized profiles, compound questions with no appointment writes, a controlled availability plan, and a signed webhook journey through the outbox with mocked Meta.
+
+On December 8, 2026, a bounded local journey used Ollama 0.40.21 with cloud disabled, the installed `qwen2.5:3b`, a fixed São Paulo clock, and fictional records in disposable SQLite. The first turn returned the expected haircut price, duration, and Sunday closure with one planner call. The test failed on the second turn. The model-backed path returned a generic clarification for an availability request where the expected response asks for the service. The later slot and proposal checks did not run. This result covers one live informational turn. Broader local scheduling quality and phone delivery remain open.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-offline tests --tb=short --show-capture=no -rs
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-ollama --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+```
+
+## Local WhatsApp availability recovery
+
+On December 8, 2026, controlled replay reproduced the failure for a customer asking for availability tomorrow after 09:00. The Windows fixture fixes the São Paulo clock to Monday and checks Tuesday slots. With an invalid plan, a generic clarification, or an opening-hours action, the original application discarded the availability context or answered about business hours.
+
+The application now preserves a recognized standalone availability request with a relative date, an explicit time bound, and no named service. When the customer replies with a catalog name or alias, the app uses that choice and the stored window even if the planner returns a generic clarification. Four controlled outcomes passed, including a planner that added a service the customer had not named. Each run displayed eligible slots, required a bound confirmation, and replayed one saved appointment. Separate opening-hours, price, and negated service cases prevented unintended slot offers. The planner request and input budget are unchanged. [Regression cases](../../tests/test_whatsapp_conversation_quality.py)
+
+A local Ollama 0.40.21 run with cloud disabled and `qwen2.5:3b` passed the Windows booking journey in 46.77 seconds of pytest wall time. The test made four planner attempts through the price and hours, availability, service selection, and ordinal selection turns. It checked the strict time boundary, one persisted booking after the bound confirmation, and an idempotent replay. The confirmation and replay made zero planner calls. This run does not establish broader model quality or real WhatsApp delivery.
+
+Seven focused regression cases passed. The full offline run passed 461 tests with 55 opt-in cases skipped. No OpenAI or Meta calls were made.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-focused tests/test_whatsapp_conversation_quality.py -k 'planner_recovery_preserves or opening_hours_question_does_not or service_mention_after' --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-ollama-journey --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-offline tests --tb=short --show-capture=no -rs
+```
+
 ## Pending evidence
 
 - Collect a controlled cold and warm series before using call timings for capacity estimates. The expanded benchmark run does not separate model loading from warm inference. [Benchmark command](../LOCAL_DEVELOPMENT.md)

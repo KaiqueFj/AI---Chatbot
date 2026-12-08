@@ -1,8 +1,12 @@
 # Current state
 
-**2026-12-08 · `feature/conversation-reliability` · hosted admin rehearsal complete**
+**2026-12-08 · `feature/conversation-reliability` · Local Windows WhatsApp receptionist**
 
-- **Completed milestone** [Hosted single-shop admin rehearsal](ACTIVE_TASK.md). The local preflight passed 93 tests. On the private loopback dashboard backed by Supabase dev, Chrome verified the allowlisted admin could see the fictional appointment and handoff, both non-admin accounts were denied, and sign-out returned the dashboard to its locked state.
+- **Completed milestone** [Interactive WhatsApp confirmations](ACTIVE_TASK.md). Current **Confirmar** buttons verified on SQLite and disposable PostgreSQL with mocked Meta. Stale buttons and replay produced no extra appointment changes. Text confirmation still works. The full suite passed 512 tests with 7 skips. Handset verification of buttons remains pending.
+- **Completed milestone** [Windows Meta test-phone rehearsal](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal). The real test phone received pricing, a proposal, and a booking confirmation. One appointment persisted and replay on a snapshot produced no duplicate. The temporary tunnel and service were stopped.
+- **Completed milestone** [Local WhatsApp availability](docs/knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery). The scoped Windows Qwen 2.5 journey kept the time window, asked for the service, showed eligible slots, and persisted one booking after confirmation and replay. The full offline suite passed 461 tests with 55 opt-in skips.
+- **Completed milestone** [Grounded WhatsApp replies](docs/knowledge-base/ai-evaluation.md#grounded-whatsapp-replies-on-windows). The Windows offline suite passed 454 tests with 55 opt-in skips. Local Ollama passed the price-and-hours turn and missed the subsequent availability clarification.
+- **Completed milestone** [Hosted single-shop admin rehearsal](docs/PILOT_ONBOARDING.md#private-admin-rehearsal-results). The local preflight passed 93 tests. On the private loopback dashboard backed by Supabase dev, Chrome verified the allowlisted admin could see the fictional appointment and handoff, both non-admin accounts were denied, and sign-out returned the dashboard to its locked state.
 - **Completed milestone** The planner context-budget optimization passed all four hosted plans on `5721604` at a peak request bound of 5,896 of 6,000. Local confirmation and replay passed. The four-call approval has been used. [Hosted results](docs/knowledge-base/ai-evaluation.md#hosted-ten-slot-revalidation)
-- **Dashboard** The Supabase-backed development dashboard responded at `http://127.0.0.1:8002`. No local PostgreSQL data was transferred.
-- **Checkpoint** The private admin rehearsal is complete. Separate app hosting and public ingress remain outside the verified scope. [Acceptance and limits](ACTIVE_TASK.md)
+- **Transport baseline** The local WhatsApp preflight passed 31 SQLite tests and seven PostgreSQL variants with mocked Meta. [Pilot evidence](docs/PILOT_ONBOARDING.md#local-whatsapp-preflight)
+- **Scope** Cloud deployment and broader SaaS work are deferred.

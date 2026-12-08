@@ -59,9 +59,11 @@ def seed_transfer_data(connect, schema):
         ))
 
         db.execute(sql.SQL("""
-            INSERT INTO {} (id, session_id, request_id, phone_number_id, recipient_kind, recipient, reply, ready_at, claim_token)
-            VALUES (49, 'synthetic-session', 'request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Olá', 21, 'claim')
-        """).format(sql.Identifier(schema, 'whatsapp_outbox')))
+            INSERT INTO {} (id, session_id, request_id, phone_number_id, recipient_kind, recipient,
+                            reply, ready_at, claim_token, confirmation_button_id)
+            VALUES (49, 'synthetic-session', 'request', 'synthetic-phone', 'phone', 'synthetic-recipient',
+                    'Olá', 21, 'claim', %s)
+        """).format(sql.Identifier(schema, 'whatsapp_outbox')), ('confirm:' + '2' * 32,))
         db.execute(sql.SQL("""
             INSERT INTO {} (id, outbox_id, phone_number_id, callback_token, meta_message_id,
                             delivery_state, provider_at, updated_at)
@@ -93,6 +95,9 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
     }
 
     with connect() as db:
+        assert db.execute(sql.SQL('SELECT confirmation_button_id FROM {}').format(
+            sql.Identifier(target_schema, 'whatsapp_outbox'),
+        )).fetchone() == ('confirm:' + '2' * 32,)
         assert db.execute(sql.SQL('SELECT id, customer_id, service, professional, start_at, end_at, price, status FROM {}').format(
             sql.Identifier(target_schema, 'appointments'),
         )).fetchall() == [(

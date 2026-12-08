@@ -26,7 +26,7 @@ TABLES = {
     'chat_history': ('id', 'session_id', 'message', 'reply', 'created_at'),
     'whatsapp_outbox': ('id', 'session_id', 'request_id', 'phone_number_id', 'recipient_kind', 'recipient', 'reply',
                         'ready_at', 'claim_token', 'created_at', 'expires_at', 'updated_at', 'attempts',
-                        'recovery_version', 'delivery_state', 'failure_reason'),
+                        'recovery_version', 'delivery_state', 'failure_reason', 'confirmation_button_id'),
     'whatsapp_inbox': ('id', 'phone_number_id', 'message_id', 'session_id', 'request_id', 'message_type', 'payload',
                        'recipient_kind', 'recipient', 'status', 'attempts', 'ready_at', 'created_at', 'updated_at',
                        'worker_slot', 'claim_token', 'failure_reason', 'provider_sent_at', 'recovery_version'),
@@ -44,6 +44,8 @@ def source_columns(table: str, version: int) -> tuple[str, ...]:
     columns = TABLES[table]
     if version < 4 and table in FIRST_V4_COLUMN:
         return columns[:columns.index(FIRST_V4_COLUMN[table])]
+    if version < 5 and table == 'whatsapp_outbox':
+        return columns[:columns.index('confirmation_button_id')]
     return columns
 
 
