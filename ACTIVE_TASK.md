@@ -1,17 +1,22 @@
 # Active task
 
-**Milestone `whatsapp-test-phone-regression` · Completed December 8, 2026**
+**Milestone `whatsapp-pilot-readiness` · Blocked as of December 8, 2026**
 
 ## Objective and acceptance
 
-On the designated Meta test phone, verify fictional shop pricing and availability, a Brazilian Portuguese voice note, the current **Confirmar** button, exactly one persisted appointment, and operator pause and resume. Replay the confirmation on a disposable local snapshot and check persistence and outbound delivery evidence.
+Rehearse single-shop recovery on the intended staging host. Confirm one fictional booking, pause automation, close public ingress, and restore the database to an isolated target. Verify the booking and paused ticket after restart. Replay the confirmation and verify there is still one booking and no new reply. Reopen ingress, verify signed delivery and private dashboard access, then resume automation and verify exactly one reply to a fresh test message.
 
 ## Scope and limits
 
-Workstream 01 with Workstream 03 as domain contact. Checkout `C:/dev/coding/barber-ai-mvp` on `feature/conversation-reliability`, based on `b50d694` with existing uncommitted local changes. Use the bundled fictional shop profile, demo interpretation, local Whisper, a fresh SQLite database and the authorized Meta test number. Keep the operator routes private and expose the webhook only for the rehearsal. Preserve the existing voice-note changes and stop the temporary services at the end. Pilot deployment and Git commits remain outside this milestone.
+Workstream 00 owns the milestone, with Workstream 04 as the security contact. Use the designated Meta test number and disposable staging data. Keep operator routes private and use local Ollama if a provider-backed check is needed. Confirm the staging target and authorization for deployment, ingress changes and restoration before executing the hosted rehearsal. Record the intended shop’s decisions on wording, policy, access, queue coverage, retention and recovery ownership before using real customer records.
 
 ## Verification
 
-The designated phone received pricing, Wednesday hours, Pedro's availability and a booking proposal from a Portuguese voice note. The current **Confirmar** button saved one confirmed appointment. A stale button made no booking, and a signed replay of the successful click on disposable SQLite made no changes. Operator takeover suppressed a fresh reply during the pause, and resume restored replies. The Windows WhatsApp, business-profile and FAQ suite passed 144 tests and skipped 24. The runtime and tunnel were stopped and the one-time token was removed.
+The fictional local recovery and live Meta test-phone regression passed. The hosted ingress shutdown and isolated restore remain pending. Follow the [single-shop recovery runbook](docs/knowledge-base/runbooks.md#rehearse-single-shop-recovery) and record the result in the [pilot onboarding guide](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results).
 
-See the [Workstream 01 handoff](docs/workspace/01/HANDOFF.md#live-handset-follow-up). [Pilot readiness](docs/workspace/TASKS.md) awaits hosted staging recovery and intended-shop approval.
+## Blockers
+
+- Identify the intended staging host and approve the recovery rehearsal there. Confirm access to its ingress controls and a disposable restore target.
+- Have the intended shop approve the [pilot policy review](docs/PILOT_ONBOARDING.md#pilot-policy-review), name the primary queue operator and backup, and agree on access, retention and recovery ownership. The fictional rehearsal provides no shop approval.
+
+[Task registry](docs/workspace/TASKS.md) · [Completed handset evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
