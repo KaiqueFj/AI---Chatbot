@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from random import randint
@@ -10,7 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from .booking import BookingStore
-from .database import DatabaseConnection
+from .database import DatabaseConnection, whatsapp_send_slot
 from .whatsapp_delivery import META_MESSAGE_ID_PATTERN, DeliveryEvent, record_delivery
 
 
@@ -112,13 +113,15 @@ class WhatsAppOutbox:
             """, (phone_number_id, HELD_READY_AT)).fetchone()
         return row['depth'], max(0, int(self.clock()) - row['oldest']) if row['oldest'] is not None else 0
 
-    def _claim(self, token: str, phone_number_id: str | None) -> tuple[Delivery, int, int | None] | DeliveryStatus:
+    def _claim(
+        self, token: str, phone_number_id: str | None, send_slot: ExitStack,
+    ) -> tuple[Delivery, int, int | None] | DeliveryStatus:
         with self.store.connect(write=True) as db:
             now = int(self.clock())
-            row = db.execute("""
+            candidates = db.execute("""
                 SELECT candidate.id, candidate.phone_number_id, candidate.recipient_kind,
                        candidate.recipient, candidate.reply, candidate.attempts, candidate.created_at,
-                       candidate.expires_at, candidate.confirmation_button_id
+                       candidate.expires_at, candidate.confirmation_button_id, candidate.session_id
                 FROM whatsapp_outbox AS candidate
                 WHERE candidate.delivery_state IS NULL AND candidate.ready_at <= ?
                   AND (? OR candidate.phone_number_id = ?)
@@ -129,9 +132,14 @@ class WhatsAppOutbox:
                       AND earlier.ready_at <> ? AND earlier.delivery_state IS NULL
                   )
                 ORDER BY candidate.id
-                LIMIT 1
-            """, (now, phone_number_id is None, phone_number_id, HELD_READY_AT)).fetchone()
-            if row is None:
+                LIMIT 16
+            """, (now, phone_number_id is None, phone_number_id, HELD_READY_AT)).fetchall()
+            for row in candidates:
+                with ExitStack() as candidate_slot:
+                    if candidate_slot.enter_context(whatsapp_send_slot(self.store, row['session_id'])):
+                        send_slot.enter_context(candidate_slot.pop_all())
+                        break
+            else:
                 return 'empty'
             expires_at = row['expires_at']
             if expires_at is None and row['created_at'] == 0:
@@ -172,11 +180,16 @@ class WhatsAppOutbox:
             return delivery, attempt, expires_at
 
     def dispatch_one(self, send: Callable[[Delivery], str], *, phone_number_id: str | None = None) -> DeliveryStatus:
-        token = uuid4().hex
-        claim = self._claim(token, phone_number_id)
-        if isinstance(claim, str):
-            return claim
-        delivery, attempt, expires_at = claim
+        with ExitStack() as send_slot:
+            token = uuid4().hex
+            claim = self._claim(token, phone_number_id, send_slot)
+            if isinstance(claim, str):
+                return claim
+            return self._send_claim(send, token, *claim)
+
+    def _send_claim(
+        self, send: Callable[[Delivery], str], token: str, delivery: Delivery, attempt: int, expires_at: int | None,
+    ) -> DeliveryStatus:
         try:
             meta_id = send(delivery)
             if not isinstance(meta_id, str) or not re.fullmatch(META_MESSAGE_ID_PATTERN, meta_id):

@@ -63,6 +63,8 @@ Appointment writes require explicit confirmation, with WhatsApp confirmation tie
 
 The WhatsApp outbox stores a random button ID with each eligible proposal so retries send the same button. The signed button callback is scoped to the configured shop and sender. In the appointment transaction, the inbox checks that the button ID belongs to the reply bound to the current draft. A stale tap leaves the current draft intact. The inbound Meta message ID deduplicates webhook retries. SQLite import and PostgreSQL transfer preserve button IDs from schema version 5 onward.
 
+Operator takeover records a durable pause on the open ticket for that shop and sender. One transaction clears the draft, invalidates inbox claims and retires unsent outbox replies. The outbox and takeover share a send lock through acknowledgement. Takeover returns a conflict during an active send or lease. An appointment committed before the pause remains valid. Webhooks preserve message IDs for deduplication while discarding paused message content. Resumption closes the ticket and allows new messages to start fresh.
+
 ## In-progress AI change
 
 TurnPlan uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. The WhatsApp renderer uses conversational sentences for individual prices, duration, weekday hours, and staff. Exact confirmations and protocol handling use application rules. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)

@@ -186,7 +186,7 @@ After fixing a recoverable cause, choose **Reenfileirar** and confirm. The actio
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 5 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its two empty `-inbox-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 5, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 6 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -279,7 +279,9 @@ Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenA
 - `GET /api/business` — catalog, active mode and customer sign-in requirement
 - `GET /api/appointments` — local demo dashboard data
 - `GET /api/handoffs` — pending local handoff requests
-- `POST /api/handoffs/resolve` — close a request by `ticket_id`
+- `POST /api/handoffs/resolve` — close an unclaimed request by `ticket_id`
+- `POST /api/handoffs/takeover` — pause automation for the configured shop's WhatsApp ticket
+- `POST /api/handoffs/resume` — close the claimed ticket and resume automation for new messages
 - `GET /api/health` — health check
 - `GET /metrics` — process-local Prometheus metrics
 
@@ -299,7 +301,7 @@ Choose a new day and time. You can also name a different professional. Review th
 
 Send `quero falar com um atendente` or use **Falar com atendente**. The chat returns a ticket number once it has saved the request. The same session gets one open ticket at a time. A new ticket can be opened after the previous one is closed.
 
-In the local dashboard, **Fila de atendimento** shows the ticket number and creation time. An operator can use **Encerrar** to remove the ticket from the pending queue. This demo registers and tracks requests locally. Operator notifications and replies are future work. The queue keeps a session ID internally for deduplication and shows only ticket number and time on the dashboard. Registering a handoff clears any active booking draft. Keep the queue on loopback with synthetic data.
+In the private dashboard, open **Fila de atendimento**. With admin authentication and the same WhatsApp phone number ID as the runtime, use **Assumir atendimento** to pause the ticket's conversation. If a send is in progress, wait for it to finish and retry. Communicate with the customer outside the dashboard. Choose **Retomar automação** when the operator finishes. Messages received during takeover are deduplicated and their content is discarded. A subsequent booking requires a fresh proposal and confirmation. Use **Encerrar** to dismiss an unclaimed request. Keep the queue on loopback with synthetic data.
 
 ## Conversation state and retries
 

@@ -1,20 +1,20 @@
 # Active task
 
-**Milestone `whatsapp-interactive-confirmation` · Complete locally on December 8, 2026**
+**Milestone `operator-takeover` · Complete locally on December 8, 2026**
 
 ## Objective and acceptance
 
-- Offer a **Confirmar** button on current WhatsApp booking, rescheduling, and cancellation proposals. Preserve quoted and standalone text confirmation with their existing evidence checks.
-- Bind the signed button response to the shop, sender, and current proposal before applying an appointment change. Verify that stale, unknown, and cross-sender buttons cannot write and that webhook replay creates neither a second appointment change nor a second reply.
-- Verify outbound payloads with mocked Meta and persisted results with disposable SQLite and PostgreSQL databases. Run the offline regression suite and record the results.
+- Extend the private operator queue with explicit takeover and resumption of a WhatsApp conversation. Scope controls to the configured shop and preserve the browser chat handoff flow.
+- Invalidate the draft and retire pending automated work at takeover. Deduplicate and clear messages received during takeover, with no automated responses or appointment mutations. An outbound send already in flight must finish before takeover can succeed.
+- Prove restart durability, authorization and sender isolation, queued and in-flight work, stale confirmations and replay. Verify a fresh booking after resumption on SQLite and disposable PostgreSQL with signed local replay and mocked Meta.
 
 ## Verification
 
-- A signed webhook and mocked Meta journey passed on SQLite and PostgreSQL. A current button confirmed booking, rescheduling, and cancellation. A superseded, unknown, or cross-sender button left the appointment state intact. Replaying the same webhook created no additional reply. A second tap with a new message ID left the confirmed appointment intact.
-- Schema version 5 stores the button ID with the queued reply. SQLite import and PostgreSQL transfer preserved the ID, and the PostgreSQL version 4 upgrade preserved earlier text replies.
-- The Windows offline suite with disposable PostgreSQL 17 passed 512 tests with 7 skips using `python -X utf8 -m pytest -xq -p no:cacheprovider --tb=short --basetemp <workspace-test-directory> --postgres`.
-- The local `python -X utf8 -m app.whatsapp_webhook_rehearsal` run confirmed one appointment with a quoted `sim`. A simulated rate limit retained the confirmation reply for retry, and replay accepted zero new events.
+- Reproduced on disposable SQLite with signed fictional messages. The open handoff still allowed the next message to enqueue an automated reply.
+- The focused run passed three tests on Windows, covering the signed takeover journey on SQLite and restricted PostgreSQL and the existing PostgreSQL browser handoff. The takeover journey verified admin and origin checks, shop and sender isolation, a conflict during an active send, revocation of an active inbox claim, retirement of queued work, restart, replay deduplication and a fresh persisted booking.
+- The Windows offline suite with disposable PostgreSQL ran 531 cases. It passed 523, skipped 7 opt-in checks and found one lease test that expected concurrent sends after lease expiry. The updated regression passed separately. It proves the lease can be reclaimed after the active sender exits and releases the lock. Application code was identical across the two runs.
+- `node --check app/static/app.js` and `git diff --check` passed. Handset verification remains pending.
 
 ## Scope and limits
 
-Single-shop WhatsApp on Windows. Use controlled local tests. Live Meta rehearsal requires separate authorization. The [prior text-confirmation rehearsal](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal) remains the handset baseline.
+Workstream 00 on `feature/conversation-reliability` at `C:/dev/coding/barber-ai-mvp`. Scope covers the private handoff queue, WhatsApp inbox and outbox, shared persistence and migrations, regression tests and evidence. The operator communicates outside the dashboard. Use mocked Meta, disposable databases and offline tests. Live Meta, deployment and hosted inference are outside the assignment.

@@ -147,6 +147,7 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     whatsapp_inbox_migration('INTEGER PRIMARY KEY'),
     whatsapp_delivery_migration('INTEGER PRIMARY KEY'),
     WHATSAPP_BUTTON_MIGRATION,
+    ('ALTER TABLE handoff_requests ADD COLUMN taken_over_at BIGINT',),
 )
 
 

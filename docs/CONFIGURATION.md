@@ -108,7 +108,7 @@ Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` 
 .\.venv\Scripts\python.exe -m app.postgres_roles --refresh-grants
 ```
 
-For a tenant schema, pass the same `--tenant <slug>` to both commands. Schema version 5 adds the confirmation button ID to the WhatsApp outbox. Earlier queued replies keep their text payloads. Stop the WhatsApp service before migrating or transferring either queue, refresh the restricted runtime grants, and restart the service and dashboard on the same schema. Protect backups containing unresolved message content and delivery identifiers. For the private recovery panel, configure the dashboard with the same `BARBER_WHATSAPP_PHONE_NUMBER_ID` as the single-shop service and enable its existing administrative authentication.
+For a tenant schema, pass the same `--tenant <slug>` to both commands. Schema version 6 adds the durable pause marker to handoff tickets. Version 5 added the confirmation button ID to the WhatsApp outbox. Earlier queued replies keep their text payloads. Stop the WhatsApp service before migrating or transferring either queue, refresh the restricted runtime grants, and restart the service and dashboard on the same schema. Protect backups containing unresolved message content and delivery identifiers. For the private recovery panel, configure the dashboard with the same `BARBER_WHATSAPP_PHONE_NUMBER_ID` as the single-shop service and enable its existing administrative authentication.
 
 ```powershell
 $env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_MIGRATION_DSN

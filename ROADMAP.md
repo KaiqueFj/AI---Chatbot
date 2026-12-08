@@ -2,7 +2,7 @@
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
-See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
+See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone. The [engineering task registry](docs/workspace/TASKS.md) owns execution priority, dependencies and assignment status.
 
 ## Current priorities
 
@@ -11,10 +11,12 @@ AtendeFlow is a WhatsApp receptionist running locally on Windows. The private da
 - [x] Compose natural WhatsApp replies from validated prices, durations, opening hours, and staff. Preserve the planner budget and booking safeguards. [Verification](docs/knowledge-base/ai-evaluation.md#grounded-whatsapp-replies-on-windows)
 - [x] Resolve the availability clarification miss and verify a full Windows WhatsApp booking journey with local Qwen 2.5. [Verification](docs/knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery)
 - [x] Rehearse with a real Meta test phone and the local Windows service. Verified delivery, acknowledgment latency, a confirmed booking, and replay protection. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
-- [x] Add interactive confirmations bound to the current proposal. [Local verification](ACTIVE_TASK.md#verification)
-- [ ] Add audio transcription through the same guarded conversation flow.
-- [ ] Extend the handoff queue into operator takeover and safe resumption.
+- [x] Add interactive confirmations bound to the current proposal. [Local verification](https://github.com/KaiqueFj/AI---Chatbot/blob/82957facc3bbef368c24adfc1b20bac63e728b7f/ACTIVE_TASK.md#verification)
+- [x] Add audio transcription through the same guarded conversation flow. [Local verification](docs/workspace/01/HANDOFF.md#whatsapp-voice-notes)
+- [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](ACTIVE_TASK.md#verification)
 - [ ] Verify business customization across a complete local WhatsApp journey.
+- [ ] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance.
+- [ ] Verify single-shop operator recovery and review shop policies before using real customer data.
 
 ## 1. Local MVP and validation
 

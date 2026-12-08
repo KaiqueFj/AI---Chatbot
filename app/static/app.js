@@ -217,27 +217,35 @@ async function refreshHandoffs(){
     if(generation!==adminGeneration || request!==handoffsRequest)return;
     const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
     queue.replaceChildren(...requests.map(request=>{
-      const entry=item('Pedido #'+request.id,format.format(new Date(request.created_at)),'Pendente');
-      const button=document.createElement('button');
-      button.type='button';
-      button.textContent='Encerrar';
-      button.addEventListener('click',async()=>{
-        if(generation!==adminGeneration || !canReadAdmin())return;
-        button.disabled=true;
-        $('handoff-error').textContent='';
-        try{
-          await adminApi('api/handoffs/resolve',{
-            method:'POST',headers:{'Content-Type':'application/json'},
-            body:JSON.stringify({ticket_id:request.id}),
-          });
-          if(generation===adminGeneration)await refreshHandoffs();
-        }catch(e){
-          if(generation!==adminGeneration)return;
-          $('handoff-error').textContent=e.message;
-          button.disabled=false;
-        }
-      });
-      entry.append(button);
+      const paused=request.automation_paused===true;
+      const takeover=request.automation_paused===false;
+      const entry=item('Pedido #'+request.id,format.format(new Date(request.created_at)),
+        paused?'Automação pausada':'Pendente');
+      const actions=paused?[['resume','Retomar automação']]:[['resolve','Encerrar']];
+      if(takeover)actions.unshift(['takeover','Assumir atendimento']);
+      for(const [action,label] of actions){
+        const button=document.createElement('button');
+        button.type='button';
+        button.textContent=label;
+        button.addEventListener('click',async()=>{
+          if(generation!==adminGeneration || !canReadAdmin())return;
+          const buttons=entry.querySelectorAll('button');
+          buttons.forEach(item=>{item.disabled=true;});
+          $('handoff-error').textContent='';
+          try{
+            await adminApi('api/handoffs/'+action,{
+              method:'POST',headers:{'Content-Type':'application/json'},
+              body:JSON.stringify({ticket_id:request.id}),
+            });
+            if(generation===adminGeneration)await refreshHandoffs();
+          }catch(e){
+            if(generation!==adminGeneration)return;
+            $('handoff-error').textContent=e.message;
+            buttons.forEach(item=>{item.disabled=false;});
+          }
+        });
+        entry.append(button);
+      }
       return entry;
     }));
     if(!requests.length)queue.textContent='Nenhum pedido pendente.';
@@ -250,7 +258,7 @@ async function refreshHandoffs(){
 
 const whatsappStates={
   queued:'Na fila',sending:'Enviando',accepted:'Aceita pela Meta',sent:'Enviada',
-  delivered:'Entregue',read:'Lida',held:'Retida',failed:'Falhou',
+  delivered:'Entregue',read:'Lida',held:'Retida',failed:'Falhou',cancelled:'Cancelada pelo atendimento',
 };
 const whatsappFailures={
   processing_error:'Falha no processamento',interrupted:'Processamento interrompido',

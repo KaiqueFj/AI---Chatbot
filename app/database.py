@@ -1,10 +1,15 @@
+import errno
+import os
 import sqlite3
 from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
+from zlib import crc32
 
 if TYPE_CHECKING:
     from psycopg import Connection
+    from .booking import BookingStore
 
 
 POSTGRES_SCHEMA = 'barber'
@@ -25,6 +30,40 @@ class PostgresConnection:
 DatabaseConnection = sqlite3.Connection | PostgresConnection
 
 
+@contextmanager
+def try_file_slot(path: Path) -> Iterator[bool]:
+    # Keep the file in place so processes always lock the same file.
+    with path.open('a+b') as lock:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                raise
+            yield False
+        else:
+            yield True
+
+
+def whatsapp_send_slot(store: 'BookingStore', session_id: str) -> AbstractContextManager[bool]:
+    """Serialize outbound sends with takeover across processes without a write transaction."""
+    # Bounded slot files keep customer identifiers out of filenames.
+    key = crc32(session_id.encode())
+    if store.path is not None:
+        slot = key % 256
+        path = Path(store.path).resolve()
+        return try_file_slot(path.with_name(f'{path.name}-wa-send-{slot}.lock'))
+    assert store.postgres is not None
+    return store.postgres.try_whatsapp_slot('send', key - 2**31)
+
+
 class PostgresDatabase:
     def __init__(self, dsn: str, schema: str):
         self._dsn = dsn
@@ -43,7 +82,7 @@ class PostgresDatabase:
             raise RuntimeError(f'PostgreSQL initialization failed ({type(exc).__name__}).') from None
 
     @contextmanager
-    def try_inbox_slot(self, slot: int) -> Iterator[bool]:
+    def try_whatsapp_slot(self, kind: str, slot: int) -> Iterator[bool]:
         import psycopg
 
         # This session lock survives transaction boundaries and is released when the
@@ -52,7 +91,7 @@ class PostgresDatabase:
         with psycopg.connect(self._dsn, connect_timeout=5, autocommit=True) as db:
             acquired, = db.execute(
                 'SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtext(%s), %s)',
-                (f'atendeflow:whatsapp-inbox:{self._schema}', slot),
+                (f'atendeflow:whatsapp-{kind}:{self._schema}', slot),
             ).fetchone()
             yield acquired
 

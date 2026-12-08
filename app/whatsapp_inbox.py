@@ -1,10 +1,8 @@
 """Persist signed inbound messages and process one turn per conversation at a time."""
 
-import errno
 import json
-import os
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import Row
@@ -13,7 +11,8 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from .conversation import ChatConflict, ConversationStore
-from .database import DatabaseConnection
+from .database import DatabaseConnection, try_file_slot
+from .handoff import HandoffStore
 from .whatsapp_outbox import SERVICE_WINDOW_SECONDS, RecipientKind, WhatsAppOutbox
 
 
@@ -50,29 +49,6 @@ class ClaimLost(RuntimeError):
     pass
 
 
-@contextmanager
-def try_file_slot(path: Path) -> Iterator[bool]:
-    # Keep the file in place so every process locks the same file. Closing the
-    # handle releases the lock, including after an ungraceful exit.
-    with path.open('a+b') as lock:
-        try:
-            if os.name == 'nt':
-                import msvcrt
-
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
-            yield False
-        else:
-            yield True
-
-
 class WhatsAppInbox:
     def __init__(
         self, conversations: ConversationStore, phone_number_id: str, *, clock: Callable[[], float] = time,
@@ -91,15 +67,17 @@ class WhatsAppInbox:
         with self.store.connect(write=True, db=db) as connection:
             now = int(self.clock())
             for message in messages:
+                paused = HandoffStore.is_paused(connection, message.session_id)
                 inserted += connection.execute("""
                     INSERT INTO whatsapp_inbox
                         (phone_number_id, message_id, session_id, request_id, message_type, payload,
-                         recipient_kind, recipient, ready_at, created_at, updated_at, provider_sent_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         recipient_kind, recipient, ready_at, created_at, updated_at, provider_sent_at, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (phone_number_id, message_id) DO NOTHING
                 """, (self.phone_number_id, message.message_id, message.session_id, message.request_id,
-                      message.message_type, message.payload, message.recipient_kind, message.recipient,
-                      now, now, now, message.provider_sent_at)).rowcount
+                      message.message_type, None if paused else message.payload,
+                      None if paused else message.recipient_kind, None if paused else message.recipient,
+                      now, now, now, message.provider_sent_at, 'completed' if paused else 'pending')).rowcount
         return inserted
 
     def queue_stats(self) -> InboxQueueStats:
@@ -138,7 +116,7 @@ class WhatsAppInbox:
         if self.sqlite_path is not None:
             return try_file_slot(self.sqlite_path.with_name(f'{self.sqlite_path.name}-inbox-{slot}.lock'))
         assert self.store.postgres is not None
-        return self.store.postgres.try_inbox_slot(slot)
+        return self.store.postgres.try_whatsapp_slot('inbox', slot)
 
     def process_one(self, slot: int = 0) -> InboundOutcome:
         if slot not in WORKER_SLOTS:

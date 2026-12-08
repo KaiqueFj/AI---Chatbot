@@ -45,12 +45,12 @@ def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
     connect, schema, runtime = postgres_runtime
     table = sql.Identifier(schema, 'schema_migrations')
     with connect() as db:
-        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 5').format(table))
+        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 6').format(table))
     with pytest.raises(SchemaNotReady, match='schema version is incompatible'):
         BookingStore(postgres_dsn=runtime, postgres_schema=schema)
     with connect() as db:
         assert db.execute(sql.SQL('SELECT version FROM {} ORDER BY version').format(table)).fetchall() == [
-            (1,), (2,), (3,), (4,), (99,),
+            (1,), (2,), (3,), (4,), (5,), (99,),
         ]
 
 
