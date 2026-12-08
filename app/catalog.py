@@ -164,8 +164,9 @@ class Catalog(BaseModel):
 
 DEFAULT_CATALOG = Catalog(
     services={
-        'corte': Service(name='Corte de cabelo', price=45, minutes=30),
-        'barba': Service(name='Barba', price=35, minutes=30),
+        'corte': Service(name='Corte de cabelo', price=45, minutes=30, aliases=('corte',)),
+        'barba': Service(name='Barba', price=35, minutes=30,
+                         aliases=('aparar os pelos do rosto', 'aparar pelos faciais', 'barbear')),
         'combo': Service(name='Cabelo e barba', price=70, minutes=60),
     },
     professionals=('Lucas', 'Pedro'),

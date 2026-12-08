@@ -21,7 +21,7 @@ Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swag
 - **ollama**: optional local LLM. Install Ollama from https://ollama.com/, run `ollama pull qwen2.5:3b`, then change `.env` to `AI_MODE=ollama`, `AI_MODEL=qwen2.5:3b`, `OLLAMA_BASE_URL=http://localhost:11434/v1`. Ensure Ollama is running, restart the FastAPI server. Model availability and speed depend on your machine; 3B is a modest starting point. No cloud inference in this mode.
 - **openai**: optional cloud LLM. Set `AI_MODE=openai`, `AI_MODEL=gpt-4.1-mini` (or a compatible model available to your account), and `OPENAI_API_KEY` in `.env`, then restart. Separate API billing applies; Plus does not include API credits. Messages are sent to the selected provider. Use only fictional customer data for now.
 
-AI modes use validated JSON intent extraction through a Chat Completions endpoint. Ollama receives the current message and a JSON schema for intent and service classification. The application resolves explicit dates, times, professionals and cancellation IDs, keeps booking context, and formats replies from the catalog and booking store. The LLM cannot write the database directly. The domain state machine validates and confirms every booking. The chat is intentionally structured; it is not yet an unrestricted general-purpose AI assistant. The offline suite uses scripted provider replies. The live Ollama check runs separately.
+AI modes request a validated TurnPlan through a Chat Completions endpoint. Each action exposes its applicable arguments. A booking adjustment carries only the changed fields. The application recognizes explicit booking terms from the current turn and uses the catalog and booking store to render the reply. An unresolved correction invalidates the affected draft and its confirmation. The domain state machine validates and confirms every booking. The offline suite uses scripted provider replies. The live Ollama check runs separately.
 
 ## Demo scenario
 
@@ -257,7 +257,15 @@ To run the live conversation evaluation, start Ollama locally and make sure `qwe
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_live_ollama.py
 ```
 
-The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. It checks where each model response comes from, confirms that an indirectly described service reaches the booking, and reads SQLite after booking and cancellation. When explicitly enabled, a provider or model failure fails the test.
+The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
+
+Run the provider benchmark from the repository root. It uses fictional messages, a fixed São Paulo clock and disposable SQLite databases.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmark_turn_plan --mode ollama --model qwen2.5:3b
+```
+
+Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenAI model, supply `--mode openai` and its model ID. The command emits one JSON line per request and a final summary. Model scores come from the raw validated actions. The application then replays those actions against seeded appointments, checks mutations and disclosures, and records the reply. Offline regression tests exercise confirmation and persistence with controlled provider outputs.
 
 ## API / architecture
 
@@ -324,7 +332,7 @@ try {
 }
 ```
 
-With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Explicit price questions and standalone catalog or opening-hours questions, such as `vocês abrem no sábado?`, use the local catalog directly. If Ollama is unreachable or its response fails validation, the chat returns HTTP 502. Confirmations are handled locally by the booking state machine.
+With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Ordinary natural-language questions, including prices, catalog, and opening hours, use one structured planning call; validated catalog, schedule, and FAQ data ground the deterministic response. If Ollama is unreachable, the provider error returns HTTP 502. A malformed, unsupported, or ambiguous plan receives a clarification. Confirmations are handled locally by the booking state machine.
 
 The optional JSON catalog replaces the built-in demo services and professionals. Availability, customer-scoped bookings and cancellation status are read from SQLite. Availability excludes overlaps for the selected professional and the current customer. The final insert checks for overlaps with an atomic SQLite transaction. A new message invalidates a pending confirmation unless it explicitly confirms the proposal. Successful confirmations consume their proposal. When the original request ID is reused, the server replays its reply.
 
@@ -332,4 +340,4 @@ For a weekday such as **sexta**, the assistant selects the next matching calenda
 
 The assistant uses heuristics for ambiguous language. Reminders and external handoff routing are planned in the [roadmap](../ROADMAP.md).
 
-The initial traced Ollama run used `qwen2.5:3b` over its local Chat Completions endpoint. A multi-turn booking, competing-slot rejection, appointment listing and cancellation all reached the expected SQLite state. Six provider calls took 4.9–10.4 seconds each in the final run. The price lookup and confirmations each completed in under 70 ms through the test client. The offline suite passed 19 tests with one Starlette TestClient deprecation warning. Ollama reported about 2.29 GiB of loaded model size and 0.49 GiB in VRAM. These are local observations with a small sample.
+The initial traced Ollama run used the former classifier flow and is retained as historical data, not a latency baseline for the planner. The bounded planner comparison was later exercised against local `qwen2.5:3b`; planner and legacy calls together took 81.61 seconds for the 11-case test corpus. This is total test duration, not per-call inference latency. Collect fresh per-call latency samples before using them for capacity planning.

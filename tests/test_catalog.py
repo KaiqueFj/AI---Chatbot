@@ -49,10 +49,13 @@ def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypa
     path, configure = setup
     customer, new_customer, confirmation = (str(uuid4()) for _ in range(3))
 
-    def unexpected_provider(*args):
-        pytest.fail('Explicit configured catalog names should resolve locally')
+    from app.turn_plan import TurnPlan
 
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_provider)
+    def planner(message, mode, **context):
+        kind = 'catalog' if 'servi' in message.casefold() else 'book'
+        return TurnPlan(actions=[{'kind': kind}])
+
+    monkeypatch.setattr('app.agent.parse_turn_plan', planner)
     with local_client(create_app(path, 'ollama')) as client:
         business = client.get('/api/business').json()['business']
         assert business['services'] == {'hidratacao': {'name': SERVICE['name'], 'price': 75, 'minutes': 60}}

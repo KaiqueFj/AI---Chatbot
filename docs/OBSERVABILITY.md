@@ -71,6 +71,8 @@ Find the HTTP attempt's `X-Request-ID` in the JSON log field `correlation_id`. L
 
 ## Repeat the local benchmark
 
+The results below record historical routing and classifier behavior. See the [AI evaluation note](knowledge-base/ai-evaluation.md) for the TurnPlan comparison and its validation scope. Use the recorded revisions and workloads when reproducing routing-sensitive benchmarks.
+
 ```powershell
 .\.venv\Scripts\python.exe scripts/benchmark_local.py
 .\.venv\Scripts\python.exe scripts/benchmark_local.py --live-ollama

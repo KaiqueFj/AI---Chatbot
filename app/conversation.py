@@ -15,7 +15,7 @@ from .history import ConversationHistory
 from .telemetry import booking_transaction, bypass, confirmation_result, conversation_event, state_transition, turn_result
 
 
-DraftState = dict[str, str | int | bool | list[dict[str, str]]]
+DraftState = dict[str, str | int | bool | dict | list[dict[str, str]]]
 
 
 class ChatConflict(ValueError):
@@ -86,8 +86,16 @@ class ConversationStore:
                         outcome = 'replay'
                         return self.replay(cached)
 
+                planner_state: DraftState | None = None
                 try:
-                    parsed = self.agent.interpret(message)
+                    with self.store.connect() as db:
+                        planner_state = self.load(db, session_id)
+                        planner_history = (ConversationHistory.read(db, session_id)
+                                           if self.history_enabled else [])
+                    if self.agent.mode in {'ollama', 'openai'}:
+                        parsed = self.agent.interpret(message, history=planner_history, state=planner_state)
+                    else:
+                        parsed = self.agent.interpret(message)
                 except Exception:
                     with self.store.connect(write=True) as db:
                         cached = self.receipt(db, session_id, request_id, message_hash)
@@ -97,8 +105,8 @@ class ConversationStore:
                         if guard_write is not None:
                             guard_write(db)
                         prior = self.load(db, session_id)
-                        state = prior.copy()
-                        self.agent.disarm(state)
+                        # A failed turn cannot leave superseded terms or discard a newer draft.
+                        state = {} if prior == planner_state else prior
                         recovered = state != prior
                         if recovered:
                             self.save(db, session_id, state)
@@ -118,7 +126,15 @@ class ConversationStore:
                         guard_write(db)
                     prior = self.load(db, session_id)
                     state = prior.copy()
-                    if parsed['intent'] == 'handoff':
+                    stale_plan = False
+                    if (self.agent.mode in {'ollama', 'openai'} and planner_state is not None
+                            and prior != planner_state):
+                        # Cross-process state changed while inference was in flight: never execute its stale plan.
+                        stale_plan = True
+                        conversation_event('stale_plan')
+                    if stale_plan:
+                        reply = 'A conversa foi atualizada enquanto eu preparava a resposta. Pode repetir seu pedido?'
+                    elif parsed['intent'] == 'handoff':
                         state.clear()
                         ticket_id = self.handoffs.request(db, session_id)
                         reply = f'Pedido #{ticket_id} registrado na fila local de atendimento.'
@@ -129,7 +145,7 @@ class ConversationStore:
                             and db.execute('SELECT 1 FROM chat_receipts WHERE session_id=? LIMIT 1',
                                            (session_id,)).fetchone() is None):
                         reply = f'{greeting}\n\n{reply}'
-                    if state != prior:
+                    if not stale_plan and state != prior:
                         self.save(db, session_id, state)
                     if self.history_enabled:
                         ConversationHistory.record(db, session_id, message, reply)

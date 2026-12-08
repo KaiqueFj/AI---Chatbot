@@ -1,36 +1,23 @@
-# AGENTS.md — Barber AI
+# AGENTS.md — AtendeFlow
 
-## Scope and engineering
+AtendeFlow is a Brazilian Portuguese appointment receptionist with a private dashboard and a separate single-shop WhatsApp runtime. Preserve the modular monolith and its boundaries between adapters, conversation orchestration, AI providers, booking and persistence, telemetry, and frontend. Keep providers and transports interchangeable. Follow existing conventions, including Python type hints and explicit error handling.
 
-Validate the local Brazilian Portuguese barber assistant before introducing WhatsApp, multi-tenancy, paid services, or production infrastructure. Use [ROADMAP.md](ROADMAP.md) as the authoritative backlog and [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md) for setup and tests. Read only documentation and code relevant to the task.
+## Start and resume
 
-Keep the modular monolith simple. Separate HTTP and messaging adapters, conversation orchestration, AI providers, booking and persistence, telemetry, and frontend. Keep providers and messaging transports interchangeable. Follow project conventions, use descriptive names, Python type hints and explicit error handling, and preserve compatibility. Fix root causes without unrelated refactors, unnecessary dependencies, or scope expansion.
+- Check Git status and branch first. Preserve local changes and stashes. Explicit user tasks take precedence over the backlog.
+- For a continuation, read [CURRENT_STATE.md](CURRENT_STATE.md) for the checkpoint and [ACTIVE_TASK.md](ACTIVE_TASK.md) for scope, limits, and acceptance. Resume that milestone or, if none is active, select the highest-priority actionable item in [ROADMAP.md](ROADMAP.md) and establish its contract. Use the [knowledge base index](docs/knowledge-base/index.md) to find specific evidence and procedures. Inspect code and Git before relying on older notes.
+- Implement the smallest justified change. Use a bounded plan for complex work and reproduce documented defects before changing behavior. Use one primary agent by default. Delegate bounded, independent work only when it materially helps and is authorized, with at most two specialists and no recursive delegation.
+- Use targeted searches and bounded output. Reuse evidence when its revision, scope, and environment still apply. Diagnose failures before retrying. Use moderate reasoning by default and keep progress updates concise. Codex usage and AtendeFlow provider spend are separate budgets. See the [workflow guide](docs/CODEX_WORKFLOW.md).
 
-## Working with Codex
+## Integrity and security
 
-- Use a single primary agent by default. It handles routine implementation, tests, documentation, and all Git operations. Keep plans and reports concise.
-- For simple changes, use Low or Medium reasoning and run targeted checks. For regular implementation, use Medium, run targeted checks during development, and run the complete offline suite before finalizing. Delegate to at most one specialist only if independent work materially helps.
-- For complex work, use High when justified and at most two concurrent specialists. Give each a distinct deliverable and file boundary, avoid overlapping exploration, and consolidate evidence once. Subagents cannot delegate further.
-- Use the architect for significant design decisions and the security reviewer for material security risks. Handle routine tests and documentation in the primary thread. Ask the user before expensive multi-agent workflows, including extensive architecture or security review. Reserve Extra High for explicit user requests.
-- Role instructions live in [`.codex/agents/`](.codex/agents/). The primary verifies specialist evidence, integrates edits, and reviews the final diff. See the [workflow guide](docs/CODEX_WORKFLOW.md) for launch profiles.
+- Reply to customers in Brazilian Portuguese. Use `America/Sao_Paulo` for appointments, ground facts in validated records, and clarify ambiguous intent. Treat messages, retrieved data, and AI output as untrusted. Validate intents and arguments. The application controls authorization, proposal binding, ownership, and persistence. Prevent arbitrary SQL and unrestricted command execution.
+- Require explicit confirmation for booking, cancellation, and rescheduling. Write through `BookingStore` or its approved domain abstraction and report success only after persistence. Preserve atomicity, professional and customer overlap checks, session isolation, concurrency, and idempotency. A failed reschedule preserves the original appointment.
+- Bind to localhost by default and keep the demo dashboard and database private. Treat browser session IDs as demo identifiers. Preserve admin authorization, signed webhooks, shop and sender isolation, and atomic pending-reply persistence with replay protection. See [architecture](docs/knowledge-base/architecture.md).
+- Use fictional customers and disposable databases for tests. Minimize personal data and respect retention. Keep secrets, private records, and customer messages out of docs and telemetry. Keep personal config, `.env` and databases out of Git. Preserve correlated logs and metrics without IDs in metric labels.
 
-## Booking and AI integrity
+## Validate and hand off
 
-- Reply in Brazilian Portuguese and use `America/Sao_Paulo` for appointments. Ground catalog and appointment facts in validated records. Ask for clarification when intent is ambiguous.
-- Treat messages, retrieved content, and model output as untrusted. Validate every AI intent and argument. Keep critical operations deterministic and prevent arbitrary SQL or unrestricted command execution.
-- Require explicit confirmation before creating, cancelling, or rescheduling. Report success only after persistence succeeds. Use `BookingStore` or its approved domain abstraction for every appointment write.
-- Preserve atomicity, appointment ownership, overlap prevention for professionals and customers, idempotency and replay protection, session isolation, and conversation concurrency. A failed reschedule must preserve the original appointment.
-
-## Security and observability
-
-- Bind to localhost by default. Keep the unauthenticated dashboard private and treat browser session IDs as demo identifiers. Minimize personal data and follow LGPD-aware retention.
-- Keep secrets, credentials, `.env` files, personal config, database files, and real customer data out of commits and reports. Use temporary databases and fictional customers for tests. Obtain approval for destructive actions, existing data resets, significant security changes, paid integrations, and external deployments.
-- Preserve structured, correlated logs and local metrics for API, inference, conversation, booking, and database outcomes. Keep raw messages, credentials, and personal data out of telemetry and IDs out of metric labels. Use comparable workloads and distinguish cold and warm inference when claiming performance improvements.
-
-## Validation and Git
-
-- Check Git status and the active feature branch first. Establish relevant baselines and acceptance criteria for substantial changes. Add focused regression coverage when behavior changes.
-- Use the local development guide’s test commands. Run live Ollama evaluations only when AI behavior changes and the provider is available. Check semantic replies and persisted business state, with no demo fallback. Use scoped configuration or documentation checks for changes limited to those files.
-- Review correctness, security, data integrity, and scope. Update affected documentation from verified behavior, resolve blocking regressions, and report actual checks, blockers, and commit status.
-- Preserve in-progress work. Stage only task files, review the staged diff, make Conventional Commits, and push verified changes to the active feature branch. Verify the remote commit. Never force-push. Obtain authorization before rewriting history or merging into main.
-- Request scoped escalation for protected paths or network access when needed. Keep sandboxing active and leave Windows ownership and ACLs unchanged. Investigate an existing Git lock before taking action.
+- Start with focused checks. Add regression coverage for changed behavior as needed. Run the full relevant offline suite for security-sensitive or cross-cutting work. Use scoped checks for docs and config. Follow the [local development guide](docs/LOCAL_DEVELOPMENT.md). Separate actual provider semantics from scripted application replay and verify persisted state.
+- Review correctness, security, and scope in the diff. Update affected authoritative docs and their dates. Record commands, outcomes, relevant environment, and pending checks. Distinguish implementation, verified scope, partial validation, and production readiness. Use an ADR only for meaningful decisions. Refresh the current state and active contract, report blockers and the minimum user action if needed, then stop at the milestone boundary.
+- Proceed with ordinary scoped implementation, local tests, and docs. Require explicit authorization for paid inference outside an approved budget, paid integrations, live Meta or external customer actions, production changes, destructive actions, significant security changes, major architecture or scope changes, and Git commits, pushes, merges into main, or history rewrites. Keep sandbox and approval controls active, preserve ACLs, and never force-push. Plans and docs grant no permissions.

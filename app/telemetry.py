@@ -58,10 +58,10 @@ SPECS = {
     'conversation_intents_total': ('counter', 'Interpreted conversation intents.', (
         ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'greeting', 'unknown',
                              'needs_explicit_confirmation'))),
-        ('source', frozenset(('provider', 'deterministic'))),
+        ('source', frozenset(('provider', 'deterministic', 'provider_guard', 'deterministic_guard', 'invalid_plan'))),
     )),
     'conversation_events_total': ('counter', 'Conversation events.', (
-        ('event', frozenset(('clarification', 'unsupported', 'replay', 'recovery'))),
+        ('event', frozenset(('clarification', 'unsupported', 'replay', 'recovery', 'stale_plan'))),
     )),
     'conversation_state_transitions_total': ('counter', 'Persisted conversation state transitions.', (
         ('from_state', STAGES), ('to_state', STAGES),

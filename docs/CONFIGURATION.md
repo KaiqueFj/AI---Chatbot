@@ -2,6 +2,10 @@
 
 Configure opening hours, services, storage, and access for Barber AI. See [local development](LOCAL_DEVELOPMENT.md) to start the app and run tests.
 
+## Hosted TurnPlan provider
+
+Set `AI_MODE=openai`, `AI_MODEL=gpt-6.2-sol`, and `OPENAI_API_KEY` in the local environment to select the hosted evaluation candidate. Use fictional customer data for evaluation. The planner uses Chat Completions with strict Structured Outputs and marks absent action arguments as `null`. The existing TurnPlan validators still enforce argument semantics and action combinations. GPT-6.2 requests use standard processing, low reasoning effort, and a limit of 768 completion tokens including reasoning. Each provider call has a 45-second SDK timeout and zero SDK retries. Select `AI_MODE=ollama` for local development.
+
 ## Business hours and booking rules
 
 The default schedule is Monday through Saturday, 09:00–20:00, with a start time every 30 minutes and a 60-day booking horizon. To change it, save a UTF-8 JSON file and set `BUSINESS_SCHEDULE_PATH=./business-schedule.json` in `.env`, then restart the server. Relative paths start at the directory you launch Uvicorn from.
@@ -46,7 +50,7 @@ A pending booking keeps the price and duration shown in its confirmation prompt,
 
 A catalog can also set `business_name`, `address`, and `faqs`. The single-business app and simulator use the configured name. A tenant manifest still supplies its own display name.
 
-Each FAQ has a `questions` list and an `answer` string. Add the phrasings customers are likely to use. Matching ignores case, accents, extra spaces, and trailing punctuation. Phrases must be unique across the catalog. A match returns the configured answer directly, including in Ollama mode.
+Each FAQ has a `questions` list and an `answer` string. Add the phrasings customers are likely to use. Matching ignores case, accents, extra spaces, and trailing punctuation. Phrases must be unique across the catalog. In Ollama mode, the model interprets the turn and FAQ answers are supplied as validated business facts; ordinary matching does not bypass planning.
 
 Keep group class times and memberships in FAQs if customers only need information. Use `services` for appointments the booking engine can actually reserve. See the [fictional martial arts gym](../examples/martial_arts_gym/catalog.json) and [local walkthrough](LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym).
 
@@ -62,7 +66,7 @@ The optional `voice` object in each catalog controls the Brazilian Portuguese wo
 | `booking_success`, `reschedule_success`, `cancellation_success` | The wording of a successful operation. The backend sends these messages after it commits the appointment change. |
 | `focused_information` | Set to `true` to answer clear price and opening-hours questions directly. The schedule supplies day-specific answers, and the catalog supplies prices and durations. |
 
-Keep the wording brief and use one question per prompt. Put actual prices, dates, and policy facts in the catalog and schedule. The proposal recap and booking rules come from the backend. Ollama classifies intent as needed, and the response itself uses the configured copy or the existing defaults.
+Keep the wording brief and use one question per prompt. Put actual prices, dates, and policy facts in the catalog and schedule. In Ollama mode, one bounded structured planning call interprets each ordinary natural-language turn. Validated plan actions are resolved through allowlisted business operations; customer identity, authorization, database access, proposal confirmation, and writes remain in the application. Responses still use deterministic configured copy or existing defaults. Invalid or ambiguous plans receive clarification rather than an appointment listing.
 
 ### Fictional Barbearia Ponto Certo profile
 

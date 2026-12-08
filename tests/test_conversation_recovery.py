@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.booking import BookingStore
+from app.turn_plan import TurnPlan
 from app.main import create_app
 
 TODAY = '2026-11-26'
@@ -57,18 +58,20 @@ def scenario(tmp_path, monkeypatch):
     monkeypatch.setattr('app.booking.now', lambda: clock)
     provider_calls = []
 
-    def classify(message, mode):
+    def classify(message, mode, **context):
         assert mode == 'ollama'
         provider_calls.append(message)
         if message == 'forçar falha do provedor':
             raise TimeoutError('synthetic provider failure')
         if 'aparar as pontas' in message:
-            return {'intent': 'book', 'service': 'corte'}
+            return TurnPlan(actions=[{'kind': 'book', 'service': 'corte'}])
         if message == 'Não preciso de nada':
-            return {'intent': 'unknown'}
-        return {'intent': 'book'}
+            return TurnPlan(actions=[{'kind': 'clarify'}])
+        if message in {FIRST_CHOICE, REJECT_SLOT, EARLIER}:
+            return TurnPlan(actions=[{'kind': 'availability'}])
+        return TurnPlan(actions=[{'kind': 'book'}])
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     return path, BookingStore(path), provider_calls
 
 

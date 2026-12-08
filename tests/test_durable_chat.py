@@ -10,6 +10,16 @@ from fastapi.testclient import TestClient
 
 from app.booking import BookingStore, now
 from app.main import create_app
+from app.turn_plan import TurnPlan
+
+
+def planned(intent, **fields):
+    kind = {'info': 'business_info', 'book': 'availability', 'list': 'appointment_lookup',
+            'cancel': 'cancel', 'handoff': 'human_assistance', 'unknown': 'clarify'}[intent]
+    action = {'kind': kind, **fields}
+    if kind == 'business_info' and 'topic' not in action:
+        action['topic'] = 'general'
+    return TurnPlan(actions=[action])
 
 
 @pytest.fixture
@@ -41,11 +51,11 @@ def test_receipt_replays_across_app_restart_without_inference(tmp_path, monkeypa
     session, other_session, key = uuid4(), uuid4(), uuid4()
     calls = []
 
-    def classify(message, mode):
+    def classify(message, mode, **context):
         calls.append((message, mode))
-        return {'intent': 'info'}
+        return planned('info', topic='address')
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
 
     message = 'Onde fica a barbearia?'
     with TestClient(create_app(path, 'ollama')) as client:
@@ -128,12 +138,12 @@ def test_provider_failure_disarms_pending_proposal_after_restart(
         proposal_message = f"cancelar {existing['id']}"
         proposal_fragment = 'Cancelar'
 
-    def classify(message, mode):
+    def classify(message, mode, **context):
         if message == proposal_message:
-            return {'intent': pending_action}
+            return planned(pending_action, appointment_id=existing['id']) if pending_action == 'cancel' else planned('book')
         raise TimeoutError('synthetic provider failure')
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     with local_client(create_app(path, 'ollama')) as client:
         assert proposal_fragment in reply(send(client, session, proposal_message))
         assert send(client, session, 'Estou pensando ainda').status_code == 502
@@ -179,12 +189,13 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
     release = Event()
     slow_session, fast_session = uuid4(), uuid4()
 
-    def classify(message, mode):
-        entered.set()
-        assert release.wait(timeout=15)
-        return {'intent': 'info'}
+    def classify(message, mode, **context):
+        if message == 'Onde fica a barbearia?':
+            entered.set()
+            assert release.wait(timeout=15)
+        return planned('info', topic='address')
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     with TestClient(create_app(tmp_path / 'chat.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=2) as worker:
             slow = worker.submit(send, client, slow_session, 'Onde fica a barbearia?')
@@ -239,17 +250,17 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
     session, key = uuid4(), uuid4()
     message = 'Onde fica a barbearia?'
 
-    def classify(message, mode):
+    def classify(message, mode, **context):
         calls.append((message, mode))
         entered.set()
         assert release.wait(timeout=15)
-        return {'intent': 'info'}
+        return planned('info', topic='address')
 
     def send_duplicate(client):
         duplicate_started.set()
         return send(client, session, message, key)
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     with TestClient(create_app(tmp_path / 'chat.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=2) as worker:
             first = worker.submit(send, client, session, message, key)

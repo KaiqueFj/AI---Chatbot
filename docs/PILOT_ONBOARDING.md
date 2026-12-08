@@ -1,13 +1,13 @@
 # Hosted pilot onboarding
 
-The first pilot targets one barbershop on WhatsApp. Customers message the shop, and the assistant replies in the same conversation. Use the single-business web chat with fictional data for local rehearsal while the WhatsApp adapter is developed.
+The first pilot targets one barbershop on WhatsApp. Customers message the shop, and the assistant replies in the same conversation. Use the single-business web chat and the local WhatsApp adapter with fictional data for rehearsal.
 
 ## Access model
 
 | Access | Pilot rule |
 | --- | --- |
 | Shop administrator | The operator adds the verified Supabase account UUID to the single-business admin allowlist. The owner checks the calendar and handoff queue in that shop. |
-| Customer | The planned WhatsApp adapter derives a shop-scoped customer identity from the sender of a verified inbound webhook. Supabase customer sign-in applies to the browser rehearsal. |
+| Customer | The WhatsApp adapter derives a shop-scoped customer identity from the sender of a verified inbound webhook. Supabase customer sign-in applies to the browser rehearsal. |
 | Operator | Maintains shop settings, database access, and the admin allowlist. Migration credentials stay separate from the running app. |
 
 For the single-business browser rehearsal, enable Supabase customer sign-in and keep `BARBER_TENANTS_PATH` unset. Current protected routes require loopback, so hosted ingress remains a separate release gate. [Customer sign-in setup](CONFIGURATION.md#customer-sign-in-with-supabase-auth)
@@ -28,7 +28,7 @@ For the single-business browser rehearsal, enable Supabase customer sign-in and 
 | Sign in as an administrator and try the same dashboard routes as a customer | The administrator can use the calendar and handoff queue. The customer receives an authorization error. |
 | Simulate a duplicate WhatsApp delivery | A repeated message event does not create a second booking or send a duplicate reply. |
 
-The two-account booking history smoke test passed against Supabase dev on the local browser app. The WhatsApp rehearsal and hosted checks remain pending.
+The two-account booking history smoke test passed against Supabase dev on the local browser app. The local WhatsApp rehearsal used signed events and mocked Meta delivery. Live Meta test-phone delivery and hosted checks remain pending. [Recorded validation](../ROADMAP.md)
 
 ## Release gates and rollback
 

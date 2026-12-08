@@ -1,35 +1,27 @@
-# Codex development workflow
+﻿# Codex development workflow
 
-Start Codex from the repository root in a trusted checkout. [AGENTS.md](../AGENTS.md) defines when to delegate and which checks to run. The [project roles](../.codex/agents/) define specialist scope and deliverables.
+Start a session at the root of the checkout that contains the intended work. [AGENTS.md](../AGENTS.md) supplies repository instructions. Codex discovers root and directory-specific instructions and repository skills. The current state, task contract, and knowledge base are Markdown files read as needed. [Instruction discovery](https://developers.openai.com/codex/guides/agents-md) · [Skill discovery](https://developers.openai.com/codex/skills)
 
-## Launch profiles
+## Continue a milestone
 
-With Codex CLI 0.172.0, use a separate `<name>.config.toml` per profile in Codex home (`$env:USERPROFILE\.codex` by default on Windows). Set `model` and `model_reasoning_effort` at the top level. Start a new session after changing these settings.
+Use [CURRENT_STATE.md](../CURRENT_STATE.md) for the current checkout, evidence, and next action. Use [ACTIVE_TASK.md](../ACTIVE_TASK.md) for the single execution contract. The [roadmap](../ROADMAP.md) owns backlog priority and the [knowledge base index](knowledge-base/index.md) routes to evidence and procedures.
 
-| Command | Model ID | Effort | Use |
-| --- | --- | --- | --- |
-| `codex --profile economy` | `gpt-6-luna` | `medium` | Simple edits, repetitive tasks, and documentation |
-| `codex --profile fast` | `gpt-6.2-sol` | `low` | Small fixes and straightforward implementation |
-| `codex` or `codex --profile dev` | `gpt-6.2-sol` | `medium` | Everyday development, with one primary by default |
-| `codex --profile complex` | `gpt-6.2-sol` | `high` | Difficult implementation or debugging, with up to two specialists when justified |
-| `codex --profile architect` | `gpt-6.2-astra` | `high` | Significant architecture decisions, read-only by default |
-| `codex --profile reviewer` | `gpt-6.2-sol` | `medium` | Targeted code or security review, read-only |
-| `codex --profile docs` | `gpt-6-luna` | `low` | Technical documentation |
+- `Continue AtendeFlow development.`
+- `Run $atendeflow-milestone for the active task.`
+- `Use $atendeflow-ai-evaluation for the active task. Run offline replay only.`
 
-In `economy`, `fast`, and `docs`, set `enabled = false` under `[agents]` to disable delegation on this installation. In `architect` and `reviewer`, set top-level `sandbox_mode = "read-only"`. Other profiles inherit the global `workspace-write` and `on-request` settings. Project settings leave these profile controls available. [Profile layering](https://learn.chatgpt.com/docs/config-file/config-advanced#profiles)
+The [milestone skill](../.agents/skills/atendeflow-milestone/SKILL.md) covers execution and verification. The [AI evaluation skill](../.agents/skills/atendeflow-ai-evaluation/SKILL.md) covers model semantics, replay, and controlled comparisons. For independent work, use a fresh session in the intended checkout. Uncommitted files must be present there.
 
-## Delegation
+On checkpoint or completion, replace stale entries in the current state and refresh the active contract. Keep the contract marked complete until the next continuation selects a new item. Keep detailed results in the relevant topic note. Use a dated [historical handoff](knowledge-base/handoffs/index.md) only when a distinct checkpoint needs to be retained. Preserve scope, checks, and blockers before compaction.
 
-The global fallback for general-purpose subagents is GPT-6 Luna / Medium. Named project roles use their TOML assignments and inherit the parent session's permissions. The [project settings](../.codex/config.toml) cap concurrent subagents at two. On the V1 backend used here, `max_depth = 1` limits delegation to direct children. V2 ignores that depth setting, so the project instructions also prohibit nested delegation. [Codex 0.172.0 schema](https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/config.schema.json)
+## Local Codex configuration
 
-For example, during a scheduling change, ask `security_reviewer` to review the affected ownership check and transaction after implementation. Give the reviewer the diff and ask for severity, evidence, and remediation. Keep unrelated files outside the assignment. The primary verifies findings and handles the commit and push.
+Client profiles are optional. Current Codex CLI uses `<name>.config.toml` in Codex home and selects it with `codex --profile <name>`. Set `model` and `model_reasoning_effort` locally. A read-only profile can be useful for review. Use the effective client and managed settings to verify permissions and feature behavior. [Profile layering](https://developers.openai.com/codex/config-advanced)
 
-## Verify configuration
+Trusted project configuration belongs in [`.codex/config.toml`](../.codex/config.toml). The documented `agents.max_concurrent_threads_per_session` key limits concurrent child threads. The [project roles](../.codex/agents/) are available for authorized specialist work where the client supports them. The repository instructions prohibit recursive delegation independently of client settings. [Config reference](https://developers.openai.com/codex/config-reference)
 
-```powershell
-codex --version
-codex app-server --strict-config --print-startup-config | Out-Null
-codex --profile dev mcp list
-```
+Keep sandboxing active. Request scoped escalation for the affected operation when a protected path or network access requires it. If a Git index write fails, locate the lock path with `git rev-parse --git-path index.lock` and investigate before acting. Leave Windows ownership and ACLs intact. For authorized publication, stage only task files, review the staged diff, use Conventional Commits, push to the active feature branch, and verify the remote commit. [Approval and security controls](https://learn.chatgpt.com/docs/agent-approvals-security)
 
-If Git cannot write `.git/index.lock`, locate it with `git rev-parse --git-path index.lock`. Investigate an existing lock first. If the lock is absent and the sandbox denied the write, request scoped approval for the affected Git command. [Protected paths](https://learn.chatgpt.com/docs/agent-approvals-security#protected-paths-in-writable-roots)
+## Usage and spend
+
+Keep Codex session or subscription usage separate from AtendeFlow provider usage and cost. Cached input, uncached input, accumulated session tokens, and current context occupancy measure different things. A session token counter alone cannot determine subscription allowance. Record application API spend with the model, usage, rate basis, and approved cap in evaluation evidence. [Codex usage and pricing](https://learn.chatgpt.com/docs/pricing)

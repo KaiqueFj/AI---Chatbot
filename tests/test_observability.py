@@ -136,7 +136,8 @@ def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, 
             entered.set()
             assert release.wait(timeout=15)
             return SimpleNamespace(
-                choices=[SimpleNamespace(message=SimpleNamespace(content='{"intent":"handoff"}'))],
+                choices=[SimpleNamespace(message=SimpleNamespace(
+                    content='{"actions":[{"kind":"human_assistance"}]}'))],
                 usage=SimpleNamespace(prompt_tokens=12, completion_tokens=34, total_tokens=46),
             )
 
@@ -156,6 +157,7 @@ def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, 
                 release.set()
             success = future.result(timeout=5)
             assert success.status_code == 200
+            assert 'explicar melhor' in success.json()['reply']
 
         failure = send(client, session, 'outra mensagem que passa pela IA')
         assert failure.status_code == 502
@@ -171,7 +173,7 @@ def test_provider_duration_tokens_and_safe_error_logging(tmp_path, monkeypatch, 
     assert total(samples, 'barber_ai_tokens_total', **identity, direction='output') == 34
     assert total(samples, 'barber_conversation_turns_total', outcome='provider_error') == 1
     assert total(samples, 'barber_conversation_turn_duration_seconds_count') == 2
-    assert total(samples, 'barber_conversation_intents_total', intent='handoff', source='provider') == 1
+    assert total(samples, 'barber_conversation_intents_total', intent='unknown', source='provider_guard') == 1
     assert total(samples, 'barber_api_requests_in_progress') == 0
     messages = [record.getMessage() for record in caplog.records if record.name == 'barber_ai.telemetry']
     assert any(json.loads(message).get('correlation_id') == failure.headers['x-request-id'] for message in messages)
@@ -239,7 +241,7 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
             raise RuntimeError('synthetic provider error')
         assert outcome == 'invalid_response'
         return SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content='{"intent":"invalid"}'))],
+            choices=[SimpleNamespace(message=SimpleNamespace(content='{"actions":[{"kind":"invalid"}]}'))],
             usage=None,
         )
 
@@ -266,13 +268,21 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
         assert business.status_code == 200
         assert 'Ainda não há' in business.json()['reply']
         failed = send(client, session, 'Onde fica a barbearia?')
-        assert failed.status_code == 502
+        if outcome == 'invalid_response':
+            assert failed.status_code == 200
+            assert 'explicar melhor' in failed.json()['reply']
+        else:
+            assert failed.status_code == 502
         _, samples = scrape(client)
 
     assert total(samples, 'barber_ai_inference_total', provider='ollama', outcome=outcome) == 1
     assert total(samples, 'barber_ai_inference_total', provider='ollama') == 1
-    assert total(samples, 'barber_conversation_turns_total', outcome='success') == 1
-    assert total(samples, 'barber_conversation_turns_total', outcome='provider_error') == 1
+    assert total(samples, 'barber_conversation_turns_total', outcome='success') == (
+        2 if outcome == 'invalid_response' else 1
+    )
+    assert total(samples, 'barber_conversation_turns_total', outcome='provider_error') == (
+        0 if outcome == 'invalid_response' else 1
+    )
     assert total(samples, 'barber_booking_confirmations_total', outcome='no_proposal') == 1
 
 

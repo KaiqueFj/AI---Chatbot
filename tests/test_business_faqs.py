@@ -70,19 +70,18 @@ def test_duplicate_normalized_faq_questions_are_rejected():
         Catalog.model_validate(catalog_data)
 
 
-def test_faq_match_in_ollama_mode_does_not_call_model(tmp_path, monkeypatch):
+def test_faq_match_in_ollama_mode_uses_grounded_answer(tmp_path, monkeypatch):
     catalog = load_catalog(GYM_CATALOG)
     schedule = load_schedule(GYM_SCHEDULE)
     store = BookingStore(tmp_path / 'gym-faq.db', catalog=catalog, schedule=schedule)
     agent = Agent(store, 'ollama')
 
-    def unexpected_model_call(*args, **kwargs):
-        pytest.fail('A catalog FAQ match must be answered without LLM inference')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_model_call)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
 
     answer = agent.reply('synthetic-customer', 'Quanto custa a mensalidade?', {})
-    assert answer == catalog.faq_answer('Quanto custa a mensalidade?')
+    assert catalog.faq_answer('Quanto custa a mensalidade?') in answer
     assert 'R$ 120' in answer
 
 

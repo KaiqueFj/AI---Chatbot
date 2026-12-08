@@ -2,8 +2,9 @@ from datetime import datetime
 
 import pytest
 
-from app.agent import Agent, info
+from app.agent import Agent
 from app.booking import BookingStore
+from app.turn_plan import TurnPlan
 
 
 @pytest.fixture
@@ -20,11 +21,16 @@ def agent(tmp_path, monkeypatch):
     'Quais serviços vocês oferecem?',
 ])
 def test_explicit_business_information_bypasses_inference(agent, monkeypatch, message):
-    def unexpected_provider_call(*args):
-        pytest.fail('Explicit business information should use the local catalog')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_provider_call)
-    assert agent.reply('synthetic-customer', message, {}) == info()
+    action = {'kind': 'catalog'} if 'serviços' in message else {'kind': 'business_info', 'topic': 'hours'}
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[action]))
+    reply = agent.reply('synthetic-customer', message, {})
+    if 'sábado' in message:
+        assert reply.startswith('Sim. Atendemos')
+    elif 'serviços' in message:
+        assert all(name in reply for name in ('Corte de cabelo', 'Barba', 'Cabelo e barba'))
+    else:
+        assert 'segunda a sábado, 09h às 20h' in reply
 
 
 @pytest.mark.parametrize(('message', 'uses_provider'), [
@@ -34,15 +40,20 @@ def test_explicit_business_information_bypasses_inference(agent, monkeypatch, me
 def test_availability_and_grounded_mixed_requests(agent, monkeypatch, message, uses_provider):
     calls = []
 
-    def classify(text, provider):
+    def classify(text, provider, **kwargs):
         calls.append((text, provider))
-        return {'intent': 'book'}
+        actions = []
+        if 'abrem' in text.lower():
+            actions.append({'kind': 'business_info', 'topic': 'hours', 'day': '2026-11-28'})
+        actions.append({'kind': 'availability', 'service': 'corte', 'professional': 'Pedro',
+                        'day': '2026-11-28', 'time': '18:00'})
+        return TurnPlan(actions=actions)
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     state = {'service': 'corte', 'professional': 'Pedro'}
     reply = agent.reply('synthetic-customer', message, state)
-    assert calls == ([(message, 'ollama')] if uses_provider else [])
-    if not uses_provider:
+    assert calls == [(message, 'ollama')]
+    if 'Vocês abrem' in message:
         assert 'Sim. Atendemos' in reply
     assert 'Confirmar Corte de cabelo com Pedro' in reply
     assert '2026-11-28 às 18:00' in reply
@@ -52,11 +63,12 @@ def test_availability_and_grounded_mixed_requests(agent, monkeypatch, message, u
 def test_indirect_service_request_still_uses_provider(agent, monkeypatch):
     calls = []
 
-    def classify(text, provider):
+    def classify(text, provider, **kwargs):
         calls.append((text, provider))
-        return {'intent': 'book', 'service': 'barba'}
+        return TurnPlan(actions=[{'kind': 'book', 'service': 'barba', 'day': '2026-11-28',
+                                  'time': '18:00', 'professional': 'Pedro'}])
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     message = 'Quero aparar os pelos do rosto no sábado às 18h com Pedro'
     reply = agent.reply('synthetic-customer', message, {})
     assert calls == [(message, 'ollama')]

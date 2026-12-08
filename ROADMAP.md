@@ -1,6 +1,8 @@
-# Barber AI roadmap
+# AtendeFlow roadmap
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
+
+See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
 
 ## 1. Local MVP and validation
 
@@ -20,6 +22,10 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
 - [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
 - [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
+- [x] Replace ordinary single-intent classification with a bounded, validated multi-action TurnPlan and allowlisted business tools. Keep deterministic response composition, current-turn authorization, and confirmation controls.
+- [x] Fix TurnPlan draft recovery and appointment lookup authorization. Benchmark model output and replay it independently against synthetic SQLite state. [Evaluation evidence](docs/knowledge-base/ai-evaluation.md)
+- [x] Fix conversation operation integrity and deterministic replies. Offline replay verified that mixed informational turns leave no stray draft and a subsequent confirmed reschedule preserves the original appointment ID. Fit optional history within the existing planner input bound. [Application follow-up](docs/knowledge-base/ai-evaluation.md#application-integrity-follow-up)
+- [ ] Complete the grounded response composition readiness gate. The earlier hosted revalidation passed the history-enabled reschedule and short-list follow-ups. The compact ten-slot web context and its follow-ups pass scripted replay. Revalidate the normal web sequence with the hosted provider after budget approval. [Planner evidence](docs/knowledge-base/ai-evaluation.md#ten-slot-planner-context)
 
 ## 3. Product experience
 
