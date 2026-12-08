@@ -62,6 +62,18 @@ def seed_transfer_data(connect, schema):
             INSERT INTO {} (id, session_id, request_id, phone_number_id, recipient_kind, recipient, reply, ready_at, claim_token)
             VALUES (49, 'synthetic-session', 'request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Olá', 21, 'claim')
         """).format(sql.Identifier(schema, 'whatsapp_outbox')))
+        db.execute(sql.SQL("""
+            INSERT INTO {} (id, outbox_id, phone_number_id, callback_token, meta_message_id,
+                            delivery_state, provider_at, updated_at)
+            VALUES (51, 49, 'synthetic-phone', 'synthetic-callback-token', 'wamid.synthetic-status',
+                    'read', 12345, 12346)
+        """).format(sql.Identifier(schema, 'whatsapp_delivery_attempts')))
+        db.execute(sql.SQL("""
+            INSERT INTO {} (id, phone_number_id, message_id, session_id, request_id,
+                message_type, payload, recipient_kind, recipient, attempts, ready_at, created_at, updated_at)
+            VALUES (50, '123456', 'wamid.synthetic', 'wa:synthetic', 'inbound-request',
+                'text', 'Quanto custa o corte?', 'phone', '5511999999999', 1, 130, 100, 115)
+        """).format(sql.Identifier(schema, 'whatsapp_inbox')))
 
 
 def test_copy_preserves_all_application_rows_types_and_identity_sequences(transfer_schemas):
@@ -76,7 +88,8 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
         connect(), connect(), source_schema=source_schema, target_schema=target_schema,
     ) == {
         'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1,
-        'handoff_requests': 1, 'chat_history': 1, 'whatsapp_outbox': 1,
+        'handoff_requests': 1, 'chat_history': 1, 'whatsapp_outbox': 1, 'whatsapp_inbox': 1,
+        'whatsapp_delivery_attempts': 1,
     }
 
     with connect() as db:
@@ -174,7 +187,8 @@ def test_transfer_failure_rolls_back_rows_already_copied(transfer_schemas):
         copy_schema_rows(connect(), connect(), source_schema=source_schema, target_schema=target_schema)
 
     with connect() as db:
-        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history', 'whatsapp_outbox'):
+        for table in ('appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history',
+                      'whatsapp_outbox', 'whatsapp_inbox', 'whatsapp_delivery_attempts'):
             assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(
                 sql.Identifier(target_schema, table),
             )).fetchone() == (0,)

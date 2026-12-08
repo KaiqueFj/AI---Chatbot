@@ -1,14 +1,16 @@
-"""Validate signed Meta WhatsApp text notifications before routing them to a shop."""
+"""Validate signed WhatsApp text messages and delivery updates for the configured shop."""
 
+import json
 import re
-from dataclasses import dataclass, field
-from functools import partial
+from dataclasses import dataclass
 from hmac import compare_digest, digest
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
 from .conversation import ConversationStore
+from .whatsapp_delivery import META_MESSAGE_ID_PATTERN, DeliveryEvent, record_delivery
+from .whatsapp_inbox import InboundMessage, WhatsAppInbox
 from .whatsapp_outbox import RecipientKind, WhatsAppOutbox
 
 
@@ -18,7 +20,19 @@ PhoneNumberId = Annotated[str, StringConstraints(pattern=PHONE_NUMBER_ID_PATTERN
 SenderPhone = Annotated[str, StringConstraints(pattern=r'^[1-9][0-9]{5,14}$')]
 BusinessScopedId = Annotated[str, StringConstraints(pattern=r'^[A-Za-z0-9._-]{1,128}$')]
 MessageId = Annotated[str, StringConstraints(pattern=r'^[A-Za-z0-9._+=/-]{1,256}$')]
+MetaMessageId = Annotated[str, StringConstraints(pattern=META_MESSAGE_ID_PATTERN)]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+def _epoch_seconds(value: object) -> int:
+    if type(value) is int:
+        return value
+    if isinstance(value, str) and re.fullmatch(r'[0-9]{1,12}', value):
+        return int(value)
+    raise ValueError('Invalid WhatsApp timestamp.')
+
+
+Timestamp = Annotated[int, Field(ge=1, le=253402300799), BeforeValidator(_epoch_seconds)]
 
 
 class WebhookAuthenticationError(ValueError):
@@ -50,10 +64,15 @@ class Destination(BaseModel):
 class MessageChange(BaseModel):
     metadata: Destination
     messages: list[dict[str, object]] = Field(default_factory=list)
+    statuses: list[dict[str, object]] = Field(default_factory=list)
 
 
 class TextBody(BaseModel):
     body: Text
+
+
+class TextContext(BaseModel):
+    id: MetaMessageId | None = Field(default=None, repr=False)
 
 
 class TextMessage(BaseModel):
@@ -61,14 +80,24 @@ class TextMessage(BaseModel):
     from_user_id: BusinessScopedId | None = Field(default=None, repr=False)
     from_phone: SenderPhone | None = Field(default=None, alias='from', repr=False)
     text: TextBody = Field(repr=False)
+    timestamp: Timestamp | None = None
+    context: TextContext | None = Field(default=None, repr=False)
+
+
+class StatusMessage(BaseModel):
+    id: MetaMessageId = Field(repr=False)
+    status: Literal['sent', 'delivered', 'read', 'failed']
+    timestamp: Timestamp
+    biz_opaque_callback_data: Annotated[str, StringConstraints(max_length=512)] | None = Field(
+        default=None, repr=False,
+    )
 
 
 @dataclass(frozen=True)
-class WhatsAppReply:
-    recipient: str = field(repr=False)
-    recipient_kind: RecipientKind
-    message_id: str = field(repr=False)
-    text: str = field(repr=False)
+class WebhookReceipt:
+    accepted: int
+    duplicates: int
+    delivery_states: tuple[str, ...] = ()
 
 
 class WhatsAppWebhook:
@@ -79,7 +108,7 @@ class WhatsAppWebhook:
         if (not app_secret or not verify_token or len(identity_key) < 32
                 or not re.fullmatch(PHONE_NUMBER_ID_PATTERN, phone_number_id)):
             raise ValueError('Invalid WhatsApp webhook configuration.')
-        self.conversations = conversations
+        self.inbox = WhatsAppInbox(conversations, phone_number_id)
         self.outbox = WhatsAppOutbox(conversations.store)
         self.app_secret = app_secret
         self.verify_token = verify_token.encode()
@@ -92,8 +121,8 @@ class WhatsAppWebhook:
             raise WebhookAuthenticationError('Invalid WhatsApp webhook verification.')
         return challenge
 
-    def receive(self, body: bytes, signature: str | None) -> list[WhatsAppReply]:
-        """Queue replies and return a preview for the local rehearsal."""
+    def receive(self, body: bytes, signature: str | None) -> WebhookReceipt:
+        """Verify the complete notification and commit its supported inbound messages."""
         if len(body) > MAX_WEBHOOK_BYTES:
             raise WebhookPayloadError('WhatsApp webhook payload is too large.')
         if signature is None or not re.fullmatch(r'sha256=[0-9a-fA-F]{64}', signature):
@@ -102,26 +131,40 @@ class WhatsAppWebhook:
         if not compare_digest(bytes.fromhex(signature[7:]), expected):
             raise WebhookAuthenticationError('Invalid WhatsApp webhook signature.')
 
-        messages = self._validated_messages(body)
-        replies = []
-        for message, recipient, kind in messages:
-            scoped_id = f'{self.phone_number_id}\0{kind}\0{recipient}'.encode()
+        inbound, statuses = self._validated_events(body)
+        messages = []
+        for message, sender, sender_kind in inbound:
+            scoped_id = f'{self.phone_number_id}\0{sender_kind}\0{sender}'.encode()
             session_id = 'wa:' + digest(self.identity_key, scoped_id, 'sha256').hex()
             request_id = digest(self.identity_key, f'wamid\0{message.id}'.encode(), 'sha256').hex()
-            persist_reply = partial(
-                self.outbox.enqueue, session_id=session_id, request_id=request_id,
-                phone_number_id=self.phone_number_id, recipient_kind=kind, recipient=recipient,
+            recipient_kind: RecipientKind = 'phone' if message.from_phone is not None else sender_kind
+            recipient = message.from_phone or sender
+            reply_to = message.context.id if message.context is not None else None
+            message_type, payload = (
+                ('text_reply', json.dumps((message.text.body, reply_to), ensure_ascii=False))
+                if reply_to is not None else ('text', message.text.body)
             )
-            result = self.conversations.process_turn(
-                session_id, message.text.body, request_id,
-                persist_reply=persist_reply,
-            )
-            if not result.replayed:
-                replies.append(WhatsAppReply(recipient, kind, message.id, result.text))
-        return replies
+            messages.append(InboundMessage(
+                message.id, session_id, request_id, message_type, payload, recipient_kind, recipient,
+                message.timestamp,
+            ))
+        if not statuses:
+            accepted = self.inbox.enqueue(messages)
+            return WebhookReceipt(accepted, len(messages) - accepted)
+        states = []
+        with self.outbox.store.connect(write=True) as db:
+            accepted = self.inbox.enqueue(messages, db=db)
+            now = int(self.outbox.clock())
+            for event in statuses:
+                if state := record_delivery(db, self.phone_number_id, event, now):
+                    states.append(state)
+        return WebhookReceipt(accepted, len(messages) - accepted, tuple(states))
 
-    def _validated_messages(self, body: bytes) -> list[tuple[TextMessage, str, RecipientKind]]:
+    def _validated_events(
+        self, body: bytes,
+    ) -> tuple[list[tuple[TextMessage, str, RecipientKind]], list[DeliveryEvent]]:
         messages = []
+        statuses = []
         try:
             notification = Notification.model_validate_json(body)
             for entry in notification.entry:
@@ -131,6 +174,14 @@ class WhatsAppWebhook:
                     value = MessageChange.model_validate(change.value)
                     if value.metadata.phone_number_id != self.phone_number_id:
                         continue
+                    for raw in value.statuses:
+                        try:
+                            status = StatusMessage.model_validate(raw)
+                        except ValidationError:
+                            continue
+                        statuses.append(DeliveryEvent(
+                            status.id, status.status, status.timestamp, status.biz_opaque_callback_data,
+                        ))
                     for raw in value.messages:
                         if not isinstance(raw.get('type'), str):
                             raise WebhookPayloadError('Invalid WhatsApp message type.')
@@ -145,4 +196,4 @@ class WhatsAppWebhook:
                             raise WebhookPayloadError('Missing WhatsApp message sender.')
         except ValidationError:
             raise WebhookPayloadError('Invalid WhatsApp webhook payload.') from None
-        return messages
+        return messages, statuses

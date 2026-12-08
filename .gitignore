@@ -13,3 +13,4 @@ data/
 *.sqlite3
 *.sqlite3-*
 /config.toml
+/docs/knowledge-base/.obsidian/

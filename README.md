@@ -38,3 +38,5 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 Open [the local chat and agenda](http://127.0.0.1:8000) and ask `Quais são os preços?`. The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
 
 Run the offline tests with `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`. The [local development guide](docs/LOCAL_DEVELOPMENT.md) has example conversations. The [roadmap](ROADMAP.md) tracks development and release checks.
+
+The [engineering knowledge base](docs/knowledge-base/index.md) links architecture, decisions, evaluation evidence, runbooks, and session handoffs.

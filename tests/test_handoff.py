@@ -48,16 +48,18 @@ def test_model_cannot_queue_and_explicit_request_skips_provider(tmp_path, monkey
         calls.append(message)
         return {'intent': 'handoff'}
 
-    monkeypatch.setattr('app.agent.parse_ai', infer)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda message, mode, **context: TurnPlan(actions=[{'kind': 'clarify'}]))
     customer = str(uuid4())
     with local(create_app(tmp_path / 'model.db', 'ollama')) as client:
         text = 'não quero falar com um atendente'
         reply = send(client, customer, text).json()['reply']
-        assert 'Quer atendimento humano?' in reply
-        assert calls == [text]
+        assert 'explicar melhor' in reply
+        assert calls == []
         assert client.get('/api/handoffs').json()['requests'] == []
         assert 'Pedido #1 registrado' in send(client, customer, PHRASE).json()['reply']
-        assert calls == [text]
+        assert calls == []
 
 
 def test_handoff_clears_booking_proposal_and_rolls_back_with_receipt(tmp_path, monkeypatch):

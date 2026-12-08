@@ -45,11 +45,13 @@ def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
     connect, schema, runtime = postgres_runtime
     table = sql.Identifier(schema, 'schema_migrations')
     with connect() as db:
-        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 2').format(table))
+        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 4').format(table))
     with pytest.raises(SchemaNotReady, match='schema version is incompatible'):
         BookingStore(postgres_dsn=runtime, postgres_schema=schema)
     with connect() as db:
-        assert db.execute(sql.SQL('SELECT version FROM {}').format(table)).fetchall() == [(1,), (99,)]
+        assert db.execute(sql.SQL('SELECT version FROM {} ORDER BY version').format(table)).fetchall() == [
+            (1,), (2,), (3,), (99,),
+        ]
 
 
 @pytest.mark.parametrize(('password', 'message'), [
@@ -131,3 +133,36 @@ def test_refresh_grants_restores_outbox_access_for_existing_login(postgres_runti
         assert db.execute(sql.SQL('SELECT count(*) FROM {}').format(table)).fetchone() == (0,)
         with pytest.raises(InsufficientPrivilege):
             db.execute(sql.SQL('TRUNCATE {}').format(table))
+
+
+def test_refresh_grants_adds_inbox_access_without_destructive_privileges(postgres_runtime):
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import conninfo_to_dict
+    from psycopg.errors import InsufficientPrivilege
+
+    from app.postgres_roles import refresh_runtime_grants
+
+    connect, schema, runtime = postgres_runtime
+    role = conninfo_to_dict(runtime)['user']
+    table = sql.Identifier(schema, 'whatsapp_inbox')
+    sequence = sql.Identifier(schema, 'whatsapp_inbox_id_seq')
+    with connect() as db:
+        db.execute(sql.SQL('REVOKE ALL ON TABLE {} FROM {}').format(table, sql.Identifier(role)))
+        db.execute(sql.SQL('REVOKE ALL ON SEQUENCE {} FROM {}').format(sequence, sql.Identifier(role)))
+    with psycopg.connect(runtime, autocommit=True) as db:
+        with pytest.raises(InsufficientPrivilege):
+            db.execute(sql.SQL('SELECT id FROM {}').format(table))
+    with connect() as db:
+        refresh_runtime_grants(db, role=role, schema=schema)
+    with psycopg.connect(runtime, autocommit=True) as db:
+        row_id, = db.execute(sql.SQL("""
+            INSERT INTO {} (phone_number_id, message_id, session_id, request_id, message_type,
+                            ready_at, created_at, updated_at)
+            VALUES ('123456', 'wamid.test', 'session', 'request', 'text', 0, 0, 0)
+            RETURNING id
+        """).format(table)).fetchone()
+        assert db.execute(sql.SQL('UPDATE {} SET attempts = 1 WHERE id = %s').format(table), (row_id,)).rowcount == 1
+        for statement in ('DELETE FROM {}', 'TRUNCATE {}'):
+            with pytest.raises(InsufficientPrivilege):
+                db.execute(sql.SQL(statement).format(table))

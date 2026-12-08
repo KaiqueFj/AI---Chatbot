@@ -1,0 +1,66 @@
+---
+status: current
+category: architecture
+last_updated: 2026-12-07
+---
+
+# System architecture
+
+The local system is a modular monolith with two entry points. The browser API and single-shop WhatsApp service share the conversation and booking modules. The WhatsApp process has its own loopback listener and background workers. Both processes use the same shop configuration and database for a single-shop rehearsal.
+
+```mermaid
+flowchart LR
+    Browser["Browser chat and private dashboard"] --> Web["FastAPI browser app"]
+    Meta["Meta webhook events"] --> Ingress["WhatsApp webhook service"]
+    Ingress --> Inbox["Durable inbox"]
+    Inbox --> Worker["Inbound worker"]
+    Web --> Conversation["Conversation and session state"]
+    Worker --> Conversation
+    Conversation --> Agent["Agent and provider adapter"]
+    Agent --> Provider["Demo or configured AI provider"]
+    Agent --> Facts["Validated catalog and schedule"]
+    Conversation --> Booking["BookingStore"]
+    Conversation --> Data[("SQLite or PostgreSQL")]
+    Booking --> Data
+    Inbox --> Data
+    Conversation --> Outbox["Durable outbox"]
+    Outbox --> Data
+    Outbox --> Sender["Outbound worker"]
+    Sender --> MetaApi["Meta text API"]
+    Ingress --> Outbox
+```
+
+| Boundary | Responsibility and implementation |
+| --- | --- |
+| Browser | Resolve session or authenticated user, enforce access, expose chat and dashboard APIs. [Browser entry point](../../app/main.py) · [Local API guide](../LOCAL_DEVELOPMENT.md) |
+| WhatsApp | Validate signed events, scope sender identity to the shop, accept text into the inbox, and apply delivery status callbacks. The launcher uses one shop and one explicitly selected database. [Runtime](../../app/whatsapp_runtime.py) · [Webhook adapter](../../app/whatsapp_webhook.py) |
+| Conversation | Serialize same-session turns within the process, check keyed request receipts, and persist drafts and replies. WhatsApp supplies claim, confirmation, and delivery hooks. [Conversation store](../../app/conversation.py) |
+| Domain and data | Apply availability, ownership, and booking rules through BookingStore. Tenant-mounted browser rehearsals use separate PostgreSQL schemas and runtime roles. [Booking store](../../app/booking.py) · [Database and access configuration](../CONFIGURATION.md) |
+| Telemetry | Emit structured events and process-local metrics for API, inference, conversation, booking, and WhatsApp outcomes. [Observability guide](../OBSERVABILITY.md) |
+
+## Durable WhatsApp turn
+
+```mermaid
+sequenceDiagram
+    participant Meta
+    participant Webhook
+    participant Store
+    participant Inbound as Inbound worker
+    participant Outbound as Outbound worker
+    Meta->>Webhook: Signed text event
+    Webhook->>Store: Validate and durably accept inbox row
+    Webhook-->>Meta: Acknowledge after commit
+    Inbound->>Store: Claim next eligible turn
+    Note over Store,Inbound: Interpret message and validate the proposal or confirmation
+    Inbound->>Store: Commit turn, receipt, inbox completion, and outbox reply
+    Outbound->>Store: Claim outbound reply
+    Outbound->>Meta: Send text
+    Meta->>Webhook: Signed delivery status
+    Webhook->>Store: Correlate and update delivery state
+```
+
+Appointment writes require explicit confirmation, with WhatsApp confirmation tied to the current proposal. Replay and transaction guarantees are described in the [booking integrity ADR](decisions/0001-confirmed-transactional-bookings.md) and the [WhatsApp runtime ADR](decisions/0002-isolated-whatsapp-runtime.md).
+
+## In-progress AI change
+
+The working-tree TurnPlan path uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. Exact confirmations and protocol handling still use application rules. Hosted ingress and related production controls remain pending. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)

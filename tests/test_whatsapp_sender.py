@@ -84,6 +84,17 @@ def test_request_timeout_is_reported_without_its_private_details():
     assert TOKEN not in str(error.value)
 
 
+def test_retry_after_header_and_callback_data_are_preserved():
+    def handler(request):
+        assert json.loads(request.content)['biz_opaque_callback_data'] == 'test-callback'
+        return httpx.Response(429, headers={'Retry-After': '75'})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(MetaSendError) as error:
+            make_sender(client).send(Delivery(1, PHONE_ID, 'phone', '15550100001', 'Test reply.', 'test-callback'))
+    assert error.value.retry_after == 75
+
+
 def test_rejects_cross_business_or_invalid_pending_payload_before_request():
     valid = Delivery(1, PHONE_ID, 'phone', '15550100001', 'Test reply.')
 
@@ -117,30 +128,35 @@ def test_rate_limit_keeps_booking_confirmation_queued_until_meta_accepts(tmp_pat
     clock = 1000
     worker = WhatsAppOutbox(store, clock=lambda: clock)
     proposal = signed_message(secret, PHONE_ID, 'wamid.test-proposal', 'Quero corte amanhã às 10h com Pedro')
-    confirmation = signed_message(secret, PHONE_ID, 'wamid.test-confirmation', 'sim')
+    confirmation = signed_message(secret, PHONE_ID, 'wamid.test-confirmation', 'sim',
+                                  reply_to='wamid.synthetic-1')
     attempts = []
     statuses = iter((200, 429, 200))
 
     def mock_meta(request):
         attempts.append(json.loads(request.content))
         status = next(statuses)
-        return httpx.Response(status, json=ACCEPTED if status == 200 else {'error': {'code': 130429}})
+        payload = {'messages': [{'id': f'wamid.synthetic-{len(attempts)}'}]}
+        return httpx.Response(status, json=payload if status == 200 else {'error': {'code': 130429}})
 
     with httpx.Client(transport=httpx.MockTransport(mock_meta)) as client:
         sender = make_sender(client)
         webhook.receive(*proposal)
-        assert worker.dispatch_one(sender.send) == 'sent'
+        assert webhook.inbox.process_one() == 'completed'
+        assert worker.dispatch_one(sender.send) == 'accepted'
         assert store.list() == []
         webhook.receive(*confirmation)
+        assert webhook.inbox.process_one() == 'completed'
         assert worker.dispatch_one(sender.send) == 'retry'
         booked, = store.list()
-        assert webhook.receive(*confirmation) == []
+        assert webhook.receive(*confirmation).duplicates == 1
         assert worker.dispatch_one(sender.send) == 'empty'
         clock += RETRY_SECONDS
         restarted = WhatsAppOutbox(BookingStore(store.path), clock=lambda: clock)
-        assert restarted.dispatch_one(sender.send) == 'sent'
+        assert restarted.dispatch_one(sender.send) == 'accepted'
         assert restarted.dispatch_one(sender.send) == 'empty'
 
+    assert attempts[1].pop('biz_opaque_callback_data') != attempts[2].pop('biz_opaque_callback_data')
     assert attempts[1] == attempts[2]
     assert 'Agendamento confirmado' in attempts[2]['text']['body']
     assert store.list() == [booked]

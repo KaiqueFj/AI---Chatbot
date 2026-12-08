@@ -70,8 +70,8 @@ def local_client(app):
     return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
-def post(client, message_id, text, phone_number_id=PHONE_ID):
-    body, signature = signed_message(APP_SECRET.encode(), phone_number_id, message_id, text)
+def post(client, message_id, text, phone_number_id=PHONE_ID, *, reply_to=None):
+    body, signature = signed_message(APP_SECRET.encode(), phone_number_id, message_id, text, reply_to=reply_to)
     return client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
 
 
@@ -100,7 +100,7 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
         sends.append(json.loads(request.content)['text']['body'])
         if len(sends) == 2:
             return httpx.Response(400, json={'error': {'code': 131047}})
-        return httpx.Response(200, json={'messages': [{'id': 'wamid.synthetic-runtime-accepted'}]})
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-runtime-{len(sends)}'}]})
 
     secrets = repr(WhatsAppSettings.from_environment())
     assert all(value not in secrets for value in (APP_SECRET, ACCESS_TOKEN, VERIFY_TOKEN))
@@ -121,15 +121,20 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
             assert post(webhook, 'wamid.request', 'Quero combo premium amanhã às 10h com Pedro').status_code == 200
             wait_until(lambda: len(sends) == 1)
             assert 'R$ 80 (60 min)' in sends[0]
+            assert sends[0].startswith('Olá! Vou cuidar do seu atendimento na Barbearia Ponto Certo.')
+            assert 'terça-feira, 04/06 às 10:00' in sends[0]
+            assert '2030-06-04' not in sends[0]
+            assert post(webhook, 'wamid.request', 'Quero combo premium amanhã às 10h com Pedro').status_code == 200
             assert dashboard.get('/api/appointments', headers=admin).json() == {'appointments': []}
-            assert post(webhook, 'wamid.confirm', 'sim').status_code == 200
-            booking, = dashboard.get('/api/appointments', headers=admin).json()['appointments']
-            assert (booking['service'], booking['price'], booking['status']) == ('corte_barba_sobrancelha', 80, 'confirmed')
+            wait_until(lambda: recorded_submission(store, 'wamid.synthetic-runtime-1'))
+            assert post(webhook, 'wamid.confirm', 'sim', reply_to='wamid.synthetic-runtime-1').status_code == 200
 
             def held():
                 return dashboard.get('/api/admin/whatsapp-held', headers=admin).json()['total']
 
             wait_until(lambda: held() == 1)
+            booking, = dashboard.get('/api/appointments', headers=admin).json()['appointments']
+            assert (booking['service'], booking['price'], booking['status']) == ('corte_barba_sobrancelha', 80, 'confirmed')
             assert dashboard.get('/api/admin/whatsapp-held').status_code == 401
 
         with local_client(create_app(transport=httpx.MockTransport(mock_meta))) as restarted:
@@ -143,3 +148,63 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
     with store.connect() as db:
         untouched = db.execute("SELECT ready_at FROM whatsapp_outbox WHERE session_id = 'other-phone'").fetchone()
     assert untouched is not None and untouched['ready_at'] == 0
+
+
+def recorded_submission(store, provider_id):
+    with store.connect() as db:
+        return db.execute('SELECT 1 FROM whatsapp_delivery_attempts WHERE meta_message_id = ?',
+                          (provider_id,)).fetchone() is not None
+
+
+def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
+    replies = []
+
+    def mock_meta(request):
+        replies.append(json.loads(request.content)['text']['body'])
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.synthetic-format-{len(replies)}'}]})
+
+    store = BookingStore(runtime_env)
+    with local_client(create_app(transport=httpx.MockTransport(mock_meta))) as webhook:
+        def send(text):
+            count = len(replies)
+            reply_to = f'wamid.synthetic-format-{count}' if text == 'sim' else None
+            if reply_to:
+                wait_until(lambda: recorded_submission(store, reply_to))
+            assert post(webhook, f'wamid.format-{count}', text, reply_to=reply_to).status_code == 200
+            wait_until(lambda: len(replies) == count + 1)
+            return replies[-1]
+
+        greeting = send('Olá')
+        assert greeting == 'Olá! Vou cuidar do seu atendimento na Barbearia Ponto Certo. Como posso ajudar hoje?'
+        services = send('Quais serviços vocês oferecem?')
+        assert '*Serviços*\n- Corte de cabelo: R$ 45' in services
+        assert '*Profissionais*\n- Pedro\n- Lucas' in services
+        assert 'Vou cuidar do seu atendimento' not in services
+
+        availability = send('Quero corte amanhã')
+        assert '*Horários para terça-feira, 04/06*\n- 09:00 com Pedro' in availability
+        assert '*Profissionais disponíveis*\n- Pedro\n- Lucas' in send('10h')
+        proposal = send('10h com Pedro')
+        assert 'terça-feira, 04/06 às 10:00' in proposal and 'Responda “sim”' in proposal
+        assert store.list() == []
+        booked = send('sim')
+        assert 'Agendamento de Corte de cabelo para terça-feira, 04/06 às 10:00.' in booked
+        assert '- Profissional: Pedro\n- Valor: R$ 45\n- Agendamento: #1' in booked
+        booking, = store.list()
+        assert booking['start_at'] == '2030-06-04T10:00:00'
+
+        assert 'terça-feira, 04/06' in send('reagendar #1')
+        move = send('quarta às 11h com Lucas')
+        assert 'quarta-feira, 05/06 às 11:00' in move
+        assert store.list() == [booking]
+        assert 'quarta-feira, 05/06 às 11:00' in send('sim')
+        changed, = store.list()
+        assert changed['id'] == booking['id'] and changed['start_at'] == '2030-06-05T11:00:00'
+
+        listing = send('Meus agendamentos')
+        assert '*Seus agendamentos*\n- #1' in listing and 'quarta-feira, 05/06' in listing
+        assert 'quarta-feira, 05/06' in send('Cancelar #1')
+        assert store.list() == [changed]
+        assert 'cancelei seu horário' in send('sim')
+        cancelled, = store.list()
+        assert cancelled['id'] == booking['id'] and cancelled['status'] == 'cancelled'

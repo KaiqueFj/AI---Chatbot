@@ -46,6 +46,20 @@ def test_empty_or_unset_admin_token_disables_admin_gate(tmp_path, monkeypatch, t
         assert client.get('/api/admin/access').status_code == 204
 
 
+@pytest.mark.parametrize('path', ['/api/appointments', '/metrics'])
+@pytest.mark.parametrize(('base_url', 'peer', 'origin'), [
+    ('http://127.0.0.1', '192.0.2.1', None),
+    ('http://dashboard.example', '127.0.0.1', None),
+    ('http://127.0.0.1', '127.0.0.1', 'https://untrusted.example'),
+])
+def test_demo_admin_reads_require_loopback_and_same_origin(tmp_path, monkeypatch, path, base_url, peer, origin):
+    app = make_app(tmp_path, monkeypatch, '')
+    headers = {'Origin': origin} if origin is not None else None
+    with TestClient(app, base_url=base_url, client=(peer, 50000)) as client:
+        response = client.get(path, headers=headers)
+    assert response.status_code == 403
+
+
 @pytest.mark.parametrize('length', [32, 128])
 def test_url_safe_token_boundaries_enable_admin_gate(tmp_path, monkeypatch, length):
     token = 'a' * length

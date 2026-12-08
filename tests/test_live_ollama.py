@@ -44,7 +44,9 @@ def live_environment(pytestconfig, monkeypatch, tmp_path):
 
 
 def live_sender(client, session_id, calls):
-    def send(message, expected, *, provider=True, request_id=None):
+    def send(message, expected, *, provider=None, request_id=None):
+        if provider is None:
+            provider = message.strip().casefold() != 'sim'
         call_count = len(calls)
         response = client.post('/api/chat', json={
             'session_id': session_id, 'message': message, 'request_id': request_id or str(uuid4()),
@@ -64,23 +66,23 @@ def test_live_ollama_portuguese_booking_and_cancellation(live_environment):
     with TestClient(create_app(path, 'ollama')) as client:
         send = live_sender(client, session_id, calls)
 
-        send('qnt fica corte?', 'Corte de cabelo: R$ 45', provider=False)
+        send('qnt fica corte?', 'Corte de cabelo: R$ 45')
         send('opa, tem horário amanhã dps das 18h?', 'Qual serviço deseja')
         request_id = str(uuid4())
-        original_reply = send('queria aparar os pelos do rosto', '18:00 com Pedro', request_id=request_id)
+        original_reply = send('queria aparar os pelos do rosto', '18:30 com Pedro', request_id=request_id)
         assert send(
-            'queria aparar os pelos do rosto', '18:00 com Pedro', provider=False, request_id=request_id,
+            'queria aparar os pelos do rosto', '18:30 com Pedro', provider=False, request_id=request_id,
         ) == original_reply
-        send('na vdd quero sexta', '18:00 com Pedro', provider=False)
-        send('o primeiro horário tá bom', 'Confirmar Barba com Lucas no dia 2026-11-27 às 18:00', provider=False)
-        alternatives = send('esse horário não vai dar', '18:30 com Lucas', provider=False)
-        assert '18:00 com Lucas' not in alternatives
-        send('sim', 'Ainda não há', provider=False)
+        send('na vdd quero sexta', '18:30 com Pedro')
+        send('o primeiro horário tá bom', 'Confirmar Barba com Lucas no dia 2026-11-27 às 18:30')
+        alternatives = send('esse horário não vai dar', '19:00 com Lucas')
+        assert '18:30 com Lucas' not in alternatives
+        send('sim', 'Ainda não há')
         assert store.list() == []
         send('sete e meia da noite com Pedro', 'Confirmar Barba com Pedro no dia 2026-11-27 às 19:30')
         assert store.list() == []
-        send('sim', 'Agendamento confirmado', provider=False)
-        send('sim', 'Ainda não há', provider=False)
+        send('sim', 'Agendamento confirmado')
+        send('sim', 'Ainda não há')
         appointment, = store.list()
         assert appointment['service'] == 'barba'
         assert appointment['professional'] == 'Pedro'
@@ -88,7 +90,7 @@ def test_live_ollama_portuguese_booking_and_cancellation(live_environment):
         assert appointment['status'] == 'confirmed'
         send(f"cancela meu horário #{appointment['id']}", 'Responda “sim”')
         assert store.list()[0]['status'] == 'confirmed'
-        send('sim', 'Agendamento cancelado', provider=False)
+        send('sim', 'Agendamento cancelado')
 
     cancelled, = BookingStore(path).list()
     assert cancelled['id'] == appointment['id']
@@ -104,28 +106,27 @@ def test_live_ollama_natural_follow_ups_reuse_only_the_previous_barber(live_envi
 
     with TestClient(create_app(path, 'ollama')) as client:
         send = live_sender(client, session_id, calls)
-        send('tem horário hj?', 'Qual serviço deseja', provider=False)
-        send('queria dar um trato no cabelo', '09:30 com Lucas', provider=False)
-        send('pode ser o primeiro horário', 'Confirmar Corte de cabelo com Lucas no dia 2026-11-23 às 09:30', provider=False)
-        send('na verdade prefiro sexta', '09:00 com Lucas', provider=False)
-        send('sim', 'Ainda não há', provider=False)
+        send('tem horário hj?', 'Qual serviço deseja')
+        send('queria dar um trato no cabelo', '09:30 com Lucas')
+        send('pode ser o primeiro horário', 'Confirmar Corte de cabelo com Lucas no dia 2026-11-23 às 09:30')
+        send('na verdade prefiro sexta', '09:00 com Lucas')
+        send('sim', 'Ainda não há')
         assert store.list(session_id) == [previous]
         send('sete e meia da noite com Pedro', 'Confirmar Corte de cabelo com Pedro no dia 2026-11-27 às 19:30')
-        send('tem algo mais cedo?', '09:00 com Pedro', provider=False)
-        send('qualquer barbeiro serve', '09:00 com Lucas', provider=False)
-        beard_options = send('esquece, quero só a barba', '09:00 com Lucas', provider=False)
+        send('tem algo mais cedo?', '09:00 com Pedro')
+        send('qualquer barbeiro serve', '09:00 com Lucas')
+        beard_options = send('esquece, quero só a barba', '09:00 com Lucas')
         assert 'Responda “sim”' not in beard_options
         assert store.list(session_id) == [previous]
         send(
-            'pode ser o primeiro horário', 'Confirmar Barba com Lucas no dia 2026-11-27 às 09:00', provider=False,
+            'pode ser o primeiro horário', 'Confirmar Barba com Lucas no dia 2026-11-27 às 09:00',
         )
         send(
             'pode ser com o mesmo da última vez?',
             'Confirmar Barba com Pedro no dia 2026-11-27 às 09:00',
-            provider=False,
         )
         assert store.list(session_id) == [previous]
-        send('sim', 'Agendamento confirmado', provider=False)
+        send('sim', 'Agendamento confirmado')
 
     past, scheduled = store.list(session_id)
     assert past == previous

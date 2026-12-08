@@ -12,10 +12,10 @@ from .booking import BookingStore
 from .database import DatabaseConnection
 from .handoff import HandoffStore
 from .history import ConversationHistory
-from .telemetry import booking_transaction, bypass, conversation_event, state_transition, turn_result
+from .telemetry import booking_transaction, bypass, confirmation_result, conversation_event, state_transition, turn_result
 
 
-DraftState = dict[str, str | int | bool | list[dict[str, str]]]
+DraftState = dict[str, str | int | bool | dict | list[dict[str, str]]]
 
 
 class ChatConflict(ValueError):
@@ -68,8 +68,10 @@ class ConversationStore:
     def process_turn(
         self, session_id: str, message: str, request_id: str | None, *,
         persist_reply: Callable[[DatabaseConnection, str], None] | None = None,
+        guard_write: Callable[[DatabaseConnection], None] | None = None,
+        confirmation_guard: Callable[[DatabaseConnection, str], bool] | None = None,
     ) -> ConversationReply:
-        if persist_reply is not None and request_id is None:
+        if (persist_reply is not None or confirmation_guard is not None) and request_id is None:
             raise ValueError('Persisting a delivery requires a request ID.')
         started = perf_counter()
         outcome = 'storage_error'
@@ -84,17 +86,27 @@ class ConversationStore:
                         outcome = 'replay'
                         return self.replay(cached)
 
+                planner_state: DraftState | None = None
                 try:
-                    parsed = self.agent.interpret(message)
+                    with self.store.connect() as db:
+                        planner_state = self.load(db, session_id)
+                        planner_history = (ConversationHistory.read(db, session_id)
+                                           if self.history_enabled else [])
+                    if self.agent.mode in {'ollama', 'openai'}:
+                        parsed = self.agent.interpret(message, history=planner_history, state=planner_state)
+                    else:
+                        parsed = self.agent.interpret(message)
                 except Exception:
                     with self.store.connect(write=True) as db:
                         cached = self.receipt(db, session_id, request_id, message_hash)
                         if cached is not None:
                             outcome = 'replay'
                             return self.replay(cached)
+                        if guard_write is not None:
+                            guard_write(db)
                         prior = self.load(db, session_id)
-                        state = prior.copy()
-                        self.agent.disarm(state)
+                        # A failed turn cannot leave superseded terms or discard a newer draft.
+                        state = {} if prior == planner_state else prior
                         recovered = state != prior
                         if recovered:
                             self.save(db, session_id, state)
@@ -110,15 +122,30 @@ class ConversationStore:
                     if cached is not None:
                         outcome = 'replay'
                         return self.replay(cached)
+                    if guard_write is not None:
+                        guard_write(db)
                     prior = self.load(db, session_id)
                     state = prior.copy()
-                    if parsed['intent'] == 'handoff':
+                    stale_plan = False
+                    if (self.agent.mode in {'ollama', 'openai'} and planner_state is not None
+                            and prior != planner_state):
+                        # Cross-process state changed while inference was in flight: never execute its stale plan.
+                        stale_plan = True
+                        conversation_event('stale_plan')
+                    if stale_plan:
+                        reply = 'A conversa foi atualizada enquanto eu preparava a resposta. Pode repetir seu pedido?'
+                    elif parsed['intent'] == 'handoff':
                         state.clear()
                         ticket_id = self.handoffs.request(db, session_id)
                         reply = f'Pedido #{ticket_id} registrado na fila local de atendimento.'
                     else:
-                        reply = self.agent.apply(session_id, parsed, state, db=db)
-                    if state != prior:
+                        reply = self._apply_turn(db, session_id, request_id, parsed, state, confirmation_guard)
+                    if (request_id is not None and self.agent.whatsapp_format and parsed['intent'] != 'greeting'
+                            and (greeting := self.agent.greeting) is not None
+                            and db.execute('SELECT 1 FROM chat_receipts WHERE session_id=? LIMIT 1',
+                                           (session_id,)).fetchone() is None):
+                        reply = f'{greeting}\n\n{reply}'
+                    if not stale_plan and state != prior:
                         self.save(db, session_id, state)
                     if self.history_enabled:
                         ConversationHistory.record(db, session_id, message, reply)
@@ -140,6 +167,29 @@ class ConversationStore:
             raise
         finally:
             turn_result(outcome, perf_counter() - started)
+
+    def _apply_turn(
+        self, db: DatabaseConnection, session_id: str, request_id: str | None, parsed: dict, state: DraftState,
+        confirmation_guard: Callable[[DatabaseConnection, str], bool] | None,
+    ) -> str:
+        pending = state.get('pending_book') or state.get('pending_cancel')
+        if confirmation_guard is not None and parsed['intent'] == 'confirm' and pending:
+            proposal = state.get('proposal_request_id')
+            if not isinstance(proposal, str):
+                self.agent.disarm(state)
+                confirmation_result('rejected')
+                return 'Peça uma nova proposta antes de confirmar.'
+            if not parsed.get('move_confirmation') or not confirmation_guard(db, proposal):
+                confirmation_result('rejected')
+                return 'Para confirmar, use a opção Responder na proposta atual e escreva “sim”.'
+
+        reply = self.agent.apply(session_id, parsed, state, db=db)
+        if confirmation_guard is not None:
+            if not (state.get('pending_book') or state.get('pending_cancel')):
+                state.pop('proposal_request_id', None)
+            elif parsed['intent'] != 'confirm' and request_id is not None:
+                state['proposal_request_id'] = request_id
+        return reply
 
     @staticmethod
     def replay(reply: str) -> ConversationReply:

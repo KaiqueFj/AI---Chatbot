@@ -2,7 +2,6 @@ from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import pytest
-from fastapi.testclient import TestClient
 from app.booking import BookingStore, BookingError, now
 from app.main import create_app
 from app.agent import Agent
@@ -40,8 +39,8 @@ def test_cancel_ownership(store,day):
     store.cancel('a',a['id'])
     assert store.book('b','corte',day,'Pedro','10:00')['status']=='confirmed'
 
-def test_chat_http(tmp_path,day):
-    client=TestClient(create_app(tmp_path/'http.db','demo')); sid=str(uuid4())
+def test_chat_http(tmp_path,day, local_client):
+    client=local_client(create_app(tmp_path/'http.db','demo')); sid=str(uuid4())
     def send(message):
         r=client.post('/api/chat',json={'session_id':sid,'message':message}); assert r.status_code==200; return r.json()['reply']
     assert 'R$ 45' in send('Quais são os preços?')
@@ -118,19 +117,18 @@ def test_invalid_provider_payload(payload):
 
 
 def test_explicit_price_uses_catalog_in_ollama_mode(store, monkeypatch):
-    def unexpected_provider_call(*args):
-        pytest.fail('Explicit price lookup should use the local catalog')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_provider_call)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     reply = Agent(store, 'ollama').reply('synthetic', 'qnt fica cabelo e barba?', {})
     assert 'Cabelo e barba: R$ 70' in reply
 
 
 def test_ollama_partial_turn_preserves_earlier_booking_details(store, day, monkeypatch):
-    monkeypatch.setattr(
-        'app.agent.parse_ai',
-        lambda *args: {'intent': 'book', 'service': 'corte', 'day': '2099-01-01', 'time': '17:00'},
-    )
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan', lambda *args, **kwargs: TurnPlan(actions=[
+        {'kind': 'book', 'service': 'corte', 'day': '2099-01-01', 'time': '17:00'},
+    ]))
     state = {'service': 'combo', 'day': day}
     reply = Agent(store, 'ollama').reply('synthetic', '19h com Pedro', state)
     assert 'Confirmar Cabelo e barba com Pedro' in reply

@@ -25,14 +25,15 @@ def test_concurrent_migrations_initialize_one_version_and_preserve_records(postg
 
     with ThreadPoolExecutor(max_workers=2) as workers:
         actions = [workers.submit(initialize) for _ in range(2)]
-        assert [action.result() for action in actions] == [2, 2]
+        assert [action.result() for action in actions] == [4, 4]
 
     with connect() as db:
         set_schema(db, schema)
-        assert versions(db) == [(1,), (2,)]
+        assert versions(db) == [(1,), (2,), (3,), (4,)]
         tables = db.execute('SELECT tablename FROM pg_tables WHERE schemaname = %s', (schema,)).fetchall()
         assert {row[0] for row in tables} == {
-            'schema_migrations', 'appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history', 'whatsapp_outbox',
+            'schema_migrations', 'appointments', 'chat_drafts', 'chat_receipts', 'handoff_requests', 'chat_history',
+            'whatsapp_outbox', 'whatsapp_inbox', 'whatsapp_delivery_attempts',
         }
         appointment_id, = db.execute("""
             INSERT INTO appointments(customer_id, service, professional, start_at, end_at, price)
@@ -44,7 +45,7 @@ def test_concurrent_migrations_initialize_one_version_and_preserve_records(postg
             VALUES ('synthetic', 'request', 'hash', 'confirmed') RETURNING created_at
         """).fetchone()
         assert receipt_at.tzinfo is not None
-        assert migrate(db, schema) == 2
+        assert migrate(db, schema) == 4
         assert db.execute('SELECT id, start_at, price FROM appointments').fetchall() == [
             (appointment_id, datetime(2030, 6, 7, 10), 75),
         ]
@@ -68,8 +69,34 @@ def test_failed_migration_rolls_back_ddl_and_version(postgres, monkeypatch):
             postgres_migrations.migrate(db, schema)
 
         set_schema(db, schema)
-        assert versions(db) == [(1,), (2,)]
+        assert versions(db) == [(1,), (2,), (3,), (4,)]
         assert db.execute("SELECT to_regclass('synthetic_probe')").fetchone() == (None,)
+
+
+@pytest.mark.parametrize('previous_version', [2, 3])
+def test_upgrade_preserves_receipt_and_outbox(postgres, monkeypatch, previous_version):
+    from app import postgres_migrations
+
+    connect, schema, _ = postgres
+    with connect() as db:
+        with monkeypatch.context() as patch:
+            patch.setattr(postgres_migrations, 'MIGRATIONS', postgres_migrations.MIGRATIONS[:previous_version])
+            assert postgres_migrations.migrate(db, schema) == previous_version
+        set_schema(db, schema)
+        db.execute("""
+            INSERT INTO chat_receipts (session_id, request_id, message_hash, reply)
+            VALUES ('session', 'request', 'hash', 'confirmed')
+        """)
+        db.execute("""
+            INSERT INTO whatsapp_outbox (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
+            VALUES ('session', 'request', '123456', 'phone', '5511999999999', 'confirmed')
+        """)
+
+        assert postgres_migrations.migrate(db, schema) == 4
+        assert versions(db) == [(1,), (2,), (3,), (4,)]
+        assert db.execute('SELECT COUNT(*) FROM whatsapp_inbox').fetchone() == (0,)
+        assert db.execute('SELECT request_id, reply FROM chat_receipts').fetchall() == [('request', 'confirmed')]
+        assert db.execute('SELECT request_id, reply FROM whatsapp_outbox').fetchall() == [('request', 'confirmed')]
 
 
 def test_schema_rejects_duplicate_receipts_and_open_handoffs(postgres):
@@ -103,7 +130,7 @@ def test_newer_schema_version_is_rejected(postgres):
     with connect() as db:
         migrate(db, schema)
         set_schema(db, schema)
-        db.execute('INSERT INTO schema_migrations (version) VALUES (3)')
+        db.execute('INSERT INTO schema_migrations (version) VALUES (5)')
         with pytest.raises(ValueError, match='Unsupported PostgreSQL schema migration history'):
             migrate(db, schema)
-        assert versions(db) == [(1,), (2,), (3,)]
+        assert versions(db) == [(1,), (2,), (3,), (4,), (5,)]

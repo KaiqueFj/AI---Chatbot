@@ -1,10 +1,14 @@
 """Send one queued text reply through the WhatsApp Cloud Messages API."""
 
 import re
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from math import ceil
 
 import httpx
 
-from .whatsapp_outbox import Delivery, PermanentDeliveryError
+from .whatsapp_delivery import META_MESSAGE_ID_PATTERN
+from .whatsapp_outbox import Delivery, PermanentDeliveryError, RetryableDeliveryError
 
 
 GRAPH_URL = 'https://graph.facebook.com'
@@ -13,12 +17,32 @@ MAX_TEXT_LENGTH = 4096
 RETRYABLE_META_CODES = frozenset({4, 80007, 130429, 131056, 131016})
 
 
-class MetaSendError(RuntimeError):
+class MetaSendError(RetryableDeliveryError):
     """A queued reply was not acknowledged by the Messages API."""
 
 
 class MetaPermanentSendError(MetaSendError, PermanentDeliveryError):
     """The queued reply needs review before it can be sent again."""
+
+
+class MetaWindowExpired(MetaPermanentSendError):
+    reason = 'expired'
+
+
+class InvalidDelivery(MetaPermanentSendError):
+    reason = 'invalid_reply'
+
+
+def _retry_after(value: str) -> int:
+    if re.fullmatch(r'[0-9]{1,10}', value):
+        return int(value)
+    try:
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is not None:
+            return max(0, ceil((when - datetime.now(timezone.utc)).total_seconds()))
+    except (ValueError, OverflowError):
+        pass
+    return 0
 
 
 def _send_error(response: httpx.Response) -> MetaSendError:
@@ -30,11 +54,14 @@ def _send_error(response: httpx.Response) -> MetaSendError:
     retryable = response.status_code in {408, 429} or response.is_server_error
     if isinstance(details, dict):
         code = details.get('code')
+        if code == 131047:
+            return MetaWindowExpired('The WhatsApp customer service window expired.')
         retryable = retryable or details.get('is_transient') is True or (
             type(code) is int and code in RETRYABLE_META_CODES
         )
     error_type = MetaSendError if retryable else MetaPermanentSendError
-    return error_type(f'WhatsApp API declined the reply (HTTP {response.status_code}).')
+    return error_type(f'WhatsApp API declined the reply (HTTP {response.status_code}).',
+                      retry_after=_retry_after(response.headers.get('Retry-After', '')) if retryable else 0)
 
 
 class MetaWhatsAppSender:
@@ -50,30 +77,33 @@ class MetaWhatsAppSender:
         self._endpoint = f'{GRAPH_URL}/{api_version}/{phone_number_id}/messages'
         self._access_token = access_token
 
-    def send(self, delivery: Delivery) -> None:
+    def send(self, delivery: Delivery) -> str:
         if delivery.phone_number_id != self._phone_number_id:
-            raise MetaPermanentSendError('Queued reply does not belong to this WhatsApp sender.')
+            raise InvalidDelivery('Queued reply does not belong to this WhatsApp sender.')
         if not delivery.text.strip() or len(delivery.text) > MAX_TEXT_LENGTH:
-            raise MetaPermanentSendError('Invalid WhatsApp reply length.')
+            raise InvalidDelivery('Invalid WhatsApp reply length.')
         if delivery.recipient_kind == 'phone' and re.fullmatch(r'[1-9][0-9]{5,14}', delivery.recipient):
             recipient = {'to': f'+{delivery.recipient}'}
         elif (delivery.recipient_kind == 'business_scoped_id'
                 and re.fullmatch(r'[A-Za-z0-9._-]{1,128}', delivery.recipient)):
             recipient = {'recipient': delivery.recipient}
         else:
-            raise MetaPermanentSendError('Invalid WhatsApp reply recipient.')
+            raise InvalidDelivery('Invalid WhatsApp reply recipient.')
 
+        body = {
+            'messaging_product': 'whatsapp',
+            'recipient_type': 'individual',
+            **recipient,
+            'type': 'text',
+            'text': {'body': delivery.text},
+        }
+        if delivery.callback_token is not None:
+            body['biz_opaque_callback_data'] = delivery.callback_token
         try:
             response = self._client.post(
                 self._endpoint,
                 headers={'Authorization': f'Bearer {self._access_token}'},
-                json={
-                    'messaging_product': 'whatsapp',
-                    'recipient_type': 'individual',
-                    **recipient,
-                    'type': 'text',
-                    'text': {'body': delivery.text},
-                },
+                json=body,
                 auth=None,
                 timeout=SEND_TIMEOUT_SECONDS,
                 follow_redirects=False,
@@ -92,5 +122,6 @@ class MetaWhatsAppSender:
         if not isinstance(messages, list) or len(messages) != 1 or not isinstance(messages[0], dict):
             raise MetaSendError('Invalid WhatsApp API acknowledgment.')
         message_id = messages[0].get('id')
-        if not isinstance(message_id, str) or not re.fullmatch(r'wamid\.[A-Za-z0-9._+=/-]{1,250}', message_id):
+        if not isinstance(message_id, str) or not re.fullmatch(META_MESSAGE_ID_PATTERN, message_id):
             raise MetaSendError('Invalid WhatsApp API acknowledgment.')
+        return message_id

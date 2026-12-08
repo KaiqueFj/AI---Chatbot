@@ -16,7 +16,9 @@ from .whatsapp_sender import MetaWhatsAppSender
 from .whatsapp_webhook import WhatsAppWebhook
 
 
-def signed_message(secret: bytes, phone_number_id: str, message_id: str, text: str) -> tuple[bytes, str]:
+def signed_message(
+    secret: bytes, phone_number_id: str, message_id: str, text: str, *, reply_to: str | None = None,
+) -> tuple[bytes, str]:
     body = json.dumps({
         'object': 'whatsapp_business_account',
         'entry': [{
@@ -31,6 +33,7 @@ def signed_message(secret: bytes, phone_number_id: str, message_id: str, text: s
                         'id': message_id,
                         'from_user_id': 'BR.990000000000003',
                         'text': {'body': text},
+                        **({'context': {'id': reply_to}} if reply_to else {}),
                     }],
                 },
             }],
@@ -48,15 +51,16 @@ def main() -> None:
         day += timedelta(days=1)
     proposal = signed_message(app_secret, phone_number_id, 'wamid.rehearsal-1',
                               f'Quero corte dia {day:%d/%m} às 10h com Pedro')
-    confirmation = signed_message(app_secret, phone_number_id, 'wamid.rehearsal-2', 'sim')
-    responses = iter((200, 429, 200))
+    confirmation = signed_message(app_secret, phone_number_id, 'wamid.rehearsal-2', 'sim',
+                                  reply_to='wamid.local-1')
+    responses = iter(((200, 'wamid.local-1'), (429, None), (200, 'wamid.local-2')))
 
     def mock_meta(request: httpx.Request) -> httpx.Response:
-        status = next(responses)
+        status, provider_id = next(responses)
         if status == 429:
             return httpx.Response(status, json={'error': {'code': 130429}})
         print(json.loads(request.content)['text']['body'])
-        return httpx.Response(status, json={'messages': [{'id': 'wamid.local-accepted'}]})
+        return httpx.Response(status, json={'messages': [{'id': provider_id}]})
 
     with (TemporaryDirectory(prefix='barber-wa-webhook-') as directory,
           httpx.Client(transport=httpx.MockTransport(mock_meta), trust_env=False) as client):
@@ -71,12 +75,14 @@ def main() -> None:
         delivery_clock = 1000
         worker = WhatsAppOutbox(store, clock=lambda: delivery_clock)
         adapter.receive(*proposal)
+        adapter.inbox.process_one()
         worker.dispatch_one(sender.send)
         adapter.receive(*confirmation)
+        adapter.inbox.process_one()
         first_attempt = worker.dispatch_one(sender.send)
         print('Primeira tentativa de envio:', first_attempt)
         print('Agendamentos salvos:', len(store.list()))
-        print('Respostas na entrega repetida:', len(adapter.receive(*confirmation)))
+        print('Novos eventos na entrega repetida:', adapter.receive(*confirmation).accepted)
         delivery_clock += RETRY_SECONDS
         restarted = WhatsAppOutbox(BookingStore(Path(directory) / 'webhook.db'), clock=lambda: delivery_clock)
         print('Nova tentativa de envio:', restarted.dispatch_one(sender.send))

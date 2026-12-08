@@ -21,7 +21,7 @@ Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swag
 - **ollama**: optional local LLM. Install Ollama from https://ollama.com/, run `ollama pull qwen2.5:3b`, then change `.env` to `AI_MODE=ollama`, `AI_MODEL=qwen2.5:3b`, `OLLAMA_BASE_URL=http://localhost:11434/v1`. Ensure Ollama is running, restart the FastAPI server. Model availability and speed depend on your machine; 3B is a modest starting point. No cloud inference in this mode.
 - **openai**: optional cloud LLM. Set `AI_MODE=openai`, `AI_MODEL=gpt-4.1-mini` (or a compatible model available to your account), and `OPENAI_API_KEY` in `.env`, then restart. Separate API billing applies; Plus does not include API credits. Messages are sent to the selected provider. Use only fictional customer data for now.
 
-AI modes use validated JSON intent extraction through a Chat Completions endpoint. Ollama receives the current message and a JSON schema for intent and service classification. The application resolves explicit dates, times, professionals and cancellation IDs, keeps booking context, and formats replies from the catalog and booking store. The LLM cannot write the database directly. The domain state machine validates and confirms every booking. The chat is intentionally structured; it is not yet an unrestricted general-purpose AI assistant. The offline suite uses scripted provider replies. The live Ollama check runs separately.
+AI modes request a validated TurnPlan through a Chat Completions endpoint. Each action exposes its applicable arguments. A booking adjustment carries only the changed fields. The application recognizes explicit booking terms from the current turn and uses the catalog and booking store to render the reply. An unresolved correction invalidates the affected draft and its confirmation. The domain state machine validates and confirms every booking. The offline suite uses scripted provider replies. The live Ollama check runs separately.
 
 ## Demo scenario
 
@@ -141,11 +141,21 @@ Run the local inbound adapter with fictional Meta-format data and a scratch data
 
 Expect the subscription challenge and a booking proposal, then a mocked Meta rate limit with one saved appointment. The duplicate inbound confirmation produces zero new replies. After recreating the worker, the mock accepts the queued confirmation and the queue is empty. The rehearsal uses scratch SQLite, demo mode, and an in-process HTTP mock.
 
-The adapter verifies the raw request bytes, accepts text for one configured business phone-number ID, and ignores message statuses and media. It uses the business-scoped sender ID when supplied by Meta and the sender phone number for older events. The conversation key is a shop-scoped digest. The pending queue keeps the recipient and reply needed for delivery. Keep the identity key stable when deploying the adapter. A legacy phone identity and a business-scoped ID are separate until an explicit linking flow exists. [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) · [Meta text payloads](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text)
+The adapter verifies the raw request bytes and accepts text and supported delivery statuses for one configured business phone-number ID. It commits the validated batch before returning HTTP 200. A persistence failure returns HTTP 503 so Meta can retry. The first accepted copy of a Meta inbound message ID for that business wins, and redeliveries return HTTP 200. The webhook can acknowledge while inference is running.
 
-The booking, receipt, and pending reply commit in one transaction. Dispatch through the outbox. The delivery callback runs outside the database transaction and must raise on a failed send. A failed send becomes eligible after 30 seconds. A worker that stops mid-send leaves a 60-second claim that another worker can recover. The oldest unsent reply blocks newer replies for that sender.
+The adapter identifies the conversation by the sender's business-scoped ID when Meta supplies one and by phone when the ID is absent. It uses the phone for delivery when present and falls back to the business-scoped ID. Keep the identity key stable across restarts. A phone identity and a business-scoped ID are separate until an explicit linking flow exists. [Meta webhook verification](https://developers.facebook.com/docs/graph-api/webhooks/getting-started/) · [Meta text payloads](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/text)
 
-The queue deletes the recipient and reply row after a successful send. It protects the booking from being applied again. A provider that accepts a send before the worker records success can still receive a repeat, so hosted delivery is at-least-once. The sender uses the Cloud Messages API text format for phone numbers and business-scoped recipient IDs. It acknowledges an outbox item only when the API returns a valid message ID. API acceptance and delivery to the customer are separate events. The worker waits 30 seconds for retryable failures. Timeouts, server errors, rate limits, and Meta errors marked transient retry. Permanent failures such as an expired service window or invalid recipient are held for operator review. Held rows survive restart and allow later replies to the same sender to proceed. [Meta error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes) [Meta text messages](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/text-messages)
+Two inbound lanes in the WhatsApp service process messages in acceptance order within each conversation. The lanes can run inference for different conversations at the same time. An older pending, processing, or failed message blocks later messages in that conversation. Order follows local acceptance, so separate requests that arrive out of order at the service are processed in the order seen.
+
+Inference runs outside the write transaction. The conversation state, appointment changes, receipt, outbox reply, and inbox completion commit together. Completion clears the inbox payload and routing recipient and keeps the IDs for duplicate suppression. The outbox sends the reply separately. A worker that stops mid-send leaves a 60-second claim, and the attempt already counts toward the retry limit. The oldest queued reply blocks newer queued replies for that conversation. A held reply allows later replies to proceed.
+
+**Delivery states.** A reply starts queued. A valid Messages API acknowledgment records acceptance. Signed status webhooks can advance the reply to sent, delivered, read, or failed. Acceptance records submission to Meta. A read receipt implies delivery, and a delivered reply can remain delivered indefinitely. Duplicate and stale statuses cannot undo delivery or read evidence. [Meta status webhook reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/messages/status)
+
+Each send attempt records a random callback token before making the API call. Meta returns it with status webhooks, which lets the service associate a status that arrives before the API response is recorded. A known Meta message ID also supports lookup without the callback token. A status with neither a matching token nor an already bound Meta message ID is ignored. Replies already accepted before schema version 4 have no delivery history to backfill. An ambiguous timeout may still cause another send before provider evidence arrives. Both attempts can reach Meta, while appointment changes and outbox creation stay protected by the inbound receipt.
+
+**Retries.** Temporary API errors, timeouts and rate limits have up to four attempts. The delay uses jitter within 15–30, 30–60, and 60–120 seconds. An API `Retry-After` header can extend the wait. Permanent API failures, expired replies and exhausted attempts are held. A failed status after Meta submission is visible for review. It does not trigger automatic resend. [Meta error codes](https://developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes)
+
+The local deadline for free-form replies is 24 hours from the triggering message, using its signed timestamp when available and its durable receipt time otherwise. This conservative deadline stays fixed across retries. An upgraded queued reply can use a matching inbox timestamp. A legacy reply without that evidence and a reply with a Meta window-expired error both require manual review. [Meta service messages and customer service windows](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/send-messages)
 
 ### Test the webhook and background worker together
 
@@ -155,17 +165,28 @@ Run the loopback HTTP rehearsal with a mocked Meta sender.
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py tests/test_whatsapp_runtime.py
 ```
 
-These tests exercise the service factory with a mock Graph API transport and scratch SQLite. They verify signed input, retry on rate limits, a held reply after an expired service window, a booking visible in the private panel, and replay after restart. The webhook and worker use the same settings and lifecycle as the [WhatsApp launcher](#launch-the-whatsapp-service-for-a-meta-test).
+These tests exercise the service factory with a mock Graph API transport and scratch SQLite. They verify acknowledgment while inference is blocked, a failed inbox write, outbound retry and holds, a booking visible in the private panel, and replay after restart. The webhook and worker use the same settings and lifecycle as the [WhatsApp launcher](#launch-the-whatsapp-service-for-a-meta-test).
 
-### Review held replies
+Run `tests/test_whatsapp_inbox.py` for concurrent deduplication, ordering, interrupted transactions, and retry recovery. With the [disposable loopback PostgreSQL test setup](CONFIGURATION.md#optional-postgresql-backend), run the PostgreSQL variants under the restricted runtime role. The lock-loss test terminates only the advisory-lock session in its own disposable schema.
 
-With local admin authentication configured, sign in and open **Respostas retidas**. Use **Atualizar** to fetch the total and the oldest 25 held replies. The panel shows the queue ID and the time the reply entered the queue, in São Paulo time. It shows only metadata and supports read access.
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_whatsapp_inbox.py tests/test_whatsapp_outbox.py tests/test_whatsapp_delivery_lifecycle.py tests/test_postgres_migrations.py tests/test_postgres_runtime.py tests/test_postgres_import.py tests/test_postgres_transfer.py
+```
 
-To exercise held and pending entries with synthetic data, run `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_held_review.py`. The standalone webhook rehearsal uses a separate temporary database.
+These checks exercise real database transactions and mocked WhatsApp delivery. Use the separate test-phone procedure for live Meta ingress and device delivery.
+
+### Review and recover WhatsApp messages
+
+Sign in to the private dashboard and open **Mensagens do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
+
+After fixing a recoverable cause, choose **Reenfileirar** and confirm. The action keeps the original message and position and starts a fresh attempt budget. The running service picks it up without a pause. An action from a stale view returns a conflict. Refresh to see the current state.
+
+- Inbound processing errors and interrupted attempts can be requeued. Receipt conflicts and unsupported stored message types require private investigation.
+- Outbound provider rejections or exhausted retries can be requeued while the original window remains open and no newer reply for that conversation has started sending. An expired reply, a reply with an unknown window or conflicting correlation, and a reply with Meta delivery evidence remain available for review. Use the shop's manual follow-up process for those cases.
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one worker process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. For PostgreSQL, migrate first and use the restricted app role. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 4 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its two empty `-inbox-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 4, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -185,14 +206,34 @@ Generate the last two values separately with `secrets.token_urlsafe(32)` and `se
 
 The launcher binds to `127.0.0.1:8001` with access logging and forwarded-header parsing disabled. It serves only `/webhooks/whatsapp`. Run the dashboard on its separate local port with administrative authentication.
 
+The first reply to a new WhatsApp conversation includes the catalog greeting and answers the customer's request in the same message. Appointment replies use São Paulo time with a weekday and a short date such as `terça-feira, 08/12 às 14:00`. Service, professional, and availability lists use WhatsApp bold headings and bullets. [WhatsApp formatting](https://faq.whatsapp.com/539178204879377/)
+
+Each WhatsApp booking, reschedule, or cancellation proposal is bound to its outgoing reply. Customers can use WhatsApp's **Responder** action on the current proposal and send `sim`. A standalone `sim` requires a signed delivery or read timestamp strictly earlier than the incoming message timestamp. If delivery evidence is delayed or both timestamps are in the same second, the assistant asks for a reply to the proposal. A quoted superseded proposal cannot authorize the current one. Existing pending proposals without a reply binding need a fresh proposal.
+
+Availability filters compare slot start times. `Depois das 9h` and `antes das 15h` exclude the named boundary. `A partir das 9h`, `até as 15h`, and both ends of `entre 10h e 12h` include it. The date and time preference survive a request to specify the service. Short availability lists still accept an ordinal choice or an exact time within the requested window.
+
 At the HTTPS proxy, forward exact `GET` and `POST` requests for `/webhooks/whatsapp` to `http://127.0.0.1:8001/webhooks/whatsapp`. Set the upstream `Host` to `127.0.0.1:8001`. Preserve the query for the verification challenge, and preserve the POST body and signature header byte-for-byte. Configure the proxy to omit the query string from logs and keep the dashboard and database on private listeners. In the Meta app, set the publicly reachable HTTPS callback and verification token, then subscribe to `messages`. [Meta webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint)
 
 ### Verify and operate the test
 
 1. Send a pricing question and a synthetic booking request from the test recipient. Verify the reply on the phone and the confirmed booking in the private panel. Replay the same inbound event in the simulator and check that it creates no second booking.
-2. Measure webhook response time with cold and warm inference on the intended host. This handler acknowledges after processing and persistence. If it cannot reliably meet Meta’s acknowledgment requirements, queue inbound events durably before acknowledging them.
-3. Watch the `whatsapp.delivery` log events for `retry`, `held`, and `storage_error`. Graph API acceptance does not establish device delivery. Verify delivery on the test phone and validate Meta’s status events before customer rollout.
-4. To pause the channel, disable ingress and stop the WhatsApp worker. Preserve the database and credentials for recovery. Review held rows from the private panel and use the shop's agreed manual follow-up process. The panel is read-only. Verify database restore, data retention, and the operator’s recovery procedure before using customer data.
+2. Use the POST `api.request` duration for `/webhooks/whatsapp` to measure acknowledgment latency on the intended host. Watch `whatsapp.inbound.received` for duplicates and `whatsapp.inbound.processing` for latency, retries, failures, and lost claims. Every 15 seconds, `whatsapp.inbound.health` reports all uncompleted jobs, pending depth and oldest pending age, failed depth, blocked conversations, and seconds since the slowest lane last returned from a poll. Pending counts include scheduled retries and messages queued behind an earlier turn. A blocked conversation has an unresolved terminal failure, even if no later message has arrived. These metrics also live in the service's process-local telemetry registry.
+3. Watch `whatsapp.delivery` for API acceptance, status transitions, retry and held outcomes. `whatsapp.outbound.health` reports queue depth and oldest pending age every 15 seconds. The dashboard records `whatsapp.recovery` outcomes in its protected metrics and logs. Check the test phone and match its delivery to the dashboard state during a hosted rehearsal.
+4. To pause the channel, disable ingress and stop the WhatsApp process. Preserve the database and identity key for recovery.
+
+### Recover inbound processing
+
+An interrupted attempt is recovered when its lane lock is released by the filesystem or PostgreSQL session. Ordinary processing errors receive up to four total attempts with 15, 30, and 60 seconds between attempts. An interrupted attempt uses the same attempt budget. Receipt conflicts and unsupported stored message types go directly to `failed`. During a prolonged provider stall, restart the WhatsApp process after investigating. With PostgreSQL, a lost lock connection can let a restarted lane repeat inference while an old call finishes. The database claim check protects conversation and booking writes from the stale attempt.
+
+Failed inbound messages retain their payload and recipient while they block their conversation. Use the [private dashboard recovery controls](#review-and-recover-whatsapp-messages). The recovery transaction checks the row version and claim eligibility using the same database write lock as the worker. Later inbound messages wait until the failed turn completes. A stale operator action cannot repeat the turn or create another appointment.
+
+### Proposed inbox retention before a pilot
+
+The following periods are proposed operational defaults for the shop to approve. The service clears completed inbox payloads and recipients in the completion transaction. The outbox clears reply text and recipient when Meta submission is established and retains the internal reply reference, business phone-number ID, state, failure category, attempt counts, and times. Each delivery attempt retains its callback token, Meta message ID when known, state, and timestamps. Treat these IDs as private correlation data. There is no automatic pruning. Cover these records and their backups in the retention policy and preserve active status correlation and ordering when introducing pruning. [LGPD, articles 6, 15 and 16](https://planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm)
+
+- **Pending and failed messages.** Keep the text and recipient while needed for processing or recovery. Investigate pending messages older than 24 hours. Review terminal failures by the next business day and escalate unresolved cases within 7 days. At 30 days, require an explicit decision to retain a still-unresolved payload or resolve it through an approved operator process. A timer must never discard an accepted message or unblock its conversation.
+- **Completed entries and receipts.** Keep reply-bearing WhatsApp receipts for a proposed 30 days after completion, or longer while delivery or review is unresolved. Afterward, remove reply content only once a durable minimal deduplication marker protects the operation. Keep the marker using a keyed digest of the business and Meta message ID, plus a completion timestamp. Other channels' receipts and appointment records have their own retention needs.
+- **Replay protection.** Write the marker atomically with completion or before removing the original inbox record and receipt. Check it in the same durable acceptance transaction as the inbox insert. Preserve markers and their key through backups, restores and transfers. A proposed 90-day marker window requires a verified upstream redelivery window and a policy that rejects events older than that window using the validated, signed event timestamp. Retain markers while the service can still accept events older than the marker window. Today the webhook has no event-age cutoff, so removing both the inbox record and its receipt could let an old delivery run again.
 
 ## Tests
 
@@ -216,7 +257,15 @@ To run the live conversation evaluation, start Ollama locally and make sure `qwe
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_live_ollama.py
 ```
 
-The live test uses `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. It checks where each model response comes from, confirms that an indirectly described service reaches the booking, and reads SQLite after booking and cancellation. When explicitly enabled, a provider or model failure fails the test.
+The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
+
+Run the provider benchmark from the repository root. It uses fictional messages, a fixed São Paulo clock and disposable SQLite databases.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmark_turn_plan --mode ollama --model qwen2.5:3b
+```
+
+Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenAI model, supply `--mode openai` and its model ID. The command emits one JSON line per request and a final summary. Model scores come from the raw validated actions. The application then replays those actions against seeded appointments, checks mutations and disclosures, and records the reply. Offline regression tests exercise confirmation and persistence with controlled provider outputs.
 
 ## API / architecture
 
@@ -283,7 +332,7 @@ try {
 }
 ```
 
-With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Explicit price questions and standalone catalog or opening-hours questions, such as `vocês abrem no sábado?`, use the local catalog directly. If Ollama is unreachable or its response fails validation, the chat returns HTTP 502. Confirmations are handled locally by the booking state machine.
+With Ollama running, `Invoke-RestMethod http://localhost:11434/api/tags` lists local models. Verify `qwen2.5:3b` and check `GET /api/health` for the configured mode. Health only checks the application process. Submit an availability question such as `Tem horário amanhã depois das 18h?` to exercise the provider path. Ordinary natural-language questions, including prices, catalog, and opening hours, use one structured planning call; validated catalog, schedule, and FAQ data ground the deterministic response. If Ollama is unreachable, the provider error returns HTTP 502. A malformed, unsupported, or ambiguous plan receives a clarification. Confirmations are handled locally by the booking state machine.
 
 The optional JSON catalog replaces the built-in demo services and professionals. Availability, customer-scoped bookings and cancellation status are read from SQLite. Availability excludes overlaps for the selected professional and the current customer. The final insert checks for overlaps with an atomic SQLite transaction. A new message invalidates a pending confirmation unless it explicitly confirms the proposal. Successful confirmations consume their proposal. When the original request ID is reused, the server replays its reply.
 
@@ -291,4 +340,4 @@ For a weekday such as **sexta**, the assistant selects the next matching calenda
 
 The assistant uses heuristics for ambiguous language. Reminders and external handoff routing are planned in the [roadmap](../ROADMAP.md).
 
-The initial traced Ollama run used `qwen2.5:3b` over its local Chat Completions endpoint. A multi-turn booking, competing-slot rejection, appointment listing and cancellation all reached the expected SQLite state. Six provider calls took 4.9–10.4 seconds each in the final run. The price lookup and confirmations each completed in under 70 ms through the test client. The offline suite passed 19 tests with one Starlette TestClient deprecation warning. Ollama reported about 2.29 GiB of loaded model size and 0.49 GiB in VRAM. These are local observations with a small sample.
+The initial traced Ollama run used the former classifier flow and is retained as historical data, not a latency baseline for the planner. The bounded planner comparison was later exercised against local `qwen2.5:3b`; planner and legacy calls together took 81.61 seconds for the 11-case test corpus. This is total test duration, not per-call inference latency. Collect fresh per-call latency samples before using them for capacity planning.

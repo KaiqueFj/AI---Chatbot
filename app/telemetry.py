@@ -9,11 +9,17 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from threading import Lock
 from time import perf_counter
+from typing import TYPE_CHECKING
 from uuid import uuid4
+
+
+if TYPE_CHECKING:
+    from .whatsapp_inbox import InboxQueueStats
 
 
 BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 45, 60)
 ROUTES = frozenset(('/api/chat', '/api/business', '/api/appointments', '/api/appointments/summary', '/api/customer/appointments', '/api/customer/conversation', '/api/health', '/api/handoffs', '/api/handoffs/resolve', '/api/admin/access', '/api/admin/sign-in', '/api/customer/sign-in', '/api/admin/whatsapp-held',
+                    '/api/admin/whatsapp', '/api/admin/whatsapp/requeue',
                     '/docs', '/docs/oauth2-redirect', '/openapi.json', '/redoc', '/webhooks/whatsapp'))
 STATIC = frozenset(('/', '/index.html', '/app.js', '/style.css'))
 HTTP_LABELS = (
@@ -52,10 +58,10 @@ SPECS = {
     'conversation_intents_total': ('counter', 'Interpreted conversation intents.', (
         ('intent', frozenset(('book', 'info', 'confirm', 'reset', 'cancel', 'reschedule', 'list', 'handoff', 'greeting', 'unknown',
                              'needs_explicit_confirmation'))),
-        ('source', frozenset(('provider', 'deterministic'))),
+        ('source', frozenset(('provider', 'deterministic', 'provider_guard', 'deterministic_guard', 'invalid_plan'))),
     )),
     'conversation_events_total': ('counter', 'Conversation events.', (
-        ('event', frozenset(('clarification', 'unsupported', 'replay', 'recovery'))),
+        ('event', frozenset(('clarification', 'unsupported', 'replay', 'recovery', 'stale_plan'))),
     )),
     'conversation_state_transitions_total': ('counter', 'Persisted conversation state transitions.', (
         ('from_state', STAGES), ('to_state', STAGES),
@@ -66,8 +72,31 @@ SPECS = {
         ('outcome', frozenset(('required', 'no_proposal', 'success', 'rejected', 'storage_error'))),
     )),
     'whatsapp_deliveries_total': ('counter', 'WhatsApp delivery worker outcomes.', (
-        ('outcome', frozenset(('sent', 'retry', 'held', 'storage_error'))),
+        ('outcome', frozenset(('accepted', 'sent', 'delivered', 'read', 'failed', 'retry', 'held',
+                              'superseded', 'storage_error'))),
     )),
+    'whatsapp_outbound_queue_depth': ('gauge', 'WhatsApp outbound replies awaiting submission.', ()),
+    'whatsapp_outbound_oldest_seconds': ('gauge', 'Age of the oldest WhatsApp reply awaiting submission.', ()),
+    'whatsapp_recovery_total': ('counter', 'Private WhatsApp recovery outcomes.', (
+        ('kind', frozenset(('inbound', 'outbound'))),
+        ('outcome', frozenset(('requeued', 'conflict', 'storage_error'))),
+    )),
+    'whatsapp_inbound_events_total': ('counter', 'Validated WhatsApp inbound events.', (
+        ('outcome', frozenset(('accepted', 'duplicate'))),
+    )),
+    'whatsapp_inbound_processing_total': ('counter', 'WhatsApp inbound worker outcomes.', (
+        ('outcome', frozenset(('completed', 'retry', 'failed', 'lost', 'storage_error'))),
+    )),
+    'whatsapp_inbound_processing_duration_seconds': ('histogram', 'WhatsApp inbound processing time.', (
+        ('outcome', frozenset(('completed', 'retry', 'failed', 'lost', 'storage_error'))),
+    )),
+    'whatsapp_inbound_queue_depth': ('gauge', 'Uncompleted WhatsApp inbound messages.', ()),
+    'whatsapp_inbound_oldest_seconds': ('gauge', 'Age of the oldest uncompleted WhatsApp message.', ()),
+    'whatsapp_inbound_failed_depth': ('gauge', 'WhatsApp inbound messages awaiting operator recovery.', ()),
+    'whatsapp_inbound_pending_depth': ('gauge', 'WhatsApp inbound messages waiting to be processed.', ()),
+    'whatsapp_inbound_oldest_pending_seconds': ('gauge', 'Age of the oldest pending WhatsApp message.', ()),
+    'whatsapp_inbound_blocked_conversations': ('gauge', 'WhatsApp conversations with an unresolved failed message.', ()),
+    'whatsapp_inbound_worker_poll_age_seconds': ('gauge', 'Age of the oldest inbound lane poll.', ()),
 }
 
 
@@ -112,6 +141,10 @@ class Telemetry:
                 sample = samples[key] = Histogram()
             sample.bins[bisect_left(BUCKETS, duration)] += 1
             sample.total += duration
+
+    def set_gauge(self, name: str, value: int) -> None:
+        with self.lock:
+            self.values[name] = {(): value}
 
     def render(self) -> str:
         with self.lock:
@@ -180,6 +213,67 @@ def _count(name: str, event: str, **fields: str) -> None:
 def whatsapp_delivery_result(telemetry: Telemetry, outcome: str) -> None:
     labels = telemetry.add('whatsapp_deliveries_total', outcome=outcome)
     _log(RequestContext(telemetry, uuid4().hex), 'whatsapp.delivery', **labels)
+
+
+def whatsapp_delivery_status(outcome: str) -> None:
+    _count('whatsapp_deliveries_total', 'whatsapp.delivery', outcome=outcome)
+
+
+def whatsapp_recovery_result(kind: str, outcome: str) -> None:
+    _count('whatsapp_recovery_total', 'whatsapp.recovery', kind=kind, outcome=outcome)
+
+
+def whatsapp_outbound_health(telemetry: Telemetry, queue: tuple[int, int] | None) -> None:
+    context = RequestContext(telemetry, uuid4().hex)
+    if queue is None:
+        _log(context, 'whatsapp.outbound.health', outcome='storage_error')
+        return
+    depth, oldest = queue
+    telemetry.set_gauge('whatsapp_outbound_queue_depth', depth)
+    telemetry.set_gauge('whatsapp_outbound_oldest_seconds', oldest)
+    _log(context, 'whatsapp.outbound.health', outcome='sampled', depth=depth, oldest_seconds=oldest)
+
+
+@contextmanager
+def whatsapp_worker_context(telemetry: Telemetry) -> Iterator[None]:
+    token = _request.set(RequestContext(telemetry, uuid4().hex))
+    try:
+        yield
+    finally:
+        _request.reset(token)
+
+
+def whatsapp_inbound_received(accepted: int, duplicates: int) -> None:
+    if (context := _request.get()) and (accepted or duplicates):
+        for outcome, count in (('accepted', accepted), ('duplicate', duplicates)):
+            if count:
+                context.telemetry.add('whatsapp_inbound_events_total', count, outcome=outcome)
+        _log(context, 'whatsapp.inbound.received', accepted=accepted, duplicates=duplicates)
+
+
+def whatsapp_inbound_result(outcome: str, duration: float) -> None:
+    _result('whatsapp_inbound_processing_total', 'whatsapp_inbound_processing_duration_seconds',
+            'whatsapp.inbound.processing', duration, outcome=outcome)
+
+
+def whatsapp_inbound_health(
+    telemetry: Telemetry, poll_age: int, queue: 'InboxQueueStats | None',
+) -> None:
+    telemetry.set_gauge('whatsapp_inbound_worker_poll_age_seconds', poll_age)
+    context = RequestContext(telemetry, uuid4().hex)
+    if queue is None:
+        _log(context, 'whatsapp.inbound.health', outcome='storage_error', poll_age_seconds=poll_age)
+        return
+    telemetry.set_gauge('whatsapp_inbound_queue_depth', queue.depth)
+    telemetry.set_gauge('whatsapp_inbound_oldest_seconds', queue.oldest_seconds)
+    telemetry.set_gauge('whatsapp_inbound_failed_depth', queue.failed)
+    telemetry.set_gauge('whatsapp_inbound_pending_depth', queue.pending)
+    telemetry.set_gauge('whatsapp_inbound_oldest_pending_seconds', queue.oldest_pending_seconds)
+    telemetry.set_gauge('whatsapp_inbound_blocked_conversations', queue.blocked_conversations)
+    _log(context, 'whatsapp.inbound.health', outcome='sampled', poll_age_seconds=poll_age,
+         depth=queue.depth, oldest_seconds=queue.oldest_seconds, failed=queue.failed,
+         pending=queue.pending, oldest_pending_seconds=queue.oldest_pending_seconds,
+         blocked_conversations=queue.blocked_conversations)
 
 
 def _result(counter: str, histogram: str, event: str, duration: float, **fields: str) -> None:

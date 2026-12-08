@@ -45,11 +45,22 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
                                         recipient, reply, ready_at, claim_token)
             VALUES (41, ?, ?, 'synthetic-phone', 'phone', 'synthetic-recipient', ?, 12345, 'synthetic-claim')
         """, (confirmed, request_id, receipt))
+        db.execute("""
+            INSERT INTO whatsapp_delivery_attempts (id, outbox_id, phone_number_id, callback_token, updated_at)
+            VALUES (50, 41, 'synthetic-phone', 'synthetic-callback-token', 12345)
+        """)
+        db.execute("""
+            INSERT INTO whatsapp_inbox (id, phone_number_id, message_id, session_id, request_id,
+                message_type, payload, recipient_kind, recipient, attempts, ready_at, created_at, updated_at)
+            VALUES (42, '123456', 'wamid.synthetic', 'wa:synthetic', 'inbound-request',
+                'text', 'Quanto custa o corte?', 'phone', '5511999999999', 1, 130, 100, 115)
+        """)
     original_appointments = sqlite_store.list()
     original_bytes = source.read_bytes()
 
     assert import_sqlite(source, dsn, schema=schema) == {
-        'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4, 'whatsapp_outbox': 1,
+        'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4,
+        'whatsapp_outbox': 1, 'whatsapp_inbox': 1, 'whatsapp_delivery_attempts': 1,
     }
     assert all(result.identical for result in verify_sqlite(source, dsn, schema=schema).values())
     assert source.read_bytes() == original_bytes
@@ -128,7 +139,8 @@ def test_import_reads_legacy_appointments_only_database(postgres, tmp_path):
         """)
 
     counts = import_sqlite(source, dsn, schema=schema)
-    assert counts == {'appointments': 1, 'chat_drafts': 0, 'chat_receipts': 0, 'handoff_requests': 0, 'chat_history': 0, 'whatsapp_outbox': 0}
+    assert counts == {'appointments': 1, 'chat_drafts': 0, 'chat_receipts': 0, 'handoff_requests': 0,
+                      'chat_history': 0, 'whatsapp_outbox': 0, 'whatsapp_inbox': 0, 'whatsapp_delivery_attempts': 0}
     store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert store.list()[0]['id'] == 41
     assert store.list()[0]['status'] == 'cancelled'

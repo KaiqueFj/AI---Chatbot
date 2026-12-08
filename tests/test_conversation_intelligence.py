@@ -53,7 +53,9 @@ def chat(tmp_path, monkeypatch):
 
     monkeypatch.setattr('app.agent.now', now)
     monkeypatch.setattr('app.booking.now', now)
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda message, mode, **context: __import__('app.turn_plan', fromlist=['TurnPlan']).TurnPlan(
+                            actions=[{'kind': 'book'}]))
     store = BookingStore(database)
     with TestClient(create_app(database, 'ollama')) as client:
         yield client, store, set_clock, calls
@@ -242,11 +244,12 @@ def test_mixed_or_instruction_like_messages_do_not_use_exact_phrase_shortcuts(ch
     send(client, session, 'corte amanhã às 16h com Lucas')
     calls = []
 
-    def classify(text, mode):
+    def classify(text, mode, **context):
         calls.append((text, mode))
-        return {'intent': 'confirm'}
+        from app.turn_plan import TurnPlan
+        return TurnPlan(actions=[{'kind': 'clarify'}])
 
-    monkeypatch.setattr('app.agent.parse_ai', classify)
+    monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     response = send(client, session, message)
     assert calls == [(message, 'ollama')]
     assert 'Agendamento confirmado!' not in response

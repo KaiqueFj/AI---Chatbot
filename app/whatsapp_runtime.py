@@ -59,7 +59,7 @@ def create_whatsapp_service(
     )
 
     @contextmanager
-    def open_sender() -> Iterator[Callable[[Delivery], None]]:
+    def open_sender() -> Iterator[Callable[[Delivery], str]]:
         with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False, transport=transport) as client:
             yield MetaWhatsAppSender(
                 client, api_version=settings.api_version, phone_number_id=settings.phone_number_id,
@@ -77,7 +77,7 @@ def create_app(*, transport: httpx.BaseTransport | None = None) -> FastAPI:
     if bool(os.getenv('DB_PATH')) == bool(os.getenv('BARBER_POSTGRES_DSN')):
         raise ValueError('Set exactly one of DB_PATH or BARBER_POSTGRES_DSN for the WhatsApp service.')
     schedule, catalog = load_business_profile()
-    conversations = create_conversations(schedule=schedule, catalog=catalog)
+    conversations = create_conversations(schedule=schedule, catalog=catalog, whatsapp_format=True)
     return create_whatsapp_service(settings, conversations, transport=transport)
 
 

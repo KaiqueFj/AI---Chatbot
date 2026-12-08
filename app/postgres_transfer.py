@@ -5,7 +5,7 @@ from psycopg import Connection, Cursor, sql
 from psycopg.pq import TransactionStatus
 from psycopg.rows import tuple_row
 
-from .import_sqlite import TABLES, TEXT_KEYS
+from .import_sqlite import TABLES, TEXT_KEYS, WHATSAPP_TABLE_VERSIONS, source_columns
 from .postgres_migrations import MIGRATIONS
 
 
@@ -17,16 +17,20 @@ class TransferRejected(ValueError):
     pass
 
 
-def _check_schema(cursor: Cursor, schema: str, *, allow_v1: bool = False) -> int:
+def _check_schema(cursor: Cursor, schema: str, *, allow_older: bool = False) -> int:
     versions = cursor.execute(
         sql.SQL('SELECT version FROM {} ORDER BY version').format(sql.Identifier(schema, 'schema_migrations')),
     ).fetchall()
     if versions == [(version,) for version in range(1, len(MIGRATIONS) + 1)]:
         return len(versions)
-    if allow_v1 and versions == [(1,)]:
-        present, = cursor.execute('SELECT to_regclass(%s)', (f'{schema}.whatsapp_outbox',)).fetchone()
-        if present is None:
-            return 1
+    version = len(versions)
+    if allow_older and 0 < version < len(MIGRATIONS) and versions == [(v,) for v in range(1, version + 1)]:
+        for table, introduced in WHATSAPP_TABLE_VERSIONS.items():
+            present, = cursor.execute('SELECT to_regclass(%s)', (f'{schema}.{table}',)).fetchone()
+            if (present is not None) != (introduced <= version):
+                break
+        else:
+            return version
     raise TransferRejected('The source rehearsal schema must be supported and the destination must be current.')
 
 
@@ -42,10 +46,12 @@ def _copy_out(table_name: sql.Identifier, table: str, columns: sql.Composed) -> 
     )
 
 
-def _copy_table(source: Cursor, target: Cursor, source_schema: str, target_schema: str, table: str) -> int:
+def _copy_table(
+    source: Cursor, target: Cursor, source_schema: str, target_schema: str, table: str, source_version: int,
+) -> int:
     source_name = sql.Identifier(source_schema, table)
     target_name = sql.Identifier(target_schema, table)
-    columns = sql.SQL(', ').join(map(sql.Identifier, TABLES[table]))
+    columns = sql.SQL(', ').join(map(sql.Identifier, source_columns(table, source_version)))
     source_count, = source.execute(sql.SQL('SELECT count(*) FROM {}').format(source_name)).fetchone()
 
     # PostgreSQL's text format is reversible for these column types and avoids converting JSONB through Python.
@@ -96,7 +102,7 @@ def copy_schema_rows(
             db.execute("SET LOCAL TimeZone TO 'UTC'")
 
         with source.cursor(row_factory=tuple_row) as source_cursor, target.cursor(row_factory=tuple_row) as target_cursor:
-            source_version = _check_schema(source_cursor, source_schema, allow_v1=True)
+            source_version = _check_schema(source_cursor, source_schema, allow_older=True)
             _check_schema(target_cursor, target_schema)
             targets = [sql.Identifier(target_schema, table) for table in TABLES]
             target_cursor.execute(sql.SQL('LOCK TABLE {} IN SHARE ROW EXCLUSIVE MODE').format(
@@ -107,8 +113,10 @@ def copy_schema_rows(
                     raise TransferRejected('The destination rehearsal schema must be empty.')
 
             for table in TABLES:
-                if table == 'whatsapp_outbox' and source_version == 1:
+                if WHATSAPP_TABLE_VERSIONS.get(table, 1) > source_version:
                     counts[table] = 0
                 else:
-                    counts[table] = _copy_table(source_cursor, target_cursor, source_schema, target_schema, table)
+                    counts[table] = _copy_table(
+                        source_cursor, target_cursor, source_schema, target_schema, table, source_version,
+                    )
     return counts

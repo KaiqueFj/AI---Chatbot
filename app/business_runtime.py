@@ -25,6 +25,7 @@ def create_conversations(
     db_path: str | Path | None = None, mode: str | None = None, *,
     schedule: ScheduleSettings, catalog: Catalog, business_name: str | None = None,
     postgres_dsn: str | None = None, postgres_schema: str = POSTGRES_SCHEMA,
+    whatsapp_format: bool = False,
 ) -> ConversationStore:
     mode = mode or os.getenv('AI_MODE', 'demo').lower()
     if mode not in {'demo', 'ollama', 'openai'}:
@@ -38,5 +39,5 @@ def create_conversations(
         db_path = os.getenv('DB_PATH', str(ROOT / 'data' / 'appointments.db'))
     store = BookingStore(db_path, schedule=schedule, catalog=catalog,
                          postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
-    return ConversationStore(store, Agent(store, mode, business_name=business_name),
+    return ConversationStore(store, Agent(store, mode, business_name=business_name, whatsapp_format=whatsapp_format),
                              history_enabled=history_setting == '1')

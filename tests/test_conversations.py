@@ -22,8 +22,35 @@ def simulated_chat(tmp_path, monkeypatch):
     completions = {}
 
     def complete(_resource, *, messages, **_kwargs):
-        payload = completions[messages[-1]["content"]]
-        content = payload if isinstance(payload, str) else json.dumps(payload)
+        current_message = messages[-1]["content"].rsplit('Pedido atual: ', 1)[-1]
+        payload = completions.get(current_message)
+        if payload is None:
+            payload = next((value for key, value in completions.items() if key in current_message), None)
+        if payload is None:
+            from app.agent import parse_demo
+            payload = parse_demo(current_message)
+        if isinstance(payload, str):
+            content = payload
+        elif 'actions' in payload:
+            content = json.dumps(payload)
+        else:
+            intent = payload.get('intent')
+            kind = {
+                'book': 'availability', 'info': 'business_info', 'cancel': 'cancel',
+                'list': 'appointment_lookup', 'handoff': 'human_assistance', 'unknown': 'clarify',
+            }.get(intent, 'clarify')
+            action = {'kind': kind}
+            if intent == 'info':
+                action['topic'] = payload.get('topic') or ('prices' if payload.get('service') else 'general')
+                if action['topic'] == 'prices' and payload.get('service'):
+                    action['service'] = payload['service']
+                elif action['topic'] == 'services':
+                    action = {'kind': 'catalog'}
+            for key in ('service', 'day', 'professional', 'time', 'after', 'after_exclusive',
+                        'before', 'before_inclusive', 'excluded_time', 'appointment_id'):
+                if key in payload:
+                    action[key] = payload[key]
+            content = json.dumps({'actions': [action]})
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
     monkeypatch.setattr(Completions, "create", complete)
@@ -210,14 +237,13 @@ def test_catalog_question_disarms_pending_cancellation(simulated_chat):
 
 
 @pytest.mark.parametrize("invalid", ["{", {"intent": "book", "time": "19:00+01:00"}])
-def test_malformed_ollama_output_disarms_pending_proposal(simulated_chat, invalid, caplog):
+def test_malformed_ollama_output_clarifies_and_disarms_pending_proposal(simulated_chat, invalid):
     send, store, session_id, responses = simulated_chat
     responses["Quero um corte amanhã às 10h com Pedro"] = {"intent": "book"}
     responses["Preciso trocar o horário"] = invalid
 
     assert "Confirmar Corte de cabelo com Pedro" in send("Quero um corte amanhã às 10h com Pedro")
-    assert "Não foi possível responder" in send("Preciso trocar o horário", status=502)
-    assert "Chat failed: ValidationError" in caplog.messages
+    assert "Para qual horário você quer mudar?" in send("Preciso trocar o horÃ¡rio")
     assert "Ainda não há" in send("sim")
     assert store.list(session_id) == []
 

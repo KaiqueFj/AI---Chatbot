@@ -51,10 +51,9 @@ def test_configured_greeting_uses_voice_without_ollama(tmp_path, monkeypatch):
     )
     assert catalog.voice.greeting == 'Oi, que bom ter você por aqui!'
 
-    def unexpected_provider_call(*args, **kwargs):
-        pytest.fail('A recognized greeting must not call the language model')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_provider_call)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'greeting'}]))
     assert agent.reply('synthetic-customer', 'Opa!', {}) == 'Oi, que bom ter você por aqui!'
 
 
@@ -64,10 +63,9 @@ def test_focused_price_and_hours_use_catalog_and_schedule_without_ollama(tmp_pat
         tmp_path / 'focused-info.db', mode='ollama', schedule=schedule, focused_information=True,
     )
 
-    def unexpected_provider_call(*args, **kwargs):
-        pytest.fail('Focused business information must not call the language model')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_provider_call)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     prices = agent.reply('synthetic-customer', 'Quanto custa Corte de cabelo?', {})
     hours = agent.reply('synthetic-customer', 'Qual o horário de funcionamento?', {})
 
@@ -183,5 +181,5 @@ def test_custom_fallback_collection_prompts_and_no_availability(tmp_path, monkey
     assert '• 09:00 com Lucas' in choice
     assert choice.endswith('Qual horário fica melhor pra você?')
     assert agent.reply('synthetic-customer', 'corte 2030-06-09', {}) == (
-        'Não temos vagas nesse dia; escolha outra data.'
+        'Corte de cabelo em 2030-06-09. Não temos vagas nesse dia; escolha outra data.'
     )

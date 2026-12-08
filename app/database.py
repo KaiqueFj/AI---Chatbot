@@ -43,6 +43,20 @@ class PostgresDatabase:
             raise RuntimeError(f'PostgreSQL initialization failed ({type(exc).__name__}).') from None
 
     @contextmanager
+    def try_inbox_slot(self, slot: int) -> Iterator[bool]:
+        import psycopg
+
+        # This session lock survives transaction boundaries and is released when the
+        # connection closes, including on process exit. Use a separate key space
+        # from the application write lock and scope it to this schema.
+        with psycopg.connect(self._dsn, connect_timeout=5, autocommit=True) as db:
+            acquired, = db.execute(
+                'SELECT pg_catalog.pg_try_advisory_lock(pg_catalog.hashtext(%s), %s)',
+                (f'atendeflow:whatsapp-inbox:{self._schema}', slot),
+            ).fetchone()
+            yield acquired
+
+    @contextmanager
     def connect(self, *, write: bool = False) -> Iterator[PostgresConnection]:
         import psycopg
         from psycopg import sql

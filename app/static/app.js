@@ -41,6 +41,7 @@ let summaryRequest=0;
 let agendaRequest=0;
 let handoffsRequest=0;
 let adminAuthMode=null;
+let whatsappOperations=false;
 let adminToken='';
 let adminGeneration=0;
 let adminController=new AbortController();
@@ -75,6 +76,9 @@ function lockAdmin(message=''){
   $('handoffs').replaceChildren();
   $('handoff-error').textContent='';
   $('held-replies').replaceChildren();
+  $('whatsapp-inbound-failures').replaceChildren();
+  $('whatsapp-queue-summary').textContent='';
+  $('whatsapp-recovery-status').textContent='';
   $('held-replies-status').textContent='';
   $('held-replies-refresh').disabled=false;
   renderWeek();
@@ -244,6 +248,56 @@ async function refreshHandoffs(){
   }
 }
 
+const whatsappStates={
+  queued:'Na fila',sending:'Enviando',accepted:'Aceita pela Meta',sent:'Enviada',
+  delivered:'Entregue',read:'Lida',held:'Retida',failed:'Falhou',
+};
+const whatsappFailures={
+  processing_error:'Falha no processamento',interrupted:'Processamento interrompido',
+  receipt_conflict:'Conflito de processamento',unsupported_type:'Tipo não suportado',
+  meta_delivery_failed:'Falha de entrega informada pela Meta',transient:'Falha temporária',
+  retry_exhausted:'Limite de tentativas atingido',provider_rejected:'Recusada pela Meta',
+  expired:'Janela de atendimento expirada',invalid_reply:'Resposta ou destino inválido',
+  unknown_window:'Janela de atendimento indisponível',
+  correlation_conflict:'Identificador de envio conflitante',
+};
+
+function whatsappRow(row,kind,generation,format){
+  const date=value=>value?format.format(new Date(value)):'data indisponível';
+  const details=[
+    'Criada em '+date(row.created_at),'Atualizada em '+date(row.updated_at),
+    'Tentativas '+row.attempts,whatsappFailures[row.category],
+  ].filter(Boolean).join(' · ');
+  const entry=item((kind==='inbound'?'Mensagem #':'Resposta #')+row.id,details,whatsappStates[row.state]);
+  if(!row.can_requeue)return entry;
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent='Reenfileirar';
+  button.setAttribute('aria-label','Reenfileirar '+(kind==='inbound'?'mensagem ':'resposta ')+row.id);
+  button.addEventListener('click',async()=>{
+    if(generation!==adminGeneration || !adminToken || !window.confirm('Reenfileirar esta mensagem?'))return;
+    const feedback=$('whatsapp-recovery-status');
+    button.disabled=true;
+    feedback.textContent='';
+    try{
+      await adminApi('api/admin/whatsapp/requeue',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({kind,id:row.id,version:row.version}),
+      });
+      if(generation===adminGeneration)feedback.textContent='Mensagem reenfileirada.';
+    }catch(error){
+      if(generation===adminGeneration)feedback.textContent=error.message;
+    }finally{
+      if(generation===adminGeneration){
+        await refreshHeldReplies();
+        if(button.isConnected)button.disabled=false;
+      }
+    }
+  });
+  entry.append(button);
+  return entry;
+}
+
 async function refreshHeldReplies(){
   const button=$('held-replies-refresh');
   if(!adminToken || button.disabled)return;
@@ -253,9 +307,22 @@ async function refreshHeldReplies(){
   button.disabled=true;
   status.textContent='Carregando…';
   try{
+    const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+    if(whatsappOperations){
+      const data=await adminApi('api/admin/whatsapp');
+      if(generation!==adminGeneration)return;
+      $('whatsapp-queue-summary').textContent=data.pending_inbound+' pendentes na entrada · '
+        +data.blocked_conversations+' conversas bloqueadas · '+data.held_outbound+' respostas retidas';
+      const inbound=$('whatsapp-inbound-failures');
+      inbound.replaceChildren(...data.inbound.map(row=>whatsappRow(row,'inbound',generation,format)));
+      if(!data.inbound.length)inbound.textContent='Nenhuma falha de entrada.';
+      list.replaceChildren(...data.outbound.map(row=>whatsappRow(row,'outbound',generation,format)));
+      if(!data.outbound.length)list.textContent='Nenhuma resposta registrada.';
+      status.textContent='';
+      return;
+    }
     const {total,replies}=await adminApi('api/admin/whatsapp-held');
     if(generation!==adminGeneration)return;
-    const format=new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
     list.replaceChildren(...replies.map(reply=>item(
       'Resposta #'+reply.id,
       reply.queued_at?format.format(new Date(reply.queued_at)):'Data indisponível',
@@ -271,7 +338,9 @@ async function refreshHeldReplies(){
   }catch{
     if(generation===adminGeneration){
       list.replaceChildren();
-      status.textContent='Não foi possível atualizar as respostas retidas.';
+      $('whatsapp-inbound-failures').replaceChildren();
+      $('whatsapp-queue-summary').textContent='';
+      status.textContent='Não foi possível atualizar as mensagens do WhatsApp.';
     }
   }finally{
     if(generation===adminGeneration)button.disabled=false;
@@ -280,7 +349,7 @@ async function refreshHeldReplies(){
 $('held-replies-refresh').addEventListener('click',refreshHeldReplies);
 
 async function refreshDashboard(){
-  if(canReadAdmin())await Promise.all([refreshHandoffs(),refreshAgenda()]);
+  if(canReadAdmin())await Promise.all([refreshHandoffs(),refreshAgenda(),refreshHeldReplies()]);
 }
 
 $('admin-form').addEventListener('submit',async event=>{
@@ -587,6 +656,7 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     $('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];
     $('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));
     adminAuthMode=data.admin_auth_mode ?? (data.admin_auth_required===true?'token':'none');
+    whatsappOperations=data.whatsapp_operations===true;
     if(!['none','token','supabase'].includes(adminAuthMode)) throw Error('Modo de autenticação inválido.');
     const authRequired=adminAuthMode!=='none';
     const individual=adminAuthMode==='supabase';
@@ -599,6 +669,8 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     $('admin-lock').hidden=!authRequired;
     $('admin-demo-hint').hidden=authRequired;
     $('held-replies-panel').hidden=!authRequired;
+    $('whatsapp-operations-summary').hidden=!whatsappOperations;
+    $('held-replies-heading').textContent=whatsappOperations?'Mensagens do WhatsApp':'Respostas retidas';
     if(authRequired){
       lockAdmin();
     }else{

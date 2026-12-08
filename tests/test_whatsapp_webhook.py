@@ -8,7 +8,7 @@ import pytest
 
 from app.agent import Agent
 from app.booking import BookingStore
-from app.conversation import ChatConflict, ConversationStore
+from app.conversation import ConversationStore
 from app.whatsapp_webhook import (
     WebhookAuthenticationError,
     WebhookPayloadError,
@@ -58,12 +58,16 @@ def notification(*messages, phone_number_id=PHONE_NUMBER_ID, field='messages'):
     }
 
 
-def text_message(message_id, text, *, user_id=None, phone=None):
+def text_message(message_id, text, *, user_id=None, phone=None, reply_to=None, timestamp=None):
     item = {'id': message_id, 'type': 'text', 'text': {'body': text}}
     if user_id is not None:
         item['from_user_id'] = user_id
     if phone is not None:
         item['from'] = phone
+    if reply_to is not None:
+        item['context'] = {'id': reply_to}
+    if timestamp is not None:
+        item['timestamp'] = str(timestamp)
     return item
 
 
@@ -77,7 +81,22 @@ def database_counts(path):
             'receipts': db.execute('SELECT COUNT(*) FROM chat_receipts').fetchone()[0],
             'drafts': db.execute('SELECT COUNT(*) FROM chat_drafts').fetchone()[0],
             'appointments': db.execute('SELECT COUNT(*) FROM appointments').fetchone()[0],
+            'inbox': db.execute('SELECT COUNT(*) FROM whatsapp_inbox').fetchone()[0],
         }
+
+
+def process_message(webhook, body, signature):
+    assert webhook.receive(body, signature).accepted == 1
+    assert webhook.inbox.process_one() == 'completed'
+    with webhook.inbox.store.connect() as db:
+        return dict(db.execute("""
+            SELECT recipient, recipient_kind, reply AS text FROM whatsapp_outbox ORDER BY id DESC LIMIT 1
+        """).fetchone())
+
+
+def acknowledge_proposal(webhook, provider_id='wamid.mock-proposal'):
+    assert webhook.outbox.dispatch_one(lambda _: provider_id) == 'accepted'
+    return provider_id
 
 
 def test_subscription_verification_requires_expected_mode_token_and_numeric_challenge(tmp_path):
@@ -123,7 +142,7 @@ def test_signed_raw_body_is_required_and_invalid_signature_has_no_effects(tmp_pa
     with pytest.raises(WebhookAuthenticationError):
         webhook.receive(body + b' ', signature)
 
-    assert database_counts(path) == {'receipts': 0, 'drafts': 0, 'appointments': 0}
+    assert database_counts(path) == {'receipts': 0, 'drafts': 0, 'appointments': 0, 'inbox': 0}
 
 
 def test_verifies_batch_before_processing_any_text_message(tmp_path):
@@ -138,7 +157,7 @@ def test_verifies_batch_before_processing_any_text_message(tmp_path):
     with pytest.raises(WebhookPayloadError):
         webhook.receive(body, signed(body))
 
-    assert database_counts(path) == {'receipts': 0, 'drafts': 0, 'appointments': 0}
+    assert database_counts(path) == {'receipts': 0, 'drafts': 0, 'appointments': 0, 'inbox': 0}
 
 
 def test_ignores_status_non_text_and_other_phone_number_notifications(tmp_path):
@@ -167,34 +186,41 @@ def test_ignores_status_non_text_and_other_phone_number_notifications(tmp_path):
         }],
     })
 
-    assert webhook.receive(body, signed(body)) == []
+    receipt = webhook.receive(body, signed(body))
+    assert (receipt.accepted, receipt.duplicates) == (0, 0)
 
 
-def test_prefers_business_scoped_id_and_isolates_same_phone_users(tmp_path, monkeypatch):
+def test_uses_phone_for_delivery_and_business_scoped_id_for_conversation(tmp_path, monkeypatch):
     webhook, store = make_webhook(tmp_path / 'identity.db', monkeypatch)
     same_phone = '5511999999999'
     first_body = encode(notification(text_message(
         'wamid-first-proposal', 'Quero corte amanhã às 10h com Pedro',
         user_id='BR.user-one', phone=same_phone,
     )))
-    first_reply, = webhook.receive(first_body, signed(first_body))
-    assert first_reply.recipient == 'BR.user-one'
-    assert first_reply.recipient_kind == 'business_scoped_id'
+    first_reply = process_message(webhook, first_body, signed(first_body))
+    assert first_reply['recipient'] == same_phone
+    assert first_reply['recipient_kind'] == 'phone'
+    with store.connect() as db:
+        queued = db.execute('SELECT recipient_kind, recipient FROM whatsapp_outbox').fetchone()
+    assert (queued['recipient_kind'], queued['recipient']) == ('phone', same_phone)
+    proposal_id = acknowledge_proposal(webhook)
 
     second_body = encode(notification(text_message(
-        'wamid-second-confirm', 'sim', user_id='BR.user-two', phone=same_phone,
+        'wamid-second-confirm', 'sim', user_id='BR.user-two', phone=same_phone, reply_to=proposal_id,
     )))
-    second_reply, = webhook.receive(second_body, signed(second_body))
-    assert second_reply.recipient == 'BR.user-two'
-    assert second_reply.recipient_kind == 'business_scoped_id'
-    assert 'Ainda não há' in second_reply.text
+    second_reply = process_message(webhook, second_body, signed(second_body))
+    assert second_reply['recipient'] == same_phone
+    assert second_reply['recipient_kind'] == 'phone'
+    assert 'Ainda não há' in second_reply['text']
     assert store.list() == []
 
     confirm_body = encode(notification(text_message(
-        'wamid-first-confirm', 'sim', user_id='BR.user-one', phone=same_phone,
+        'wamid-first-confirm', 'sim', user_id='BR.user-one', reply_to=proposal_id,
     )))
-    confirmation, = webhook.receive(confirm_body, signed(confirm_body))
-    assert 'Agendamento confirmado' in confirmation.text
+    confirmation = process_message(webhook, confirm_body, signed(confirm_body))
+    assert confirmation['recipient'] == 'BR.user-one'
+    assert confirmation['recipient_kind'] == 'business_scoped_id'
+    assert 'Agendamento confirmado' in confirmation['text']
     appointment, = store.list()
     assert appointment['customer_id'].startswith('wa:')
     assert appointment['start_at'] == '2030-06-04T10:00:00'
@@ -206,11 +232,11 @@ def test_phone_fallback_is_used_when_business_scoped_id_is_absent(tmp_path):
         'wamid-phone-only', 'Quanto custa o corte?', phone='5511987654321',
     )))
 
-    reply, = webhook.receive(body, signed(body))
+    reply = process_message(webhook, body, signed(body))
 
-    assert reply.recipient == '5511987654321'
-    assert reply.recipient_kind == 'phone'
-    assert 'R$ 45' in reply.text
+    assert reply['recipient'] == '5511987654321'
+    assert reply['recipient_kind'] == 'phone'
+    assert 'R$ 45' in reply['text']
 
 
 def test_duplicate_booking_confirmation_is_suppressed_after_adapter_restart(tmp_path, monkeypatch):
@@ -221,22 +247,23 @@ def test_duplicate_booking_confirmation_is_suppressed_after_adapter_restart(tmp_
     proposal_body = encode(notification(text_message(
         'wamid-proposal', 'Quero corte amanhã às 10h com Pedro', **sender,
     )))
-    assert webhook.receive(proposal_body, signed(proposal_body))
+    process_message(webhook, proposal_body, signed(proposal_body))
+    proposal_id = acknowledge_proposal(webhook)
 
     confirmation_body = encode(notification(text_message(
-        'wamid-confirmation', 'sim', **sender,
+        'wamid-confirmation', 'sim', reply_to=proposal_id, **sender,
     )))
-    confirmed, = webhook.receive(confirmation_body, signed(confirmation_body))
-    assert 'Agendamento confirmado' in confirmed.text
+    confirmed = process_message(webhook, confirmation_body, signed(confirmation_body))
+    assert 'Agendamento confirmado' in confirmed['text']
     assert len(store.list()) == 1
 
     restarted, restarted_store = make_webhook(path, monkeypatch)
-    assert restarted.receive(confirmation_body, signed(confirmation_body)) == []
+    assert restarted.receive(confirmation_body, signed(confirmation_body)).duplicates == 1
     assert len(restarted_store.list()) == 1
 
     changed_body = encode(notification(text_message(
         'wamid-confirmation', 'cancelar 1', **sender,
     )))
-    with pytest.raises(ChatConflict):
-        restarted.receive(changed_body, signed(changed_body))
+    assert restarted.receive(changed_body, signed(changed_body)).duplicates == 1
+    assert restarted.inbox.process_one() == 'empty'
     assert len(restarted_store.list()) == 1

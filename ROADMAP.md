@@ -1,6 +1,8 @@
-# Barber AI roadmap
+# AtendeFlow roadmap
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
+
+See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
 
 ## 1. Local MVP and validation
 
@@ -20,6 +22,10 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
 - [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
 - [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
+- [x] Replace ordinary single-intent classification with a bounded, validated multi-action TurnPlan and allowlisted business tools. Keep deterministic response composition, current-turn authorization, and confirmation controls.
+- [x] Fix TurnPlan draft recovery and appointment lookup authorization. Benchmark model output and replay it independently against synthetic SQLite state. [Evaluation evidence](docs/knowledge-base/ai-evaluation.md)
+- [x] Fix conversation operation integrity and deterministic replies. Offline replay verified that mixed informational turns leave no stray draft and a subsequent confirmed reschedule preserves the original appointment ID. Fit optional history within the existing planner input bound. [Application follow-up](docs/knowledge-base/ai-evaluation.md#application-integrity-follow-up)
+- [ ] Complete the grounded response composition readiness gate. The earlier hosted revalidation passed the history-enabled reschedule and short-list follow-ups. The compact ten-slot web context and its follow-ups pass scripted replay. Revalidate the normal web sequence with the hosted provider after budget approval. [Planner evidence](docs/knowledge-base/ai-evaluation.md#ten-slot-planner-context)
 
 ## 3. Product experience
 
@@ -71,8 +77,11 @@ This roadmap tracks what works in the local MVP and what remains before a produc
 - [x] Verify signed local webhook ingress and automatic dispatch with mocked Meta responses. Transient replies retry, permanently rejected replies stay held, and later replies continue.
 - [x] Add a protected metadata-only view of held WhatsApp replies. Verified admin authorization, customer-data redaction, and restricted PostgreSQL access.
 - [x] Add a separate, environment-configured WhatsApp service that shares the dashboard’s shop settings and database. Verify a signed booking, replay after restart, and held-reply visibility with mocked Meta responses.
+- [x] Commit signed inbound WhatsApp text events before acknowledgment. Process queued conversations in order with bounded retries and atomic inbox completion alongside the booking, receipt, and outbound reply.
+- [x] Track Meta acceptance, sent, delivered, read, and failed states from signed webhooks. Bound outbound retries and add authenticated online recovery for eligible inbound failures and held replies.
+- [x] Improve WhatsApp intent handling for combined questions and temporal constraints; bind confirmations to the current delivered proposal. Validate local Brazilian Portuguese journeys with qwen2.5:3b.
 - [ ] Configure and verify hosted HTTPS ingress, measure acknowledgment latency, and verify delivered replies with Meta test credentials.
-- [ ] Rehearse pause, restore, and operator recovery for held replies before using real customer data.
-- [ ] Add outbound replies, templates, reminders, and onboarding.
+- [ ] Rehearse pause, restore, and operator recovery on the intended host before using real customer data.
+- [ ] Add message templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.
 - [ ] Review privacy and security requirements before deploying a pilot with real customer data.

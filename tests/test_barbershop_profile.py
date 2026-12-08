@@ -61,10 +61,9 @@ def test_alternative_services_disarm_existing_confirmation(rehearsal, monkeypatc
     assert 'Corte de cabelo e barba' in proposal and 'R$ 70 (60 min)' in proposal
     chat.agent.mode = 'ollama'
 
-    def unexpected_inference(*_args):
-        pytest.fail('An ambiguous selection must not go to the model')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_inference)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     clarification = chat.reply(SENDER, 'Na verdade quero corte ou barba', str(uuid4()))
     assert 'Qual serviço ou pacote' in clarification
     assert 'Ainda não há um agendamento' in chat.reply(SENDER, 'sim', str(uuid4()))
@@ -110,10 +109,9 @@ def test_unknown_policies_get_direct_answers_in_ollama_mode(rehearsal, monkeypat
     store, chat = rehearsal
     chat.agent.mode = 'ollama'
 
-    def unexpected_inference(*_args):
-        pytest.fail('A recognized policy question must not go to the model')
-
-    monkeypatch.setattr('app.agent.parse_ai', unexpected_inference)
+    from app.turn_plan import TurnPlan
+    monkeypatch.setattr('app.agent.parse_turn_plan',
+                        lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     assert chat.reply(SENDER, 'Tem taxa se eu cancelar em cima da hora?', None).startswith(
         'Ainda não tenho confirmação sobre taxas de cancelamento.'
     )
