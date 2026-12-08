@@ -214,6 +214,18 @@ Each WhatsApp booking, reschedule, or cancellation proposal is bound to its outg
 
 A standalone `sim` requires a signed delivery or read timestamp strictly earlier than the incoming message timestamp. If delivery evidence is delayed or both timestamps are in the same second, the assistant asks for a reply to the proposal. A superseded proposal cannot authorize the current one. Existing pending proposals without a reply binding need a fresh proposal.
 
+### WhatsApp voice notes
+
+To enable local Brazilian Portuguese transcription, install the optional dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-whatsapp-audio.txt
+.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-base', local_dir='data/whisper-base', token=False)"
+$env:BARBER_WHATSAPP_WHISPER_MODEL_PATH = (Resolve-Path 'data/whisper-base').Path
+```
+
+The worker fetches Ogg/Opus notes from Meta after webhook acknowledgment. It accepts up to 1 MiB and 60 seconds of audio, then gives the text to the configured conversation provider. Audio stays in memory. If local transcription is disabled or the note cannot be read, the reply asks the customer to type. Customers confirm proposals with **Confirmar** or a text reply. [Meta media retrieval](https://www.postman.com/meta/whatsapp-business-platform/request/ptjyi84/retrieve-media-url)
+
 Availability filters compare slot start times. `Depois das 9h` and `antes das 15h` exclude the named boundary. `A partir das 9h`, `até as 15h`, and both ends of `entre 10h e 12h` include it. The date and time preference survive a request to specify the service. Short availability lists still accept an ordinal choice or an exact time within the requested window.
 
 At the HTTPS proxy, forward exact `GET` and `POST` requests for `/webhooks/whatsapp` to `http://127.0.0.1:8001/webhooks/whatsapp`. Set the upstream `Host` to `127.0.0.1:8001`. Preserve the query for the verification challenge, and preserve the POST body and signature header byte-for-byte. Configure the proxy to omit the query string from logs and keep the dashboard and database on private listeners. In the Meta app, set the publicly reachable HTTPS callback and verification token, then subscribe to `messages`. [Meta webhook setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint)

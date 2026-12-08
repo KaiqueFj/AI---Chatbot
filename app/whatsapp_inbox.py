@@ -13,6 +13,7 @@ from uuid import uuid4
 from .conversation import ChatConflict, ConversationStore
 from .database import DatabaseConnection, try_file_slot
 from .handoff import HandoffStore
+from .whatsapp_audio import MAX_VOICE_TEXT, AudioUnavailable
 from .whatsapp_outbox import SERVICE_WINDOW_SECONDS, RecipientKind, WhatsAppOutbox
 
 
@@ -57,6 +58,7 @@ class WhatsAppInbox:
         self.store = conversations.store
         self.phone_number_id = phone_number_id
         self.clock = clock
+        self.transcribe_audio: Callable[[str], str] | None = None
         self.sqlite_path = Path(self.store.path).resolve() if self.store.path is not None else None
 
     def enqueue(self, messages: list[InboundMessage], *, db: DatabaseConnection | None = None) -> int:
@@ -173,18 +175,26 @@ class WhatsAppInbox:
             complete(db)
 
         try:
-            button_id = None
-            if row['message_type'] == 'text':
-                text, reply_to = row['payload'], None
-            elif row['message_type'] == 'text_reply':
+            button_id = reply_to = None
+            message_type = row['message_type']
+            if message_type == 'text':
+                text = row['payload']
+            elif message_type == 'text_reply':
                 text, reply_to = json.loads(row['payload'])
-            elif row['message_type'] == 'button_reply':
-                text, reply_to, button_id = 'sim', None, row['payload']
+            elif message_type == 'button_reply':
+                text, button_id = 'sim', row['payload']
+            elif message_type == 'audio':
+                text = self._voice_text(row['payload'])
+                if not text:
+                    with self.store.connect(write=True) as db:
+                        guard_write(db)
+                        persist_reply(db, 'Não consegui entender o áudio. Pode enviar seu pedido por escrito?', False)
+                    return 'completed'
             else:
                 return self._record_failure(row['id'], token, 'unsupported_type')
 
             def confirmation_guard(db: DatabaseConnection, proposal: str) -> bool:
-                return self._matches_proposal(db, row, proposal, reply_to, button_id)
+                return message_type != 'audio' and self._matches_proposal(db, row, proposal, reply_to, button_id)
 
             result = self.conversations.process_turn(
                 row['session_id'], text, row['request_id'],
@@ -203,6 +213,15 @@ class WhatsAppInbox:
             retry_at = int(self.clock()) + RETRY_SECONDS * 2 ** (attempt - 1) if attempt < MAX_ATTEMPTS else None
             return self._record_failure(row['id'], token, 'processing_error', retry_at=retry_at)
         return 'completed'
+
+    def _voice_text(self, media_id: str) -> str:
+        if self.transcribe_audio is None:
+            return ''
+        try:
+            text = self.transcribe_audio(media_id).strip()
+        except AudioUnavailable:
+            return ''
+        return text if len(text) <= MAX_VOICE_TEXT else ''
 
     def _matches_proposal(
         self, db: DatabaseConnection, row: InboxRow, proposal: str, reply_to: str | None, button_id: str | None,

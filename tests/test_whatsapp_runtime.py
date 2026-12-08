@@ -37,6 +37,7 @@ def runtime_env(tmp_path, monkeypatch):
         'BARBER_WHATSAPP_ACCESS_TOKEN': ACCESS_TOKEN,
         'BARBER_WHATSAPP_VERIFY_TOKEN': VERIFY_TOKEN,
         'BARBER_WHATSAPP_IDENTITY_KEY': 'ab' * 32,
+        'BARBER_WHATSAPP_WHISPER_MODEL_PATH': '',
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -160,6 +161,97 @@ def recorded_submission(store, provider_id):
     with store.connect() as db:
         return db.execute('SELECT 1 FROM whatsapp_delivery_attempts WHERE meta_message_id = ?',
                           (provider_id,)).fetchone() is not None
+
+
+def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, monkeypatch):
+    catalog = {
+        'business_name': 'Barbearia Horizonte Lilás',
+        'services': {
+            'corte_tesoura': {
+                'name': 'Corte na tesoura', 'price': 67, 'minutes': 45, 'aliases': ['tesoura'],
+            },
+            'barba_toalha': {
+                'name': 'Barba com toalha quente', 'price': 38, 'minutes': 30, 'aliases': ['toalha quente'],
+            },
+        },
+        'professionals': ['Janaína', 'Ravi'],
+        'voice': {'greeting': 'Olá! Você está falando com a Barbearia Horizonte Lilás.'},
+    }
+    schedule = {
+        'weekdays': [2],
+        'opens_at': '14:15',
+        'closes_at': '16:00',
+        'slot_minutes': 15,
+        'booking_horizon_days': 14,
+    }
+    for setting, filename, config in (
+        ('BUSINESS_CATALOG_PATH', 'catalog.json', catalog),
+        ('BUSINESS_SCHEDULE_PATH', 'schedule.json', schedule),
+    ):
+        path = tmp_path / filename
+        path.write_text(json.dumps(config, ensure_ascii=False), encoding='utf-8')
+        monkeypatch.setenv(setting, str(path))
+
+    replies = []
+
+    def mock_meta(request):
+        assert request.url == f'https://graph.facebook.com/v27.0/{PHONE_ID}/messages'
+        assert json.loads(request.content)['recipient'] == 'BR.990000000000003'
+        replies.append(outbound_text(request))
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.custom-reply-{len(replies)}'}]})
+
+    transport = httpx.MockTransport(mock_meta)
+    with local_client(create_app(transport=transport)) as webhook:
+        store = BookingStore(runtime_env)
+
+        def send(message_id, message, *, reply_to=None):
+            count = len(replies)
+            assert post(webhook, message_id, message, reply_to=reply_to).status_code == 200
+            wait_until(lambda: len(replies) == count + 1)
+            return replies[-1]
+
+        assert 'Barbearia Horizonte Lilás' in send('wamid.custom-greeting', 'Olá')
+        services = send('wamid.custom-services', 'Quais serviços vocês oferecem?')
+        assert [line for line in services.splitlines() if line.startswith('- ')] == [
+            '- Corte na tesoura: R$ 67 (45 min)', '- Barba com toalha quente: R$ 38 (30 min)',
+            '- Janaína', '- Ravi',
+        ]
+        facts = send('wamid.custom-facts', 'Quanto custa a tesoura? Vocês abrem na terça?')
+        assert 'Corte na tesoura custa R$ 67 e leva 45 min.' in facts
+        assert 'Estamos fechados na terça-feira. Atendemos quarta, 14h15 às 16h.' in facts
+
+        availability = send('wamid.custom-slots', 'Quero tesoura quarta entre 14h45 e 16h com Janaína')
+        assert '*Horários para quarta-feira, 05/06*' in availability
+        assert [line for line in availability.splitlines() if line.startswith('- ')] == [
+            '- 14:45 com Janaína', '- 15:00 com Janaína', '- 15:15 com Janaína',
+        ]
+        proposal = send('wamid.custom-select', 'O segundo horário')
+        assert 'Corte na tesoura' in proposal and 'R$ 67 (45 min)' in proposal
+        assert 'quarta-feira, 05/06 às 15:00' in proposal and 'Janaína' in proposal
+        assert store.list() == []
+
+        proposal_id = f'wamid.custom-reply-{len(replies)}'
+        wait_until(lambda: recorded_submission(store, proposal_id))
+        booked = send('wamid.custom-confirm', 'sim', reply_to=proposal_id)
+        appointment, = store.list()
+        assert 'Agendamento de Corte na tesoura para quarta-feira, 05/06 às 15:00.' in booked
+        assert f"- Profissional: Janaína\n- Valor: R$ 67\n- Agendamento: #{appointment['id']}" in booked
+        assert {
+            field: appointment[field] for field in ('service', 'professional', 'start_at', 'end_at', 'price', 'status')
+        } == {
+            'service': 'corte_tesoura', 'professional': 'Janaína',
+            'start_at': '2030-06-05T15:00:00', 'end_at': '2030-06-05T15:45:00',
+            'price': 67, 'status': 'confirmed',
+        }
+
+    count = len(replies)
+    with local_client(create_app(transport=transport)) as restarted:
+        assert post(restarted, 'wamid.custom-confirm', 'sim', reply_to=proposal_id).status_code == 200
+        assert post(restarted, 'wamid.custom-list', 'Meus agendamentos').status_code == 200
+        wait_until(lambda: recorded_submission(store, f'wamid.custom-reply-{count + 1}'))
+        assert len(replies) == count + 1
+        assert '*Seus agendamentos*' in replies[-1] and f"#{appointment['id']}" in replies[-1]
+        assert store.list() == [appointment]
 
 
 def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):

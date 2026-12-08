@@ -13,10 +13,10 @@ AtendeFlow is a WhatsApp receptionist running locally on Windows. The private da
 - [x] Rehearse with a real Meta test phone and the local Windows service. Verified delivery, acknowledgment latency, a confirmed booking, and replay protection. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
 - [x] Add interactive confirmations bound to the current proposal. [Local verification](https://github.com/KaiqueFj/AI---Chatbot/blob/82957facc3bbef368c24adfc1b20bac63e728b7f/ACTIVE_TASK.md#verification)
 - [x] Add audio transcription through the same guarded conversation flow. [Local verification](docs/workspace/01/HANDOFF.md#whatsapp-voice-notes)
-- [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](ACTIVE_TASK.md#verification)
-- [ ] Verify business customization across a complete local WhatsApp journey.
-- [ ] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance.
-- [ ] Verify single-shop operator recovery and review shop policies before using real customer data.
+- [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](docs/workspace/00/HANDOFF.md#operator-takeover-verification)
+- [x] Verify business customization across a complete local WhatsApp journey. [Local verification](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal)
+- [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Voice note, button, replay and takeover evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
+- [ ] Verify single-shop operator recovery and review shop policies before using real customer data. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## 1. Local MVP and validation
 

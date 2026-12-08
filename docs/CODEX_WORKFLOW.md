@@ -61,4 +61,6 @@ Keep sandboxing active. Request scoped escalation for the affected operation whe
 
 ## Usage and spend
 
+Use local Ollama by default when validating AtendeFlow's AI behavior to limit hosted token usage and API cost. The project has working OpenAI API access for provider-specific checks. Use it within an explicitly approved budget.
+
 Keep Codex session or subscription usage separate from AtendeFlow provider usage and cost. Cached input, uncached input, accumulated session tokens, and current context occupancy measure different things. A session token counter alone cannot determine subscription allowance. Record application API spend with the model, usage, rate basis, and approved cap in evaluation evidence. [Codex usage and pricing](https://learn.chatgpt.com/docs/pricing)

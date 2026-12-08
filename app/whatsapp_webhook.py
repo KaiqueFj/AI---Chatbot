@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, ValidationError
 
 from .conversation import ConversationStore
+from .whatsapp_audio import MEDIA_ID_PATTERN
 from .whatsapp_delivery import META_MESSAGE_ID_PATTERN, DeliveryEvent, record_delivery
 from .whatsapp_inbox import InboundMessage, WhatsAppInbox
 from .whatsapp_outbox import CONFIRMATION_BUTTON_PATTERN, RecipientKind, WhatsAppOutbox
@@ -100,6 +101,14 @@ class InteractiveMessage(IncomingMessage):
     interactive: InteractiveBody = Field(repr=False)
 
 
+class AudioMedia(BaseModel):
+    id: Annotated[str, StringConstraints(pattern=MEDIA_ID_PATTERN)] = Field(repr=False)
+
+
+class AudioMessage(IncomingMessage):
+    audio: AudioMedia = Field(repr=False)
+
+
 class StatusMessage(BaseModel):
     id: MetaMessageId = Field(repr=False)
     status: Literal['sent', 'delivered', 'read', 'failed']
@@ -158,6 +167,8 @@ class WhatsAppWebhook:
             reply_to = message.context.id if message.context is not None else None
             if isinstance(message, InteractiveMessage):
                 message_type, payload = 'button_reply', message.interactive.button_reply.id
+            elif isinstance(message, AudioMessage):
+                message_type, payload = 'audio', message.audio.id
             elif reply_to is not None:
                 message_type, payload = 'text_reply', json.dumps((message.text.body, reply_to), ensure_ascii=False)
             else:
@@ -180,7 +191,7 @@ class WhatsAppWebhook:
 
     def _validated_events(
         self, body: bytes,
-    ) -> tuple[list[tuple[TextMessage | InteractiveMessage, str, RecipientKind]], list[DeliveryEvent]]:
+    ) -> tuple[list[tuple[TextMessage | InteractiveMessage | AudioMessage, str, RecipientKind]], list[DeliveryEvent]]:
         messages = []
         statuses = []
         try:
@@ -203,9 +214,11 @@ class WhatsAppWebhook:
                     for raw in value.messages:
                         if not isinstance(raw.get('type'), str):
                             raise WebhookPayloadError('Invalid WhatsApp message type.')
-                        message: TextMessage | InteractiveMessage
+                        message: TextMessage | InteractiveMessage | AudioMessage
                         if raw['type'] == 'text':
                             message = TextMessage.model_validate(raw)
+                        elif raw['type'] == 'audio':
+                            message = AudioMessage.model_validate(raw)
                         elif raw['type'] == 'interactive':
                             interactive = raw.get('interactive')
                             if not isinstance(interactive, dict) or not isinstance(interactive.get('type'), str):

@@ -1,7 +1,7 @@
 ---
 status: current
 category: operations
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # Operational runbooks
@@ -31,6 +31,15 @@ Use these entry points for local operations and synthetic rehearsals. The linked
 3. To pause the channel, disable ingress and stop the WhatsApp process. Preserve the database and identity key. Rehearse restoration before opening ingress to real customers.
 
 [Meta test procedure](../LOCAL_DEVELOPMENT.md) · [Hosted release gates and rollback](../PILOT_ONBOARDING.md)
+
+## Rehearse single-shop recovery
+
+1. Use the intended profile and test number with a disposable database. Confirm one fictional booking. From the private queue, take over that conversation and verify a new incoming message gets no automated reply.
+2. Close public ingress and stop the WhatsApp process. Preserve the database, shop profile and identity key through their approved storage procedures. Restore the database to an isolated target and start a fresh runtime with the same shop and identity configuration. For SQLite, use its backup API or take the backup with the runtime stopped.
+3. Confirm the booking and paused ticket survived. Replay the original confirmation from the test and verify there is still one booking and no new reply. Resume automation in the private queue, send a fresh test message and verify exactly one reply.
+4. On the intended staging host, verify the route is unreachable while ingress is closed. Reopen the webhook for the designated test number and confirm signed delivery, with the dashboard still private. Record who owns recovery and who can act as backup.
+
+[Local rehearsal results](../PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## Rehearse database transfer
 

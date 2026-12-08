@@ -65,6 +65,8 @@ The WhatsApp outbox stores a random button ID with each eligible proposal so ret
 
 Operator takeover records a durable pause on the open ticket for that shop and sender. One transaction clears the draft, invalidates inbox claims and retires unsent outbox replies. The outbox and takeover share a send lock through acknowledgement. Takeover returns a conflict during an active send or lease. An appointment committed before the pause remains valid. Webhooks preserve message IDs for deduplication while discarding paused message content. Resumption closes the ticket and allows new messages to start fresh.
 
+The voice-note inbox stores the signed event's media ID, then the worker requests that attachment from Meta for the configured phone number and downloads it from Meta's HTTPS media host. The worker keeps audio bytes in memory and submits the recognized text through the same conversation store. The audio input path cannot authorize an appointment change. A failure to read the note queues a text fallback and clears the inbox payload atomically. The configured conversation provider and history setting apply to recognized text as they do to typed messages. [Local voice-note setup](../LOCAL_DEVELOPMENT.md#whatsapp-voice-notes)
+
 ## In-progress AI change
 
 TurnPlan uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. The WhatsApp renderer uses conversational sentences for individual prices, duration, weekday hours, and staff. Exact confirmations and protocol handling use application rules. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)

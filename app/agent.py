@@ -210,6 +210,8 @@ def _clock_value(match: re.Match[str], *, spoken: bool = False) -> str | None:
 
 
 def clock_fields(message: str, professionals: tuple[str, ...] = ()) -> dict[str, str | bool]:
+    # Transcriptions can spell out the hour unit. Require an explicit clock marker to avoid matching durations.
+    message = re.sub(r'(?<=\bas )(\d{1,2}) horas?\b(?! e )', r'\1h', message)
     numeric = list(NUMERIC_TIME.finditer(message))
     spoken = SPOKEN_TIME.search(message) if not numeric else None
     if spoken and spoken.start('hour') == 0:
