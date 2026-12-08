@@ -125,6 +125,10 @@ AVAILABILITY_WINDOW_QUESTION = re.compile(
     r'^(?:(?:opa|oi), )?(?:tem|teria|ha) (?:algum |alguma )?(?:horarios?|vagas?) '
     r'(?:hoje|hj|amanha|depois de amanha) (?:depois|dps|apos|a partir|antes|ate|entre)\b'
 )
+AVAILABILITY_DAY_QUESTION = re.compile(
+    r'(?:(?:opa|oi), )?(?:tem|teria|ha) (?:algum |alguma )?(?:horarios?|vagas?) '
+    r'(?:hoje|hj|amanha|depois de amanha)'
+)
 NEGATED_LOOKUP = re.compile(r'nao (?:quero (?:ver|consultar)|(?:me )?(?:mostre|liste)) (.+)')
 CHANGE_TARGET = re.compile(
     r'\b(?:(?:outr[oa]|nov[oa]) |(?:alterar|mudar|trocar) (?:[oa] |meu |minha )?)'
@@ -853,6 +857,10 @@ class Agent:
                 telemetry.bypass('deterministic')
                 telemetry.intent_result('reset', 'deterministic')
                 return direct
+            if direct['intent'] == 'greeting' and self.greeting is not None:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('greeting', 'deterministic')
+                return direct
             combined = self._combined_questions(normalized)
             if combined:
                 if combined['intent'] == 'reschedule' or (
@@ -872,8 +880,9 @@ class Agent:
             correcting = bool(state and BOOKING_CORRECTION.search(normalized))
             availability_without_service = (
                 not state and len(clauses) == 1 and not direct.get('service') and 'day' in direct
-                and ('after' in direct or 'before' in direct)
-                and AVAILABILITY_WINDOW_QUESTION.match(clauses[0]) is not None
+                and (AVAILABILITY_DAY_QUESTION.fullmatch(clauses[0]) is not None
+                     or (('after' in direct or 'before' in direct)
+                         and AVAILABILITY_WINDOW_QUESTION.match(clauses[0]) is not None))
             )
             service_answer = False
             if (state and 'service' not in state and 'day' in state and len(clauses) == 1

@@ -141,6 +141,7 @@ def test_local_ollama_intent_routing_keeps_clear_requests_deterministic(
     past, future = seed_past_and_future(conversation, monkeypatch, customer) if has_appointments else (None, None)
     before = conversation.store.list(customer)
     for message, kind in INTENT_CASES:
+        previous_calls = len(calls)
         reply = conversation.reply(customer, message, None)
         if kind == 'greeting':
             assert 'Barbearia Ponto Certo' in reply
@@ -153,14 +154,14 @@ def test_local_ollama_intent_routing_keeps_clear_requests_deterministic(
             assert f'#{future["id"]}' in reply and f'#{past["id"]}' not in reply
         elif kind == 'list':
             assert 'agendamentos futuros confirmados' in reply
-        assert len(calls) == INTENT_CASES.index((message, kind)) + 1
+        assert len(calls) - previous_calls == (0 if kind == 'greeting' else 1)
     assert conversation.store.list(customer) == before
 
     unclear = conversation.reply(customer, 'Me ajuda com uma duvida', None)
     assert 'seus agendamentos' not in unclear.lower()
     if future is not None:
         assert f'#{future["id"]}' not in unclear
-    assert len(calls) == len(INTENT_CASES) + 1
+    assert len(calls) == sum(kind != 'greeting' for _, kind in INTENT_CASES) + 1
 
 
 def test_answers_both_questions_with_validated_facts(conversation):

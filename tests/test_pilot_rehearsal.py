@@ -55,10 +55,10 @@ def test_configured_barbershop_pilot_conversation(tmp_path, monkeypatch, pytestc
     send(customer, 'greeting', 'Opa!', 'Barbearia Ponto Certo')
     send(customer, 'price', 'qnt fica corte?', 'Corte de cabelo: R$ 45 (30 min).')
     send(customer, 'hours', 'Vocês abrem no domingo?', 'Nesse dia, estamos fechados.')
-    assert calls == ([(OLLAMA_URL, OLLAMA_MODEL)] * 3 if mode == 'ollama' else [])
+    assert calls == ([(OLLAMA_URL, OLLAMA_MODEL)] * 2 if mode == 'ollama' else [])
 
     send(customer, 'request', 'opa, tem horário amanhã dps das 9h?', 'Qual serviço você quer fazer?')
-    assert calls == ([(OLLAMA_URL, OLLAMA_MODEL)] * 4 if mode == 'ollama' else [])
+    assert calls == ([(OLLAMA_URL, OLLAMA_MODEL)] * 3 if mode == 'ollama' else [])
     first = send(customer, 'proposal', 'corte de cabelo amanhã às 10h com Pedro',
                  'Posso confirmar esse horário pra você?')
     assert '2030-06-04 às 10:00' in first

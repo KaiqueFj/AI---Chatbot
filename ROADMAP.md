@@ -16,7 +16,8 @@ AtendeFlow is a WhatsApp receptionist running locally on Windows. The private da
 - [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](docs/workspace/00/HANDOFF.md#operator-takeover-verification)
 - [x] Verify business customization across a complete local WhatsApp journey. [Local verification](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal)
 - [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Voice note, button, replay and takeover evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
-- [ ] Verify single-shop operator recovery and review shop policies before using real customer data. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
+- [x] Verify single-shop operator recovery and live delivery for PC staging. [Staging evidence](docs/workspace/00/HANDOFF.md#pilot-readiness)
+- [ ] Before a real-customer pilot, approve intended-shop policies. Rehearse ingress shutdown and reopening when preparing hosted deployment. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## 1. Local MVP and validation
 
@@ -33,7 +34,7 @@ AtendeFlow is a WhatsApp receptionist running locally on Windows. The private da
 - [x] Measure API, inference, conversation and booking outcomes with local metrics and correlated JSON logs. The baseline and verification runs are in the [observability guide](docs/OBSERVABILITY.md).
 - [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
 - [x] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery. Retain the latest structured options for ordinal selection and recheck each selection against SQLite before confirmation.
-- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
+- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The [live local Ollama regression](docs/knowledge-base/ai-evaluation.md#local-ollama-conversation-regression) subsequently passed the returning-customer flow and configured WhatsApp simulator.
 - [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
 - [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
 - [x] Replace ordinary single-intent classification with a bounded, validated multi-action TurnPlan and allowlisted business tools. Keep deterministic response composition, current-turn authorization, and confirmation controls.

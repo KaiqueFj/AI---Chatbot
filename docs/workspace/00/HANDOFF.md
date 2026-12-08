@@ -17,4 +17,20 @@ The private handoff queue can pause a WhatsApp conversation and explicitly resum
 
 On December 8, 2026, the [fictional shop recovery rehearsal](../../PILOT_ONBOARDING.md#fictional-shop-recovery-results) restored one confirmed booking and the operator pause from disposable SQLite. Signed replay was deduplicated and automation replied once to a fresh price question after resume. The WhatsApp, business-profile and FAQ suite passed 144 tests and skipped 24.
 
-The [test-phone regression passed](../01/HANDOFF.md#live-handset-follow-up), including operator pause and resume. Hosted staging recovery and intended shop approval of policies, access, coverage and retention remain release gates. See the [registry](../TASKS.md).
+The [test-phone regression passed](../01/HANDOFF.md#live-handset-follow-up), including operator pause and resume. Hosted staging recovery and intended shop approval of policies, access, coverage and retention remain release gates. Use mock shop policy for the staging rehearsal. Use the Windows PC and disposable loopback PostgreSQL. Keep Supabase and the existing Meta callback unchanged. Keep the exact callback recorded in the active contract. Its Cloudflare Quick Tunnel was stopped. Any migration to a stable hostname requires separate user authorization and a coordinated Meta update. See the [registry](../TASKS.md).
+
+PC staging preflight passed both operator takeover cases on disposable SQLite and loopback PostgreSQL 17 (2 passed, 16 deselected). The temporary PostgreSQL container was removed. The PostgreSQL transfer and rehearsal suites passed all 8 tests on a separate disposable loopback PostgreSQL 17 instance. The container was removed. The full recovery sequence with public ingress and signed Meta delivery remains blocked by the fixed callback.
+
+Workstream 03 completed the integrated PostgreSQL recovery with mocked Meta and reported 42 passing checks. Workstream 04 completed the ingress and dashboard review. Project Control cross-checked the recovery evidence against acceptance criteria and ran 25 passing tests in test_whatsapp_http.py and test_supabase_admin_auth.py. Live ingress remains blocked by the fixed callback. There is no independent ready task in the registry.
+
+The user authorized one callback replacement. The new Quick Tunnel callback is https://doing-eddie-iowa-gateway.trycloudflare.com/webhooks/whatsapp. Public challenge returned 200, unsigned POST 403, and the private handoff route 404. Leave the tunnel and fictional-shop runtime running. Await the user's Meta save before testing handset delivery.
+
+The user confirmed saving the replacement callback in Meta. A signed empty notification reached the public endpoint and returned HTTP 200. The disposable SQLite database had zero inbox rows, outbox rows and appointments before and after. The Quick Tunnel and runtime remain running. The designated handset then sent one text message. The inbox completed it on the first attempt, and the outbox recorded one reply on the first attempt with no failure. Meta marked that reply read. There were zero appointments. The unchanged public callback still rejected unsigned requests with HTTP 403. The runtime and tunnel remain running.
+
+Live route isolation passed on the current hostname. Root, docs, OpenAPI, metrics, appointments, handoffs, takeover and the trailing-slash webhook returned 404. PUT on the webhook returned 405 and unsigned POST returned 403. The tunnel and runtime stayed running. An ingress switch on a stable hostname is still needed for the close and reopen rehearsal.
+
+The user accepted the PC staging foundation and deferred public ingress close and reopen to future hosting. The milestone is complete for local staging. Keep the running callback. Intended-shop approval remains a real-customer pilot gate.
+
+## Local Ollama follow-up
+
+The [conversation regression](../02/HANDOFF.md#local-ollama-conversation-regression) is complete. The approved PC staging and local reliability assignments are closed in the registry.

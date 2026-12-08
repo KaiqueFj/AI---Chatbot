@@ -208,6 +208,12 @@ Seven focused regression cases passed. The full offline run passed 461 tests wit
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-offline tests --tb=short --show-capture=no -rs
 ```
 
+## Local Ollama conversation regression
+
+On December 8, 2026, the Windows loopback run with `qwen2.5:3b` found two failures. An invalid plan for “tem horário hj?” discarded the availability request, and “Opa!” produced the service catalog in the configured shop. A standalone availability question with an explicit relative day now retains that day while asking for the service. A standalone greeting uses the configured greeting without an inference call.
+
+After the application fix, both live browser conversations and the configured WhatsApp simulator journey passed using disposable SQLite. The simulator checked cross-sender confirmation rejection, booking replay and persistence after changes and cancellation. The WhatsApp quality journey also passed. The same run had two failures from the pre-change expectation that greetings would call the model. Both affected routing cases passed when rerun with the updated assertions, preserving the provider-call expectations for other intents. Across the two live runs, 48 distinct cases passed and 2 PostgreSQL variants were skipped. The scoped offline run passed 103 cases with 7 opt-in skips. No hosted inference or live Meta requests were needed.
+
 ## Pending evidence
 
 - Collect a controlled cold and warm series before using call timings for capacity estimates. The expanded benchmark run does not separate model loading from warm inference. [Benchmark command](../LOCAL_DEVELOPMENT.md)
