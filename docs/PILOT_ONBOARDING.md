@@ -28,7 +28,7 @@ For the single-business browser rehearsal, enable Supabase customer sign-in and 
 | Sign in as an administrator and try the same dashboard routes as a customer | The administrator can use the calendar and handoff queue. The customer receives an authorization error. |
 | Simulate a duplicate WhatsApp delivery | A repeated message event does not create a second booking or send a duplicate reply. |
 
-The two-account booking history smoke test passed against Supabase dev on the local browser app. The local WhatsApp rehearsal used signed events and mocked Meta delivery. Live Meta test-phone delivery and hosted checks remain pending. [Recorded validation](../ROADMAP.md)
+The two-account booking history smoke test passed on the local browser app with Supabase dev. The private admin rehearsal also passed on that setup. The admin saw a fictional booking and handoff, two verified non-admin accounts were denied, and the dashboard locked after sign-out. The local WhatsApp rehearsal used signed events and mocked Meta delivery. Live Meta test-phone delivery and public ingress remain pending. [Recorded validation](../ROADMAP.md)
 
 ## Release gates and rollback
 

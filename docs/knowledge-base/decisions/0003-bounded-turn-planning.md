@@ -22,4 +22,4 @@ Ordinary catalog and opening-hours questions in Ollama mode now exercise the pla
 
 ## Evidence and status
 
-Implemented and verified through scripted replay. Hosted revalidation of the compact planner context remains pending. Keep the pilot and grounded response generation gated on the applicable live evaluation. [Plan schema](../../../app/turn_plan.py) · [Business tool resolver](../../../app/business_tools.py) · [Evaluation evidence](../ai-evaluation.md)
+Implemented and verified through scripted replay and the scoped hosted ten-slot sequence. The application continues to compose responses deterministically. Grounded response composition and pilot release have separate acceptance criteria. [Plan schema](../../../app/turn_plan.py) · [Business tool resolver](../../../app/business_tools.py) · [Evaluation evidence](../ai-evaluation.md#hosted-ten-slot-revalidation)

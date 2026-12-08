@@ -25,7 +25,7 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Replace ordinary single-intent classification with a bounded, validated multi-action TurnPlan and allowlisted business tools. Keep deterministic response composition, current-turn authorization, and confirmation controls.
 - [x] Fix TurnPlan draft recovery and appointment lookup authorization. Benchmark model output and replay it independently against synthetic SQLite state. [Evaluation evidence](docs/knowledge-base/ai-evaluation.md)
 - [x] Fix conversation operation integrity and deterministic replies. Offline replay verified that mixed informational turns leave no stray draft and a subsequent confirmed reschedule preserves the original appointment ID. Fit optional history within the existing planner input bound. [Application follow-up](docs/knowledge-base/ai-evaluation.md#application-integrity-follow-up)
-- [ ] Complete the grounded response composition readiness gate. The earlier hosted revalidation passed the history-enabled reschedule and short-list follow-ups. The compact ten-slot web context and its follow-ups pass scripted replay. Revalidate the normal web sequence with the hosted provider after budget approval. [Planner evidence](docs/knowledge-base/ai-evaluation.md#ten-slot-planner-context)
+- [x] Verify planner readiness for a separate grounded response composition evaluation. The compact ten-slot web flow passed all four hosted plans within the existing input limit. Scripted replay covered all ten options, and the disposable PostgreSQL regression passed. [Planner evidence](docs/knowledge-base/ai-evaluation.md#hosted-ten-slot-revalidation)
 
 ## 3. Product experience
 
@@ -47,7 +47,8 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
 - [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md). Start with one barbershop, its administrator, and verified customers.
 - [x] Enforce invite-only customer access per shop. Verified tenant isolation and revocation after restart against local PostgreSQL with mocked Supabase Auth.
-- [ ] Rehearse hosted admin access and controls for the first barbershop. Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
+- [x] Rehearse admin access and controls for the first barbershop on the private loopback dashboard backed by hosted Supabase dev. [Rehearsal evidence](ACTIVE_TASK.md)
+- [ ] Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
 - [ ] Rehearse multi-shop isolation and optional invite-only access with live Supabase dev accounts before adding a second shop.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.

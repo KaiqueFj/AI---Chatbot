@@ -14,6 +14,6 @@ AtendeFlow is a Brazilian Portuguese receptionist for appointment-based business
 | Business profiles | Validated JSON config supports the fictional barbershop and a martial arts gym demo. |
 | Data and access | SQLite is the demo default. PostgreSQL persistence, migration rehearsals, local tenant isolation, and development Supabase sign-in have recorded evidence. |
 | WhatsApp | Local signed webhook and queue rehearsal with mocked Meta delivery. Earlier local Ollama customer journeys are recorded. |
-| TurnPlan | The earlier hosted GPT-6.2 Sol revalidation passed seven plans and preserved the original appointment ID on reschedule. The compact ten-slot web context passes scripted replay, and the disposable PostgreSQL regression passed. Grounded response composition remains gated on hosted revalidation of the revised planner. [Evaluation](ai-evaluation.md#ten-slot-planner-context) |
+| TurnPlan | The compact ten-slot web flow passed four hosted GPT-6.2 Sol plans under the existing input bound. Scripted replay covered all ten positions, and the disposable PostgreSQL regression passed. The earlier hosted reschedule preserved the original appointment ID. Response composition remains deterministic. [Evaluation](ai-evaluation.md#hosted-ten-slot-revalidation) |
 
 Use the [roadmap](../../ROADMAP.md) for the feature checklist and the [pilot blockers](pilot-blockers.md) for remaining evidence before real customer use.

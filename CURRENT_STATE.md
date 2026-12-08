@@ -1,9 +1,8 @@
 # Current state
 
-**2026-12-07 · `feature/conversation-reliability` · planner context-budget checkpoint**
+**2026-12-08 · `feature/conversation-reliability` · hosted admin rehearsal complete**
 
-- **Active milestone** [Planner context-budget optimization](ACTIVE_TASK.md) is implemented and partially validated. Use Git status to identify changes since this checkpoint. The workflow stash is a separate checkpoint.
-- **Latest verification** The full Windows offline suite passed 453 tests with 55 opt-in cases skipped. All ten ordinals, the service correction, and the same-professional follow-up fit the 6,000 bound with scripted plans. The separate disposable PostgreSQL 17 regression passed 21 tests. [Evidence](docs/knowledge-base/ai-evaluation.md#ten-slot-planner-context)
-- **Earlier provider evidence** Seven GPT-6.2 Sol plans passed before compaction. The history-enabled reschedule preserved the original appointment ID and rejected a superseded confirmation. [Hosted baseline](docs/knowledge-base/ai-evaluation.md#final-targeted-hosted-revalidation)
-- **Pending validation** Hosted revalidation has a US$0 approved budget and remains blocked on fresh authorization. Grounded response composition remains gated.
-- **Next action** Revalidate the normal ten-slot web sequence when a hosted model, call limit, and spend cap are approved. [Acceptance and limits](ACTIVE_TASK.md)
+- **Completed milestone** [Hosted single-shop admin rehearsal](ACTIVE_TASK.md). The local preflight passed 93 tests. On the private loopback dashboard backed by Supabase dev, Chrome verified the allowlisted admin could see the fictional appointment and handoff, both non-admin accounts were denied, and sign-out returned the dashboard to its locked state.
+- **Completed milestone** The planner context-budget optimization passed all four hosted plans on `5721604` at a peak request bound of 5,896 of 6,000. Local confirmation and replay passed. The four-call approval has been used. [Hosted results](docs/knowledge-base/ai-evaluation.md#hosted-ten-slot-revalidation)
+- **Dashboard** The Supabase-backed development dashboard responded at `http://127.0.0.1:8002`. No local PostgreSQL data was transferred.
+- **Checkpoint** The private admin rehearsal is complete. Separate app hosting and public ingress remain outside the verified scope. [Acceptance and limits](ACTIVE_TASK.md)

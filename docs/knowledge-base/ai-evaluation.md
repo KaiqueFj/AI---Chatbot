@@ -156,7 +156,7 @@ The controlled Windows replay with disposable SQLite, a fixed São Paulo clock, 
 
 The planner request now represents each displayed option as a pair of time and professional, ordered to match the saved options for the draft date. The application still resolves the selected position against the stored offer. The deterministic parser accepts explicit option numbers and ordinals through ten and preserves weekday interpretation for ambiguous forms. [Planner](../../app/agent.py) · [Scripted checks](../../tests/test_turn_plan.py)
 
-On Windows, the focused replay passed 80 tests with one live case skipped. The web sequence verified all ten ordinal mappings and the same-professional follow-up within the request bound, with no appointment writes before confirmation. The full offline suite passed 453 tests with 55 opt-in PostgreSQL and live Ollama cases skipped. A separate disposable PostgreSQL 17 regression passed 21 tests across migrations, appointment operations, and restricted runtime roles. Hosted model behavior with the revised prompt remains pending.
+On Windows, the focused replay passed 80 tests with one live case skipped. The web sequence verified all ten ordinal mappings and the same-professional follow-up within the request bound, with no appointment writes before confirmation. The full offline suite passed 453 tests with 55 opt-in PostgreSQL and live Ollama cases skipped. A separate disposable PostgreSQL 17 regression passed 21 tests across migrations, appointment operations, and restricted runtime roles.
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-focused-compact tests/test_turn_plan.py tests/test_reschedule.py tests/test_conversation_recovery.py tests/test_conversation_intelligence.py --tb=short -x
@@ -164,9 +164,23 @@ On Windows, the focused replay passed 80 tests with one live case skipped. The w
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-postgres --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py tests/test_postgres_runtime.py --tb=short
 ```
 
+#### Hosted ten-slot revalidation
+
+On December 7, 2026 (São Paulo), revision `5721604` passed a scripted preflight followed by four live GPT-6.2 Sol Standard calls with zero retries. A scoped local runner mirrored the [ten-slot regression fixture](../../tests/test_turn_plan.py) with fictional records in disposable SQLite, optional conversation history, and a fixed São Paulo clock. It reused the [benchmark request guard](../../scripts/benchmark_turn_plan.py) with a four-call limit and a US$0.10 cap.
+
+| Web turn | Input tokens | Completion tokens | Conservative input bound |
+| --- | ---: | ---: | ---: |
+| Open ten-slot availability | 907 | 72 | 5,451 |
+| Correct service | 1,020 | 67 | 5,853 |
+| Reuse previous professional | 1,024 | 68 | 5,870 |
+| Select tenth option | 1,028 | 66 | 5,896 |
+
+All four plans matched the expected actions and arguments. The application kept the corrected service and date, resolved the customer's own previous professional, and proposed the tenth displayed option with zero writes before confirmation. Local checks rejected an out-of-date confirmation, wrote exactly one appointment with the current confirmation, preserved the original appointment, and replayed the receipt without writing again. The confirmation checks used zero provider calls.
+
+The provider reported 3,979 input and 273 completion tokens with zero cached reads or reasoning tokens. The Standard usage-based estimate is US$0.010688 before any cache-write adjustment. The conservative reservation was US$0.09072. These results validate the tested planner flow and leave composed responses to a separate evaluation. [Model rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol#pricing)
+
 ## Pending evidence
 
-- Revalidate the ten-slot web flow and follow-up corrections with the actual hosted provider after budget approval. [Active task](../../ACTIVE_TASK.md)
 - Collect a controlled cold and warm series before using call timings for capacity estimates. The expanded benchmark run does not separate model loading from warm inference. [Benchmark command](../LOCAL_DEVELOPMENT.md)
 
 For a scoped rerun of the comparison, use PowerShell at the repository root with Ollama available and the model installed.
