@@ -17,6 +17,9 @@ AtendeFlow is a WhatsApp receptionist running locally on Windows. The private da
 - [x] Verify business customization across a complete local WhatsApp journey. [Local verification](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal)
 - [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Voice note, button, replay and takeover evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
 - [x] Verify single-shop operator recovery and live delivery for PC staging. [Staging evidence](docs/workspace/00/HANDOFF.md#pilot-readiness)
+- [x] Verify the signed WhatsApp booking journey with real local Ollama and mocked Meta. [Local verification](docs/workspace/01/HANDOFF.md#signed-whatsapp-with-local-ollama)
+- [x] Show the oldest pending WhatsApp message age in the private PC dashboard. [Local verification](docs/workspace/01/HANDOFF.md#pc-whatsapp-queue-age)
+- [x] Show outbound backlog count and age in the private dashboard and scope held-reply review to the configured phone. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
 - [ ] Before a real-customer pilot, approve intended-shop policies. Rehearse ingress shutdown and reopening when preparing hosted deployment. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## 1. Local MVP and validation

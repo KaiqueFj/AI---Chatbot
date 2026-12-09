@@ -2,6 +2,12 @@
 
 **2026-12-08 · `feature/conversation-reliability` · Local Windows WhatsApp receptionist**
 
+- **Completed milestone** PC WhatsApp outbound backlog visibility and legacy held-reply isolation. Local regression passed 21 tests with nine opt-in skips. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
+- **Completed milestone** [PC WhatsApp queue age](docs/workspace/01/HANDOFF.md#pc-whatsapp-queue-age). The private dashboard shows how long the oldest pending inbound message has waited. The runtime and delivery lifecycle suite passed 17 tests with eight opt-in skips.
+- **Real-customer pilot gate** [Intended-shop sign-off](docs/PILOT_ONBOARDING.md#intended-shop-sign-off) is ready for review. Development continues on the Windows PC with the fictional profile, using the existing external Meta and Supabase integrations.
+
+- **Completed milestone** [Signed WhatsApp with local Ollama](docs/workspace/01/HANDOFF.md#signed-whatsapp-with-local-ollama). The signed runtime used local Qwen, mocked Meta and disposable SQLite. Explicit confirmation saved one appointment without inference, and replay after restart added no reply or booking.
+
 - **Completed milestone** [Local Ollama conversation regression](docs/knowledge-base/ai-evaluation.md#local-ollama-conversation-regression). Standalone greetings use the shop response and a date-only availability inquiry retains its day when the planner cannot route it. The live browser and WhatsApp simulator journeys passed. The scoped offline run passed 103 tests with 7 skips.
 - **Completed milestone** [Meta test-phone regression](docs/workspace/01/HANDOFF.md#live-handset-follow-up). The test phone received pricing, hours, availability and an interactive proposal from a Portuguese voice note. Its **Confirmar** button saved one appointment and signed replay on a snapshot made no changes. Operator takeover paused replies, and a new price reply was read after resume. The temporary runtime and tunnel were stopped.
 - **Completed milestone** [WhatsApp business customization](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal). The signed local journey verified the configured services, prices, staff and schedule, one persisted booking and deduplication after restart. The scoped Windows regression run passed 100 tests with five opt-in skips.

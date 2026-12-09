@@ -319,8 +319,13 @@ async function refreshHeldReplies(){
     if(whatsappOperations){
       const data=await adminApi('api/admin/whatsapp');
       if(generation!==adminGeneration)return;
-      $('whatsapp-queue-summary').textContent=data.pending_inbound+' pendentes na entrada · '
-        +data.blocked_conversations+' conversas bloqueadas · '+data.held_outbound+' respostas retidas';
+      const pendingAge=seconds=>Number.isInteger(seconds)
+        ? ' (mais antiga: '+(seconds<60 ? 'menos de 1 min' : Math.floor(seconds/60)+' min')+')'
+        : '';
+      $('whatsapp-queue-summary').textContent=data.pending_inbound+' mensagens pendentes na entrada'
+        +pendingAge(data.oldest_pending_seconds)+' · '+data.blocked_conversations+' conversas bloqueadas · '
+        +data.pending_outbound+' respostas pendentes na saída'+pendingAge(data.oldest_pending_outbound_seconds)
+        +' · '+data.held_outbound+' respostas retidas · '+data.accepted_outbound+' aceitas pela Meta';
       const inbound=$('whatsapp-inbound-failures');
       inbound.replaceChildren(...data.inbound.map(row=>whatsappRow(row,'inbound',generation,format)));
       if(!data.inbound.length)inbound.textContent='Nenhuma falha de entrada.';

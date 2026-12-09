@@ -1,5 +1,15 @@
 # 00 - Handoff
 
+## PC-stage queue reliability batch
+
+December 8, 2026 · `feature/conversation-reliability`. Workstream 01 implemented the private outbound backlog summary. Workstream 04 identified the legacy held-reply scope gap and supplied the fix for Workstream 00 to integrate. Both views scope results to the configured WhatsApp number. With no valid configured number, the legacy endpoint returns an empty result. Outbound metrics distinguish submissions awaiting acceptance, accepted replies and held replies. The PC runtime, callback and live data were untouched.
+
+The local regression passed 21 tests with nine opt-in skips across `test_whatsapp_held_review.py`, `test_whatsapp_delivery_lifecycle.py` and `test_whatsapp_runtime.py`. Node syntax and disposable SQLite backlog checks passed. PostgreSQL opt-in coverage and live staging verification remain pending for this batch.
+
+## Intended-shop pilot approval
+
+December 8, 2026 · `feature/conversation-reliability`. The existing policy review now includes a [sign-off checklist](../../PILOT_ONBOARDING.md#intended-shop-sign-off) for customer wording and rules, operator coverage and access, and records and recovery. The [registry](../TASKS.md) records the external dependency. Resume when the user identifies the intended shop and its approver. Record their decisions privately and verify any required changes before live onboarding. PC staging continues with the fictional profile.
+
 2026-12-08 · `feature/conversation-reliability` · `C:/dev/coding/barber-ai-mvp`
 
 ## Operator takeover

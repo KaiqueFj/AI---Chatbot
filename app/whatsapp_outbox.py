@@ -89,7 +89,9 @@ class WhatsAppOutbox:
              expires_at, button_id),
         )
 
-    def held_for_review(self) -> tuple[int, list[dict[str, int | str | None]]]:
+    def held_for_review(
+        self, *, phone_number_id: str,
+    ) -> tuple[int, list[dict[str, int | str | None]]]:
         with self.store.connect() as db:
             rows = db.execute("""
                 SELECT held.id, receipt.created_at, COUNT(*) OVER () AS total
@@ -97,9 +99,10 @@ class WhatsAppOutbox:
                 LEFT JOIN chat_receipts AS receipt
                   ON held.session_id = receipt.session_id AND held.request_id = receipt.request_id
                 WHERE held.ready_at = ? AND held.delivery_state IS NULL
+                    AND held.phone_number_id = ?
                 ORDER BY held.id
                 LIMIT ?
-            """, (HELD_READY_AT, HELD_REVIEW_LIMIT)).fetchall()
+            """, (HELD_READY_AT, phone_number_id, HELD_REVIEW_LIMIT)).fetchall()
         return (rows[0]['total'] if rows else 0, [
             {'id': row['id'], 'queued_at': queued_at_utc(row['created_at'])} for row in rows
         ])

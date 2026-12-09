@@ -245,7 +245,9 @@ def create_app(
         @app.get('/api/admin/whatsapp-held', dependencies=[Depends(require_local_admin)])
         def held_whatsapp_replies(response: Response):
             response.headers.update(NO_STORE)
-            total, replies = outbox.held_for_review()
+            if not re.fullmatch(PHONE_NUMBER_ID_PATTERN, whatsapp_phone):
+                return {'total': 0, 'replies': []}
+            total, replies = outbox.held_for_review(phone_number_id=whatsapp_phone)
             return {'total': total, 'replies': replies}
 
     if whatsapp_operations is not None:

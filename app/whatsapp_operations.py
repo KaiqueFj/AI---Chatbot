@@ -44,16 +44,27 @@ class WhatsAppOperations:
         self.clock = clock
 
     def review(self) -> dict:
+        now = int(self.clock())
         with self.store.connect() as db:
             inbound_counts = db.execute("""
                 SELECT COUNT(CASE WHEN status = 'pending' THEN 1 END) AS pending,
+                    MIN(CASE WHEN status = 'pending' THEN created_at END) AS oldest_pending,
                     COUNT(DISTINCT CASE WHEN status = 'failed' THEN session_id END) AS blocked
                 FROM whatsapp_inbox WHERE phone_number_id = ? AND status IN ('pending', 'failed')
             """, (self.phone_number_id,)).fetchone()
-            held_count = db.execute("""
-                SELECT COUNT(*) AS held FROM whatsapp_outbox
-                WHERE phone_number_id = ? AND delivery_state IS NULL AND ready_at = ?
-            """, (self.phone_number_id, HELD_READY_AT)).fetchone()['held']
+            outbound_counts = db.execute("""
+                WITH scoped AS (
+                    SELECT created_at, delivery_state, ready_at = ? AS held,
+                           delivery_state IS NULL AND ready_at <> ?
+                               AND (expires_at IS NULL OR expires_at > ?) AS outstanding
+                    FROM whatsapp_outbox WHERE phone_number_id = ?
+                )
+                SELECT COUNT(CASE WHEN outstanding THEN 1 END) AS outstanding_count,
+                       MIN(CASE WHEN outstanding THEN NULLIF(created_at, 0) END) AS oldest_outstanding,
+                       COUNT(CASE WHEN delivery_state IS NULL AND held THEN 1 END) AS held_count,
+                       COUNT(CASE WHEN delivery_state = 'accepted' THEN 1 END) AS accepted_count
+                FROM scoped
+            """, (HELD_READY_AT, HELD_READY_AT, now, self.phone_number_id)).fetchone()
             inbound = db.execute(f"""
                 SELECT id, recovery_version, attempts, failure_reason, created_at, updated_at, status AS state,
                        CASE WHEN {INBOUND_RECOVERABLE} THEN 1 ELSE 0 END AS can_requeue
@@ -70,11 +81,19 @@ class WhatsAppOperations:
                 ORDER BY CASE WHEN delivery_state IS NULL AND ready_at = ? THEN 0 ELSE 1 END,
                          CASE WHEN delivery_state IS NULL AND ready_at = ? THEN id ELSE -id END
                 LIMIT ?
-            """, (HELD_READY_AT, HELD_READY_AT, int(self.clock()), self.phone_number_id,
+            """, (HELD_READY_AT, HELD_READY_AT, now, self.phone_number_id,
                   HELD_READY_AT, HELD_READY_AT, HELD_REVIEW_LIMIT)).fetchall()
+        oldest_pending = inbound_counts['oldest_pending']
+        oldest_outstanding = outbound_counts['oldest_outstanding']
         return {
             'pending_inbound': inbound_counts['pending'], 'blocked_conversations': inbound_counts['blocked'],
-            'held_outbound': held_count, 'inbound': [_public_row(row) for row in inbound],
+            'oldest_pending_seconds': max(0, now - oldest_pending) if oldest_pending is not None else None,
+            'pending_outbound': outbound_counts['outstanding_count'],
+            'oldest_pending_outbound_seconds': (
+                max(0, now - oldest_outstanding) if oldest_outstanding is not None else None
+            ),
+            'held_outbound': outbound_counts['held_count'], 'accepted_outbound': outbound_counts['accepted_count'],
+            'inbound': [_public_row(row) for row in inbound],
             'outbound': [_public_row(row) for row in outbound],
         }
 

@@ -76,8 +76,8 @@ def post(client, message_id, text, phone_number_id=PHONE_ID, *, reply_to=None):
     return client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
 
 
-def wait_until(predicate):
-    deadline = monotonic() + 5
+def wait_until(predicate, *, timeout=5):
+    deadline = monotonic() + timeout
     while not predicate():
         if monotonic() >= deadline:
             pytest.fail('The WhatsApp worker did not reach the expected state')
@@ -163,7 +163,27 @@ def recorded_submission(store, provider_id):
                           (provider_id,)).fetchone() is not None
 
 
-def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, monkeypatch):
+@pytest.mark.parametrize('mode', ['demo', 'ollama'])
+def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, monkeypatch, pytestconfig, mode):
+    calls = []
+    if mode == 'ollama':
+        if not pytestconfig.getoption('--live-ollama'):
+            pytest.skip('Pass --live-ollama to exercise the configured runtime with the local model')
+        from openai.resources.chat.completions import Completions
+
+        original = Completions.create
+
+        def trace(client, *args, **kwargs):
+            response = original(client, *args, **kwargs)
+            calls.append((str(client._client.base_url).rstrip('/'), response.model))
+            return response
+
+        monkeypatch.setenv('AI_MODE', 'ollama')
+        monkeypatch.setenv('AI_MODEL', 'qwen2.5:3b')
+        monkeypatch.setenv('OLLAMA_BASE_URL', 'http://127.0.0.1:11434/v1')
+        monkeypatch.setenv('NO_PROXY', '127.0.0.1')
+        monkeypatch.setattr(Completions, 'create', trace)
+    worker_timeout = 50 if mode == 'ollama' else 5
     catalog = {
         'business_name': 'Barbearia Horizonte Lilás',
         'services': {
@@ -207,15 +227,17 @@ def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, 
         def send(message_id, message, *, reply_to=None):
             count = len(replies)
             assert post(webhook, message_id, message, reply_to=reply_to).status_code == 200
-            wait_until(lambda: len(replies) == count + 1)
+            wait_until(lambda: len(replies) == count + 1, timeout=worker_timeout)
             return replies[-1]
 
         assert 'Barbearia Horizonte Lilás' in send('wamid.custom-greeting', 'Olá')
+        assert calls == []
         services = send('wamid.custom-services', 'Quais serviços vocês oferecem?')
-        assert [line for line in services.splitlines() if line.startswith('- ')] == [
+        assert [line for line in services.splitlines() if line.startswith('- ') and ': R$ ' in line] == [
             '- Corte na tesoura: R$ 67 (45 min)', '- Barba com toalha quente: R$ 38 (30 min)',
-            '- Janaína', '- Ravi',
         ]
+        if mode == 'demo':
+            assert '*Profissionais*\n- Janaína\n- Ravi' in services
         facts = send('wamid.custom-facts', 'Quanto custa a tesoura? Vocês abrem na terça?')
         assert 'Corte na tesoura custa R$ 67 e leva 45 min.' in facts
         assert 'Estamos fechados na terça-feira. Atendemos quarta, 14h15 às 16h.' in facts
@@ -232,7 +254,9 @@ def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, 
 
         proposal_id = f'wamid.custom-reply-{len(replies)}'
         wait_until(lambda: recorded_submission(store, proposal_id))
+        calls_before_confirmation = len(calls)
         booked = send('wamid.custom-confirm', 'sim', reply_to=proposal_id)
+        assert len(calls) == calls_before_confirmation
         appointment, = store.list()
         assert 'Agendamento de Corte na tesoura para quarta-feira, 05/06 às 15:00.' in booked
         assert f"- Profissional: Janaína\n- Valor: R$ 67\n- Agendamento: #{appointment['id']}" in booked
@@ -248,10 +272,12 @@ def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, 
     with local_client(create_app(transport=transport)) as restarted:
         assert post(restarted, 'wamid.custom-confirm', 'sim', reply_to=proposal_id).status_code == 200
         assert post(restarted, 'wamid.custom-list', 'Meus agendamentos').status_code == 200
-        wait_until(lambda: recorded_submission(store, f'wamid.custom-reply-{count + 1}'))
+        wait_until(lambda: recorded_submission(store, f'wamid.custom-reply-{count + 1}'), timeout=worker_timeout)
         assert len(replies) == count + 1
         assert '*Seus agendamentos*' in replies[-1] and f"#{appointment['id']}" in replies[-1]
         assert store.list() == [appointment]
+    if mode == 'ollama':
+        assert calls == [('http://127.0.0.1:11434/v1', 'qwen2.5:3b')] * 5
 
 
 def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):

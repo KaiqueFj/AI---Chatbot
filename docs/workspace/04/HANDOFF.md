@@ -1,5 +1,9 @@
 # 04 - Handoff
 
+## PC-stage queue reliability batch
+
+The legacy held-reply route now filters by the configured WhatsApp number and returns an empty result if it is unconfigured. [Combined local verification](../00/HANDOFF.md#pc-stage-queue-reliability-batch)
+
 `whatsapp-pilot-readiness` · December 8, 2026 · `feature/conversation-reliability` · `C:\dev\coding\barber-ai-mvp`
 
 ## Findings

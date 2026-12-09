@@ -1,11 +1,7 @@
 # Active task
 
-**Milestone `local-ollama-conversation-regression` · Complete locally on December 8, 2026**
+**PC WhatsApp queue reliability · Complete locally · December 8, 2026**
 
-Run the outstanding local conversation regression using the actual `qwen2.5:3b` model. Accept after the Portuguese chat and configured WhatsApp simulator journeys pass, including corrections, explicit confirmation, sender isolation, replay, booking updates and cancellation in disposable stores.
+Completed `pc-whatsapp-outbound-backlog` and `pc-whatsapp-held-scope` on `feature/conversation-reliability`. The private operations view reports outbound backlog count and age, and the legacy held-reply route scopes its count and list to the configured number. The local regression passed 21 tests with nine opt-in skips.
 
-Workstream 02 owns conversation behavior. Project Control runs the verification on Windows in `feature/conversation-reliability`. Use loopback Ollama with fictional data. Scope is the existing live chat, WhatsApp quality and pilot rehearsal suites, targeted fixes if a defect is reproduced, and checkpoint and evidence documentation. Preserve the running staging runtime, callback, Supabase and local configuration.
-
-Both live browser journeys, the WhatsApp quality and routing checks, and the configured WhatsApp simulator passed with local Ollama. The scoped offline regression passed 103 tests with 7 opt-in skips. [Verification evidence](docs/knowledge-base/ai-evaluation.md#local-ollama-conversation-regression).
-
-[Task registry](docs/workspace/TASKS.md) · [Completed PC staging handoff](docs/workspace/00/HANDOFF.md#pilot-readiness)
+[Task registry](docs/workspace/TASKS.md) · [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)

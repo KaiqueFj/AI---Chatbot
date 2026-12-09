@@ -33,6 +33,18 @@ The rehearsal uses Barbearia Ponto Certo as the fictional baseline. The catalog 
 
 Review the proposed handoff acknowledgment, “Registrei seu pedido de atendimento para a equipe.” Add a response window only after the shop confirms coverage. Record decisions in the shop's approved configuration. The [example policy checklist](../examples/barbershop_profile/policies_to_review.json) contains the remaining items and draft FAQ answers.
 
+### Intended-shop sign-off
+
+**Status as of December 8, 2026** — The fictional profile is approved for PC staging. Intended-shop approval is pending.
+
+Review the table above with the shop owner. For each row, record the approved values, an explicit decision to defer that item, or the change needed before launch. Record the approver, approval date, and reviewed configuration version in the private onboarding record. Keep administrator identities and access details there.
+
+- **Customer-facing profile and rules.** Approve the greeting, catalog, schedule, FAQ answers and cancellation or rescheduling terms. For each promised rule, record the enforcement check or the operator procedure used to handle it. Leave deferred FAQ answers unpublished.
+- **Coverage and access.** Assign a primary queue operator and a backup, agree on coverage and after-hours wording, and approve the dashboard roles. Verify access for the approved administrator and denial for a non-admin during authorized onboarding.
+- **Records and recovery.** Agree on retention by record type, cleanup and backup ownership, restore responsibility, and access review. The proposed WhatsApp receipt and replay periods have implementation dependencies. Keep replay protection intact when evaluating cleanup. [Retention proposal](LOCAL_DEVELOPMENT.md#proposed-inbox-retention-before-a-pilot)
+
+Shop sign-off clears the policy gate. Record verification of any required changes and obtain separate authorization before taking live onboarding steps.
+
 ## Rehearsal
 
 | Check | Expected result |

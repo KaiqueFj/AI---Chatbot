@@ -1,5 +1,23 @@
 # 01 - Handoff
 
+## PC-stage queue reliability batch
+
+The outbound count and oldest age are visible in the private operations summary. Accepted and held replies have separate counts. [Combined local verification](../00/HANDOFF.md#pc-stage-queue-reliability-batch)
+
+## PC WhatsApp queue age
+
+Completed December 8, 2026 on `feature/conversation-reliability`. The existing private queue summary shows the elapsed wait of the oldest pending inbound message for the configured number and omits it when the queue drains. The age comes from local acceptance time. No customer identifiers or content are included. The webhook surface and recovery behavior were preserved.
+
+`python -X utf8 -m pytest -q -p no:cacheprovider tests/test_whatsapp_delivery_lifecycle.py tests/test_whatsapp_runtime.py --tb=short` passed 17 tests with eight opt-in skips. The recovery regression checked a known 95-second backlog, admin authorization, redaction, ordered recovery and an empty queue afterward. `node --check app/static/app.js` passed. The running PC staging process and its integrations were untouched.
+
+## Signed WhatsApp with local Ollama
+
+Completed December 8, 2026 on `feature/conversation-reliability`. Signed Meta-format messages entered the normal inbox and outbox workers. The regression used a fictional shop, mocked Graph API and disposable SQLite. Both variants verified catalog and opening hours, offered slots, ordinal selection, confirmation bound to the delivered proposal and one persisted appointment. After restart, the repeated confirmation produced no new reply or booking, and the next message listed the original appointment.
+
+- `python -X utf8 -m pytest -q -p no:cacheprovider --live-ollama tests/test_whatsapp_runtime.py -k configured_business --tb=short` passed both variants. Five calls reached loopback `qwen2.5:3b`. The greeting and explicit confirmation bypassed inference. The service assertion verifies configured service details in both variants and also preserves the Demo staff-list check.
+- The scoped offline WhatsApp runtime, HTTP, inbox and outbox suite passed 27 tests with 12 skips before the final catalog assertion adjustment. The final focused run also passed the adjusted Demo case.
+- The PC staging callback and live database were untouched. The next pilot gate is intended-shop approval before serving real customers. Ingress shutdown and reopening remain deferred to hosted staging.
+
 ## Meta test-phone regression
 
 Started December 8, 2026 on `feature/conversation-reliability`. The rehearsal uses the fictional Barbearia Ponto Certo catalog, demo interpretation, local Whisper base, and fresh SQLite on Windows.
