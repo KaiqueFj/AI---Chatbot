@@ -2,6 +2,8 @@
 
 **2026-12-08 · `feature/conversation-reliability` · Local Windows WhatsApp receptionist**
 
+- **Full offline regression** The queue reliability commit `63c17f2` passed 473 tests with 60 skips on Windows. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
+
 - **Completed milestone** PC WhatsApp outbound backlog visibility and legacy held-reply isolation. Local regression passed 21 tests with nine opt-in skips. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
 - **Completed milestone** [PC WhatsApp queue age](docs/workspace/01/HANDOFF.md#pc-whatsapp-queue-age). The private dashboard shows how long the oldest pending inbound message has waited. The runtime and delivery lifecycle suite passed 17 tests with eight opt-in skips.
 - **Real-customer pilot gate** [Intended-shop sign-off](docs/PILOT_ONBOARDING.md#intended-shop-sign-off) is ready for review. Development continues on the Windows PC with the fictional profile, using the existing external Meta and Supabase integrations.

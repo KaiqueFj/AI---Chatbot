@@ -26,7 +26,7 @@ class BookingTerms(BaseModel):
 
 class Service(BookingTerms):
     name: CatalogLabel
-    aliases: tuple[CatalogLabel, ...] = Field(default=(), max_length=12)
+    aliases: tuple[CatalogLabel, ...] = Field(default=(), max_length=16)
 
     def terms(self) -> BookingTerms:
         return BookingTerms(price=self.price, minutes=self.minutes)
@@ -79,7 +79,7 @@ class Catalog(BaseModel):
     professionals: tuple[CatalogLabel, ...] = Field(min_length=1, max_length=30)
     business_name: CatalogLabel | None = None
     address: str | None = Field(default=None, min_length=1, max_length=200)
-    faqs: tuple[BusinessFAQ, ...] = Field(default=(), max_length=20)
+    faqs: tuple[BusinessFAQ, ...] = Field(default=(), max_length=60)
     voice: AssistantVoice = Field(default_factory=AssistantVoice)
 
     @model_validator(mode='after')

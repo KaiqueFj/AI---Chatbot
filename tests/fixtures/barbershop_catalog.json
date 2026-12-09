@@ -1,0 +1,197 @@
+{
+  "business_name": "Barbearia Ponto Certo",
+  "address": null,
+  "services": {
+    "corte": {
+      "name": "Corte de cabelo",
+      "price": 45,
+      "minutes": 30,
+      "aliases": [
+        "corte",
+        "cabelo",
+        "corte masculino",
+        "cortar cabelo",
+        "degradê",
+        "fade",
+        "disfarçado",
+        "dar um trato no cabelo",
+        "aparar o cabelo",
+        "fazer o cabelo"
+      ]
+    },
+    "barba": {
+      "name": "Barba",
+      "price": 35,
+      "minutes": 30,
+      "aliases": [
+        "barba",
+        "fazer a barba",
+        "aparar a barba",
+        "barboterapia",
+        "dar um trato na barba",
+        "arrumar a barba"
+      ]
+    },
+    "corte_barba": {
+      "name": "Corte de cabelo e barba",
+      "price": 70,
+      "minutes": 60,
+      "aliases": [
+        "cabelo e barba",
+        "corte e barba",
+        "combo",
+        "combo completo",
+        "corte completo",
+        "fazer cabelo e barba",
+        "cortar cabelo e fazer a barba"
+      ]
+    },
+    "sobrancelha": {
+      "name": "Design de sobrancelha",
+      "price": 15,
+      "minutes": 15,
+      "aliases": [
+        "sobrancelha",
+        "fazer a sobrancelha",
+        "limpar a sobrancelha",
+        "aparar a sobrancelha"
+      ]
+    },
+    "corte_barba_sobrancelha": {
+      "name": "Corte, barba e sobrancelha",
+      "price": 80,
+      "minutes": 60,
+      "aliases": [
+        "cabelo barba e sobrancelha",
+        "corte barba e sobrancelha",
+        "combo premium",
+        "pacote completo"
+      ]
+    }
+  },
+  "professionals": [
+    "Pedro",
+    "Lucas"
+  ],
+  "faqs": [
+    {
+      "questions": [
+        "Qual é o endereço?",
+        "Onde fica a barbearia?",
+        "Como chego na barbearia?"
+      ],
+      "answer": "Ainda não tenho o endereço confirmado."
+    },
+    {
+      "questions": [
+        "Vocês aceitam Pix?",
+        "Posso pagar com Pix?",
+        "Aceita Pix?",
+        "Aceitam cartão?",
+        "Posso pagar no crédito?",
+        "Quais são as formas de pagamento?"
+      ],
+      "answer": "Ainda não tenho essa informação confirmada."
+    },
+    {
+      "questions": [
+        "Preciso agendar?",
+        "Posso chegar sem marcar?",
+        "Atendem por ordem de chegada?"
+      ],
+      "answer": "Ainda não tenho confirmação sobre atendimento sem agendamento. Posso consultar os horários disponíveis."
+    },
+    {
+      "questions": [
+        "Posso escolher o barbeiro?",
+        "Consigo cortar com o Pedro?",
+        "Posso escolher o profissional?"
+      ],
+      "answer": "Sim! Você pode escolher o profissional de sua preferência, conforme a disponibilidade da agenda."
+    },
+    {
+      "questions": [
+        "Vocês atendem aos sábados?",
+        "Abre sábado?",
+        "Funciona no final de semana?"
+      ],
+      "source": "hours"
+    },
+    {
+      "questions": [
+        "Quanto tempo demora o corte?",
+        "Qual a duração do corte de cabelo?"
+      ],
+      "source": "duration",
+      "service": "corte"
+    },
+    {
+      "questions": ["Quanto tempo demora a barba?", "Qual a duração da barba?"],
+      "source": "duration",
+      "service": "barba"
+    },
+    {
+      "questions": ["Quanto tempo demora o combo?", "Qual a duração do corte e barba?"],
+      "source": "duration",
+      "service": "corte_barba"
+    },
+    {
+      "questions": ["Quanto tempo demora a sobrancelha?", "Qual a duração do design de sobrancelha?"],
+      "source": "duration",
+      "service": "sobrancelha"
+    },
+    {
+      "questions": ["Quanto tempo demora o combo premium?", "Qual a duração do pacote completo?"],
+      "source": "duration",
+      "service": "corte_barba_sobrancelha"
+    },
+    {
+      "questions": [
+        "Consigo cancelar meu horário?",
+        "Como cancelo meu agendamento?"
+      ],
+      "answer": "Informe o número do agendamento. Vou pedir sua confirmação antes de cancelar."
+    },
+    {
+      "questions": ["Como faço para mudar meu horário?", "Como funciona a remarcação?"],
+      "answer": "Envie o número do agendamento e diga o novo dia e horário que você prefere. Vou conferir a agenda e pedir sua confirmação."
+    },
+    {
+      "questions": ["Tem taxa se eu cancelar em cima da hora?", "Tem taxa de cancelamento?"],
+      "answer": "Ainda não tenho confirmação sobre taxas de cancelamento. Se preferir, posso registrar um pedido para a equipe."
+    },
+    {
+      "questions": ["Vocês abrem no feriado?", "Qual o horário no feriado?", "Como funciona em feriados?"],
+      "answer": "Ainda não tenho confirmação sobre o funcionamento em feriados. Se preferir, posso registrar um pedido para a equipe."
+    },
+    {
+      "questions": ["Precisa pagar sinal?", "Tem que pagar adiantado?"],
+      "answer": "Ainda não tenho confirmação sobre pagamento antecipado ou sinal."
+    },
+    {
+      "questions": ["Qual a tolerância para atraso?", "Quantos minutos posso atrasar?"],
+      "answer": "Ainda não tenho confirmação sobre a tolerância para atrasos. Se precisar mudar o horário, posso consultar a agenda."
+    },
+    {
+      "questions": ["Vocês cortam cabelo de criança?", "Vocês fazem corte infantil?"],
+      "answer": "Ainda não tenho confirmação sobre atendimento infantil. Se preferir, posso registrar um pedido para a equipe."
+    },
+    {
+      "questions": [
+        "Tem alguém para me atender?"
+      ],
+      "answer": "Posso registrar um pedido na fila local. Para solicitar, diga “quero falar com um atendente”."
+    }
+  ],
+  "voice": {
+    "greeting": "Olá! Vou cuidar do seu atendimento na Barbearia Ponto Certo. Como posso ajudar hoje?",
+    "fallback": "Posso consultar preços e horários, ajudar com agendamentos ou registrar um pedido para a equipe. Como posso te ajudar?",
+    "booking_proposal": "Posso confirmar esse horário pra você?",
+    "reschedule_proposal": "Posso trocar seu horário?",
+    "cancellation_proposal": "Posso cancelar esse agendamento?",
+    "booking_success": "Fechado! Seu horário tá marcado. Esperamos você por aqui!",
+    "reschedule_success": "Pronto, seu horário foi alterado!",
+    "cancellation_success": "Pronto, cancelei seu horário.",
+    "focused_information": true
+  }
+}

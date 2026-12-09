@@ -15,6 +15,7 @@ from app.tenants import load_tenants
 
 
 PROFILE = Path('examples/barbershop_profile')
+CATALOG = Path(__file__).with_name('fixtures') / 'barbershop_catalog.json'
 SENDER = 'synthetic-profile-customer'
 
 
@@ -25,7 +26,7 @@ def rehearsal(tmp_path, monkeypatch):
 
     monkeypatch.setattr('app.agent.now', monday)
     monkeypatch.setattr('app.booking.now', monday)
-    catalog = load_catalog(str(PROFILE / 'catalog.json'))
+    catalog = load_catalog(str(CATALOG))
     schedule = load_schedule(str(PROFILE / 'schedule.json'))
     store = BookingStore(tmp_path / 'profile.db', catalog=catalog, schedule=schedule)
     return store, ConversationStore(store, Agent(store))
@@ -146,7 +147,7 @@ def test_duration_is_independent_of_start_grid_and_overlap_checks_use_actual_tim
 def test_tenant_can_point_to_its_own_catalog_and_schedule(tmp_path, monkeypatch):
     path = tmp_path / 'tenants.json'
     catalog = tmp_path / 'local-catalog.json'
-    catalog.write_bytes((PROFILE / 'catalog.json').read_bytes())
+    catalog.write_bytes(CATALOG.read_bytes())
     schedule = tmp_path / 'local-schedule.json'
     schedule.write_bytes((PROFILE / 'schedule.json').read_bytes())
     monkeypatch.setenv('BARBER_TENANT_TEST_DSN', 'postgresql://example@127.0.0.1/example')

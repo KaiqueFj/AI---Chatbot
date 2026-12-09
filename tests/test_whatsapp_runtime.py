@@ -27,7 +27,7 @@ def runtime_env(tmp_path, monkeypatch):
     env = {
         'DB_PATH': str(db_path),
         'AI_MODE': 'demo',
-        'BUSINESS_CATALOG_PATH': 'examples/barbershop_profile/catalog.json',
+        'BUSINESS_CATALOG_PATH': 'tests/fixtures/barbershop_catalog.json',
         'BUSINESS_SCHEDULE_PATH': 'examples/barbershop_profile/schedule.json',
         'BARBER_ADMIN_TOKEN': ADMIN_TOKEN,
         'BARBER_WHATSAPP_ENABLED': '1',

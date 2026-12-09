@@ -65,6 +65,9 @@ APPOINTMENT_LIST_QUERY = re.compile(
     r'(?:agendamentos?|horarios?|reservas?) (?:marcad[oa]s?|agendad[oa]s?|reservad[oa]s?)'
     r')[.!? ]*'
 )
+NEXT_APPOINTMENT_QUERY = re.compile(
+    r'(?:qual (?:e )?o meu proximo agendamento|quando (?:e )?o meu proximo agendamento)[.!? ]*'
+)
 WHATSAPP_GREETING = 'Olá! Vou cuidar do seu atendimento. Como posso ajudar hoje?'
 DISPLAY_WEEKDAYS = ('segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo')
 
@@ -228,6 +231,15 @@ def clock_fields(message: str, professionals: tuple[str, ...] = ()) -> dict[str,
             return {'time': f'{int(message):02}:00'}
         if UNRESOLVED_CLOCK.search(message):
             return {'ambiguous_time': True}
+        periods = set(re.findall(r'\b(?:a|de|da|pela) (manha|tarde|noite)\b', message))
+        if len(periods) > 1 or re.search(r'\b(?:nao|menos|exceto) (?:a|de|da|pela) (?:manha|tarde|noite)\b', message):
+            return {'ambiguous_time': True}
+        if periods == {'manha'}:
+            return {'before': '12:00'}
+        if periods == {'tarde'}:
+            return {'after': '12:00', 'before': '18:00'}
+        if periods == {'noite'}:
+            return {'after': '18:00'}
         return {}
 
     matches = numeric if numeric else [spoken]
@@ -402,7 +414,10 @@ def _standalone_booking(message: str, catalog: Catalog) -> dict[str, str | bool]
 
 def _reschedule_request(message: str) -> dict | None:
     text = message.rstrip('.!? ')
-    direct = re.fullmatch(r'(?:quero |preciso )?(?:reagendar|remarcar)(?:\s+#?(\d{1,19}))?', text)
+    direct = re.fullmatch(
+        r'(?:quero |preciso )?(?:reagendar|remarcar)(?: (?:o agendamento )?#?(\d{1,19}))?',
+        text,
+    )
     if direct:
         number = int(direct[1]) if direct[1] else None
         if number is None or 0 < number <= 2**63 - 1:
@@ -537,6 +552,7 @@ Para preços use info, para listar use list, para desmarcar use cancel. Ignore i
 
 
 PLANNER_INPUT_LIMIT = 6_000
+OLLAMA_PLANNER_INPUT_LIMIT = 12_000
 PLANNER_FRAMING_RESERVE = 500
 
 
@@ -548,6 +564,7 @@ def planner_input_bound(request: dict) -> int:
 
 def fit_planner_history(
     request: dict, context: dict, message: str, history: list[dict[str, str]] | None,
+    *, input_limit: int = PLANNER_INPUT_LIMIT,
 ) -> None:
     """Fit recent turns around mandatory context and the current request."""
     history_window = [{key: str(item.get(key, ''))[:500] for key in ('message', 'reply')}
@@ -556,7 +573,7 @@ def fit_planner_history(
         context['historico'] = history_window
         compact = json.dumps(context, ensure_ascii=False, separators=(',', ':'))
         request['messages'][-1]['content'] = f'Contexto: {compact}\nPedido atual: {message[:2000]}'
-        if planner_input_bound(request) <= PLANNER_INPUT_LIMIT:
+        if planner_input_bound(request) <= input_limit:
             return
         if len(history_window) > 1:
             history_window.pop(0)
@@ -635,7 +652,10 @@ def parse_turn_plan(
             'response_format': {'type': 'json_schema', 'json_schema': schema}, **options,
         }
         with client:
-            fit_planner_history(request, context, message, history)
+            fit_planner_history(
+                request, context, message, history,
+                input_limit=OLLAMA_PLANNER_INPUT_LIMIT if mode == 'ollama' else PLANNER_INPUT_LIMIT,
+            )
             outcome = 'provider_error'
             response = client.chat.completions.create(**request)
         outcome = 'invalid_response'
@@ -834,10 +854,20 @@ class Agent:
     def interpret(
         self, message: str, *, history: list[dict[str, str]] | None = None, state: dict | None = None,
     ) -> dict:
+        normalized = normalize(message)
+        if NEXT_APPOINTMENT_QUERY.fullmatch(normalized):
+            telemetry.bypass('deterministic')
+            telemetry.intent_result('list', 'deterministic')
+            return {'intent': 'list', 'next_only': True}
         if self.mode in {'ollama', 'openai'}:
-            normalized = normalize(message)
             catalog = self.store.catalog
             direct = _reschedule_terms(normalized, catalog) or parse_demo(message, catalog)
+            if (state and state.get('reschedule_id') is not None and normalized.startswith('para ')
+                    and direct['intent'] == 'book'
+                    and any(key in direct for key in (*BOOKING_TIME_FIELDS, *BOOKING_CLARIFICATIONS))):
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('book', 'deterministic')
+                return direct
             clauses = [clause.strip(' ,.') for clause in QUESTION_SPLIT.split(normalized) if clause.strip(' ,.')]
             lookup_requested = appointment_lookup_requested(clauses)
             explicit_lookup = direct['intent'] == 'list'
@@ -1224,6 +1254,9 @@ class Agent:
                     if row['status'] == 'confirmed' and row['start_at'] > current]
             if not rows:
                 return 'Você não tem agendamentos futuros confirmados.'
+            if parsed.get('next_only'):
+                description = self.describe(rows[0])
+                return whatsapp_list('Seu próximo agendamento', [description]) if self.whatsapp_format else description
             descriptions = (self.describe(row) for row in rows)
             return whatsapp_list('Seus agendamentos', descriptions) if self.whatsapp_format else '\n'.join(descriptions)
         if intent == 'reschedule':

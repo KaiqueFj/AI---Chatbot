@@ -143,9 +143,9 @@ def test_hosted_web_options_fit_service_correction_and_keep_ordinal_mapping(tmp_
     measured = {}
     fit = agent.fit_planner_history
 
-    def measure(request, context, message, history):
+    def measure(request, context, message, history, **kwargs):
         try:
-            return fit(request, context, message, history)
+            return fit(request, context, message, history, **kwargs)
         finally:
             measured[message] = planner_input_bound(request)
 
@@ -376,6 +376,29 @@ def test_reschedule_exact_time_beats_invented_bound_and_preserves_original(integ
     assert chat.store.list() == [original]
 
 
+@pytest.mark.parametrize('separate_turn', [False, True])
+def test_reschedule_with_explicit_destination(integrity_chat, separate_turn):
+    chat, customer, plans, _ = integrity_chat
+    original = chat.store.book(customer, 'corte', '2030-06-04', 'Pedro', '10:00')
+    destination = 'para sábado às 14h.'
+    if separate_turn:
+        request = f"reagendar #{original['id']}"
+        plans[request] = [{'kind': 'reschedule'}]
+        assert 'Para qual dia e horário' in chat.reply(customer, request, 'target')
+    else:
+        destination = f"Quero remarcar o agendamento #{original['id']} {destination}"
+        plans[destination] = [{'kind': 'reschedule'}]
+
+    assert 'para 2030-06-08 às 14:00' in chat.reply(customer, destination, 'destination')
+    assert chat.store.list(customer) == [original]
+    reply = chat.reply(customer, 'sim', 'confirm-move')
+    assert 'seu horário foi alterado' in reply
+    assert chat.reply(customer, 'sim', 'confirm-move') == reply
+    updated, = chat.store.list(customer)
+    assert updated['id'] == original['id']
+    assert updated['start_at'] == '2030-06-08T14:00:00'
+
+
 @pytest.mark.parametrize('message', [
     'Não quero ver meus agendamentos. Só quero saber o preço do corte.',
     'Não me mostre meus horários. Quanto custa o corte?',
@@ -393,6 +416,19 @@ def test_only_affirmative_current_query_authorizes_appointment_details(integrity
     answer = chat.reply(customer, lookup, 'affirmative-lookup')
     assert f"#{own['id']}" in answer and f"#{other['id']}" not in answer
     assert chat.store.list() == [own, other]
+
+
+def test_next_appointment_only_returns_earliest_confirmed_booking_for_sender(integrity_chat):
+    chat, customer, _, _ = integrity_chat
+    earlier_other = chat.store.book('other-customer', 'corte', '2030-06-04', 'Pedro', '09:00')
+    first = chat.store.book(customer, 'corte', '2030-06-04', 'Pedro', '10:00')
+    later = chat.store.book(customer, 'corte', '2030-06-05', 'Pedro', '10:00')
+
+    answer = chat.reply(customer, 'Qual é o meu próximo agendamento?', 'next-appointment')
+
+    assert f"#{first['id']} " in answer
+    assert f"#{earlier_other['id']} " not in answer
+    assert f"#{later['id']} " not in answer
 
 
 def test_grounded_mixed_reply_overrides_model_weekday(integrity_chat):
@@ -522,6 +558,19 @@ def test_effective_service_and_date_render_in_corrected_availability(integrity_c
     second = chat.reply(customer, day, 'day')
     assert 'Barba em 2030-06-04' in first and 'Barba em 2030-06-05' in second
     assert 'Pedro' in second and chat.store.list(customer) == []
+
+
+def test_afternoon_request_filters_offers_even_when_planner_omits_period(integrity_chat):
+    chat, customer, plans, _ = integrity_chat
+    message = 'Quero agendar um corte na sexta à tarde.'
+    plans[message] = [{'kind': 'book', 'service': 'corte', 'day': '2030-06-07'}]
+
+    chat.reply(customer, message, 'afternoon')
+
+    with chat.store.connect() as db:
+        slots = chat.load(db, customer)['offered_slots']
+    assert slots
+    assert all('12:00' <= slot['time'] < '18:00' for slot in slots)
 
 
 def test_invalid_mixed_plan_keeps_all_grounded_clauses(integrity_chat):

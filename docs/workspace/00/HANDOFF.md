@@ -1,10 +1,30 @@
 # 00 - Handoff
 
+## PC WhatsApp provider
+
+The operator verified the next-appointment lookup on the test handset. Fixed two rescheduling phrases from the handset rehearsal: the explicit appointment number with a destination in one turn and a standalone destination after selecting the booking. The TurnPlan suite passed 46 tests with one skip, including both sequences, confirmation and duplicate replay. Reloaded the PC WhatsApp worker with the existing callback. On December 8, the handset confirmed the move with the same booking ID, showed the rescheduled booking in the cancellation proposal, accepted the Confirmar button, and returned no future confirmed bookings on the final lookup. These results come from the handset transcript. Replay evidence is from the local regression.
+
+The operator confirmed an afternoon booking on the Meta test handset. The next-appointment question then received a clarification. The exact standalone query now uses the existing sender-scoped lookup and returns only the earliest future confirmed appointment. Four focused lookup and disclosure regressions passed. The PC worker was reloaded. Handset lookup, rescheduling and cancellation remain to be verified.
+
+December 8, 2026. The PC WhatsApp worker now uses local Ollama with `qwen2.5:3b`. The existing callback and staging database were kept. The planner allows 12,000 request bytes for Ollama and retains the 6,000-byte hosted limit. The worker startup and local listener were verified. `tests/test_turn_plan.py` passed 42 tests with one skip.
+
+A disposable SQLite replay with the salon catalog initially returned morning slots for an afternoon request. The booking parser now applies morning, afternoon and evening bounds to requests without explicit clock times. The focused regression passed and a fresh Ollama replay offered only 12:00, 12:30 and 13:00 for the reported Friday request. Reloaded the PC WhatsApp worker on port 8001. Live delivery of the corrected answer awaits a fresh test message.
+
 ## PC-stage queue reliability batch
+
+Full Windows offline regression at `63c17f2` passed 473 tests with 60 skips. The run used `python -X utf8 -m pytest -q -p no:cacheprovider --tb=short`. It emitted one Starlette TestClient deprecation warning. The PC runtime and live integrations were outside this test run.
 
 December 8, 2026 · `feature/conversation-reliability`. Workstream 01 implemented the private outbound backlog summary. Workstream 04 identified the legacy held-reply scope gap and supplied the fix for Workstream 00 to integrate. Both views scope results to the configured WhatsApp number. With no valid configured number, the legacy endpoint returns an empty result. Outbound metrics distinguish submissions awaiting acceptance, accepted replies and held replies. The PC runtime, callback and live data were untouched.
 
 The local regression passed 21 tests with nine opt-in skips across `test_whatsapp_held_review.py`, `test_whatsapp_delivery_lifecycle.py` and `test_whatsapp_runtime.py`. Node syntax and disposable SQLite backlog checks passed. PostgreSQL opt-in coverage and live staging verification remain pending for this batch.
+
+## PC salon catalog rehearsal
+
+December 8, 2026. The operator supplied an intended salon catalog. It validates with 24 services, four professionals and 57 FAQs after expanding the alias and FAQ bounds. Regression fixtures use the fictional catalog. A demo WhatsApp simulator on disposable SQLite verified a configured price and duration, explicit confirmation, one persisted booking, and duplicate-message suppression. The full Windows offline suite passed 473 tests with 60 skips.
+
+The operator confirmed Tuesday through Saturday, 09:00–19:00 São Paulo time. The schedule uses the existing 30-minute start grid and 60-day horizon. Preserve the existing callback and review existing appointments and pending proposals before changing the live set of service IDs and professionals.
+
+Clean salon staging runs on Windows with a shared, ignored SQLite store and deterministic demo mode. The previous Quick Tunnel hostname failed to resolve. A replacement tunnel is running at `https://concentrate-peace-consumers-flooring.trycloudflare.com/webhooks/whatsapp`. After replacing the stale listener on port 8001, the public signed empty probe returned HTTP 200. The operator confirmed the salon reply on the test handset, and SQLite showed two completed inbound messages, two outbox rows and zero appointments. Previous stores were preserved. The next handset check is one explicit booking confirmation and one matching appointment in the private dashboard.
 
 ## Intended-shop pilot approval
 
