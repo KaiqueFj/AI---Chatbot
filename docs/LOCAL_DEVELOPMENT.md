@@ -186,7 +186,7 @@ After fixing a recoverable cause, choose **Reenfileirar** and confirm. The actio
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 4 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its two empty `-inbox-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 4, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 6 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -208,7 +208,23 @@ The launcher binds to `127.0.0.1:8001` with access logging and forwarded-header 
 
 The first reply to a new WhatsApp conversation includes the catalog greeting and answers the customer's request in the same message. Appointment replies use São Paulo time with a weekday and a short date such as `terça-feira, 08/12 às 14:00`. Service, professional, and availability lists use WhatsApp bold headings and bullets. [WhatsApp formatting](https://faq.whatsapp.com/539178204879377/)
 
-Each WhatsApp booking, reschedule, or cancellation proposal is bound to its outgoing reply. Customers can use WhatsApp's **Responder** action on the current proposal and send `sim`. A standalone `sim` requires a signed delivery or read timestamp strictly earlier than the incoming message timestamp. If delivery evidence is delayed or both timestamps are in the same second, the assistant asks for a reply to the proposal. A quoted superseded proposal cannot authorize the current one. Existing pending proposals without a reply binding need a fresh proposal.
+For an individual service, WhatsApp replies state the configured price and duration in a sentence. Opening-hours answers name the requested weekday, and staff answers use the configured names. A combined question keeps the distinct answers. The application renders these facts directly from the shop records using the existing plan or deterministic routing. Reply wording adds no inference call.
+
+Each WhatsApp booking, reschedule, or cancellation proposal is bound to its outgoing reply. Customers can tap **Confirmar** on the current proposal or use WhatsApp's **Responder** action on it and send `sim`. The service checks the button ID against the current proposal for the shop and sender. When a proposal exceeds Meta's interactive body limit, the service sends it as text.
+
+A standalone `sim` requires a signed delivery or read timestamp strictly earlier than the incoming message timestamp. If delivery evidence is delayed or both timestamps are in the same second, the assistant asks for a reply to the proposal. A superseded proposal cannot authorize the current one. Existing pending proposals without a reply binding need a fresh proposal.
+
+### WhatsApp voice notes
+
+To enable local Brazilian Portuguese transcription, install the optional dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-whatsapp-audio.txt
+.\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-base', local_dir='data/whisper-base', token=False)"
+$env:BARBER_WHATSAPP_WHISPER_MODEL_PATH = (Resolve-Path 'data/whisper-base').Path
+```
+
+The worker fetches Ogg/Opus notes from Meta after webhook acknowledgment. It accepts up to 1 MiB and 60 seconds of audio, then gives the text to the configured conversation provider. Audio stays in memory. If local transcription is disabled or the note cannot be read, the reply asks the customer to type. Customers confirm proposals with **Confirmar** or a text reply. [Meta media retrieval](https://www.postman.com/meta/whatsapp-business-platform/request/ptjyi84/retrieve-media-url)
 
 Availability filters compare slot start times. `Depois das 9h` and `antes das 15h` exclude the named boundary. `A partir das 9h`, `até as 15h`, and both ends of `entre 10h e 12h` include it. The date and time preference survive a request to specify the service. Short availability lists still accept an ordinal choice or an exact time within the requested window.
 
@@ -275,7 +291,9 @@ Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenA
 - `GET /api/business` — catalog, active mode and customer sign-in requirement
 - `GET /api/appointments` — local demo dashboard data
 - `GET /api/handoffs` — pending local handoff requests
-- `POST /api/handoffs/resolve` — close a request by `ticket_id`
+- `POST /api/handoffs/resolve` — close an unclaimed request by `ticket_id`
+- `POST /api/handoffs/takeover` — pause automation for the configured shop's WhatsApp ticket
+- `POST /api/handoffs/resume` — close the claimed ticket and resume automation for new messages
 - `GET /api/health` — health check
 - `GET /metrics` — process-local Prometheus metrics
 
@@ -295,7 +313,7 @@ Choose a new day and time. You can also name a different professional. Review th
 
 Send `quero falar com um atendente` or use **Falar com atendente**. The chat returns a ticket number once it has saved the request. The same session gets one open ticket at a time. A new ticket can be opened after the previous one is closed.
 
-In the local dashboard, **Fila de atendimento** shows the ticket number and creation time. An operator can use **Encerrar** to remove the ticket from the pending queue. This demo registers and tracks requests locally. Operator notifications and replies are future work. The queue keeps a session ID internally for deduplication and shows only ticket number and time on the dashboard. Registering a handoff clears any active booking draft. Keep the queue on loopback with synthetic data.
+In the private dashboard, open **Fila de atendimento**. With admin authentication and the same WhatsApp phone number ID as the runtime, use **Assumir atendimento** to pause the ticket's conversation. If a send is in progress, wait for it to finish and retry. Communicate with the customer outside the dashboard. Choose **Retomar automação** when the operator finishes. Messages received during takeover are deduplicated and their content is discarded. A subsequent booking requires a fresh proposal and confirmation. Use **Encerrar** to dismiss an unclaimed request. Keep the queue on loopback with synthetic data.
 
 ## Conversation state and retries
 

@@ -215,13 +215,29 @@ def create_app(
     @app.get('/api/handoffs', dependencies=[Depends(require_local_admin)])
     def open_handoffs(response: Response):
         response.headers['Cache-Control'] = 'no-store'
-        return {'requests': conversations.handoffs.open_requests()}
+        return {'requests': conversations.handoffs.open_requests(whatsapp_phone if whatsapp_operations else None)}
 
     @app.post('/api/handoffs/resolve', status_code=204, dependencies=[Depends(require_local_admin)])
     def resolve_handoff(body: HandoffResolution):
-        if not conversations.handoffs.resolve(body.ticket_id):
+        if not conversations.handoffs.resolve(body.ticket_id, whatsapp_phone if whatsapp_operations else None):
             raise HTTPException(404, 'Pedido de atendimento não encontrado.')
         return Response(status_code=204)
+
+    if whatsapp_operations is not None:
+        @app.post('/api/handoffs/takeover', status_code=204, dependencies=[Depends(require_local_admin)])
+        def take_over_handoff(body: HandoffResolution):
+            result = conversations.handoffs.take_over(body.ticket_id, whatsapp_phone)
+            if result == 'missing':
+                raise HTTPException(404, 'Pedido de atendimento do WhatsApp não encontrado.')
+            if result == 'busy':
+                raise HTTPException(409, 'Há um envio em andamento. Tente assumir o atendimento novamente.')
+            return Response(status_code=204)
+
+        @app.post('/api/handoffs/resume', status_code=204, dependencies=[Depends(require_local_admin)])
+        def resume_handoff(body: HandoffResolution):
+            if not conversations.handoffs.resume(body.ticket_id, whatsapp_phone):
+                raise HTTPException(404, 'Atendimento assumido não encontrado.')
+            return Response(status_code=204)
 
     if admin_mode != 'none':
         outbox = WhatsAppOutbox(store)
@@ -229,7 +245,9 @@ def create_app(
         @app.get('/api/admin/whatsapp-held', dependencies=[Depends(require_local_admin)])
         def held_whatsapp_replies(response: Response):
             response.headers.update(NO_STORE)
-            total, replies = outbox.held_for_review()
+            if not re.fullmatch(PHONE_NUMBER_ID_PATTERN, whatsapp_phone):
+                return {'total': 0, 'replies': []}
+            total, replies = outbox.held_for_review(phone_number_id=whatsapp_phone)
             return {'total': total, 'replies': replies}
 
     if whatsapp_operations is not None:

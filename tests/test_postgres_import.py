@@ -42,9 +42,10 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
     with sqlite_store.connect(write=True) as db:
         db.execute("""
             INSERT INTO whatsapp_outbox (id, session_id, request_id, phone_number_id, recipient_kind,
-                                        recipient, reply, ready_at, claim_token)
-            VALUES (41, ?, ?, 'synthetic-phone', 'phone', 'synthetic-recipient', ?, 12345, 'synthetic-claim')
-        """, (confirmed, request_id, receipt))
+                                        recipient, reply, ready_at, claim_token, confirmation_button_id)
+            VALUES (41, ?, 'pending-proposal', 'synthetic-phone', 'phone', 'synthetic-recipient',
+                    ?, 12345, 'synthetic-claim', ?)
+        """, (pending, proposal, 'confirm:' + '1' * 32))
         db.execute("""
             INSERT INTO whatsapp_delivery_attempts (id, outbox_id, phone_number_id, callback_token, updated_at)
             VALUES (50, 41, 'synthetic-phone', 'synthetic-callback-token', 12345)
@@ -67,6 +68,8 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
     pg_store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert pg_store.list() == original_appointments
     with pg_store.connect(write=True) as db:
+        imported_button = db.execute('SELECT confirmation_button_id FROM whatsapp_outbox WHERE id = 41').fetchone()
+        assert imported_button['confirmation_button_id'] == 'confirm:' + '1' * 32
         row = db.execute("""
             INSERT INTO whatsapp_outbox (session_id, request_id, phone_number_id, recipient_kind, recipient, reply)
             VALUES ('extra-session', 'extra-request', 'synthetic-phone', 'phone', 'synthetic-recipient', 'Reply')

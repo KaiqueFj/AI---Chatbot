@@ -1,4 +1,4 @@
-"""Send one queued text reply through the WhatsApp Cloud Messages API."""
+"""Send one queued reply through the WhatsApp Cloud Messages API."""
 
 import re
 from datetime import datetime, timezone
@@ -8,7 +8,9 @@ from math import ceil
 import httpx
 
 from .whatsapp_delivery import META_MESSAGE_ID_PATTERN
-from .whatsapp_outbox import Delivery, PermanentDeliveryError, RetryableDeliveryError
+from .whatsapp_outbox import (
+    CONFIRMATION_BUTTON_PATTERN, MAX_INTERACTIVE_BODY, Delivery, PermanentDeliveryError, RetryableDeliveryError,
+)
 
 
 GRAPH_URL = 'https://graph.facebook.com'
@@ -94,9 +96,21 @@ class MetaWhatsAppSender:
             'messaging_product': 'whatsapp',
             'recipient_type': 'individual',
             **recipient,
-            'type': 'text',
-            'text': {'body': delivery.text},
         }
+        if delivery.confirmation_button_id is not None:
+            if (not re.fullmatch(CONFIRMATION_BUTTON_PATTERN, delivery.confirmation_button_id)
+                    or len(delivery.text) > MAX_INTERACTIVE_BODY):
+                raise InvalidDelivery('Invalid WhatsApp confirmation button.')
+            body.update(type='interactive', interactive={
+                'type': 'button',
+                'body': {'text': delivery.text},
+                'action': {'buttons': [{
+                    'type': 'reply',
+                    'reply': {'id': delivery.confirmation_button_id, 'title': 'Confirmar'},
+                }]},
+            })
+        else:
+            body.update(type='text', text={'body': delivery.text})
         if delivery.callback_token is not None:
             body['biz_opaque_callback_data'] = delivery.callback_token
         try:

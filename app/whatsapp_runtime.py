@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import httpx
 import uvicorn
@@ -13,6 +14,7 @@ from fastapi import FastAPI
 
 from .business_runtime import ROOT, create_conversations, load_business_profile
 from .conversation import ConversationStore
+from .whatsapp_audio import MetaVoiceTranscriber, local_voice_transcriber
 from .whatsapp_http import create_whatsapp_http_app
 from .whatsapp_outbox import Delivery
 from .whatsapp_sender import MetaWhatsAppSender
@@ -27,6 +29,7 @@ class WhatsAppSettings:
     access_token: str = field(repr=False)
     verify_token: str = field(repr=False)
     identity_key: bytes = field(repr=False)
+    whisper_model_path: Path | None = None
 
     @classmethod
     def from_environment(cls) -> 'WhatsAppSettings':
@@ -38,8 +41,9 @@ class WhatsAppSettings:
         access_token = required('BARBER_WHATSAPP_ACCESS_TOKEN', r'[!-~]{1,4096}')
         verify_token = required('BARBER_WHATSAPP_VERIFY_TOKEN', r'[A-Za-z0-9_-]{32,128}')
         identity_key = required('BARBER_WHATSAPP_IDENTITY_KEY', r'[0-9a-fA-F]{64}')
+        model_path = os.getenv('BARBER_WHATSAPP_WHISPER_MODEL_PATH', '').strip()
         return cls(phone_number_id, api_version, app_secret.encode(), access_token,
-                   verify_token, bytes.fromhex(identity_key))
+                   verify_token, bytes.fromhex(identity_key), Path(model_path) if model_path else None)
 
 
 def required(name: str, pattern: str) -> str:
@@ -57,14 +61,24 @@ def create_whatsapp_service(
         conversations, app_secret=settings.app_secret, verify_token=settings.verify_token,
         phone_number_id=settings.phone_number_id, identity_key=settings.identity_key,
     )
+    transcribe = local_voice_transcriber(settings.whisper_model_path) if settings.whisper_model_path else None
 
     @contextmanager
     def open_sender() -> Iterator[Callable[[Delivery], str]]:
         with httpx.Client(timeout=10.0, follow_redirects=False, trust_env=False, transport=transport) as client:
-            yield MetaWhatsAppSender(
+            if transcribe is not None:
+                webhook.inbox.transcribe_audio = MetaVoiceTranscriber(
+                    client, api_version=settings.api_version, phone_number_id=settings.phone_number_id,
+                    access_token=settings.access_token, transcribe=transcribe,
+                )
+            sender = MetaWhatsAppSender(
                 client, api_version=settings.api_version, phone_number_id=settings.phone_number_id,
                 access_token=settings.access_token,
-            ).send
+            )
+            try:
+                yield sender.send
+            finally:
+                webhook.inbox.transcribe_audio = None
 
     return create_whatsapp_http_app(webhook, open_sender, poll_seconds=poll_seconds)
 

@@ -1,10 +1,8 @@
 """Persist signed inbound messages and process one turn per conversation at a time."""
 
-import errno
 import json
-import os
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import Row
@@ -13,7 +11,9 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from .conversation import ChatConflict, ConversationStore
-from .database import DatabaseConnection
+from .database import DatabaseConnection, try_file_slot
+from .handoff import HandoffStore
+from .whatsapp_audio import MAX_VOICE_TEXT, AudioUnavailable
 from .whatsapp_outbox import SERVICE_WINDOW_SECONDS, RecipientKind, WhatsAppOutbox
 
 
@@ -50,29 +50,6 @@ class ClaimLost(RuntimeError):
     pass
 
 
-@contextmanager
-def try_file_slot(path: Path) -> Iterator[bool]:
-    # Keep the file in place so every process locks the same file. Closing the
-    # handle releases the lock, including after an ungraceful exit.
-    with path.open('a+b') as lock:
-        try:
-            if os.name == 'nt':
-                import msvcrt
-
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as exc:
-            if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
-            yield False
-        else:
-            yield True
-
-
 class WhatsAppInbox:
     def __init__(
         self, conversations: ConversationStore, phone_number_id: str, *, clock: Callable[[], float] = time,
@@ -81,6 +58,7 @@ class WhatsAppInbox:
         self.store = conversations.store
         self.phone_number_id = phone_number_id
         self.clock = clock
+        self.transcribe_audio: Callable[[str], str] | None = None
         self.sqlite_path = Path(self.store.path).resolve() if self.store.path is not None else None
 
     def enqueue(self, messages: list[InboundMessage], *, db: DatabaseConnection | None = None) -> int:
@@ -91,15 +69,17 @@ class WhatsAppInbox:
         with self.store.connect(write=True, db=db) as connection:
             now = int(self.clock())
             for message in messages:
+                paused = HandoffStore.is_paused(connection, message.session_id)
                 inserted += connection.execute("""
                     INSERT INTO whatsapp_inbox
                         (phone_number_id, message_id, session_id, request_id, message_type, payload,
-                         recipient_kind, recipient, ready_at, created_at, updated_at, provider_sent_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         recipient_kind, recipient, ready_at, created_at, updated_at, provider_sent_at, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT (phone_number_id, message_id) DO NOTHING
                 """, (self.phone_number_id, message.message_id, message.session_id, message.request_id,
-                      message.message_type, message.payload, message.recipient_kind, message.recipient,
-                      now, now, now, message.provider_sent_at)).rowcount
+                      message.message_type, None if paused else message.payload,
+                      None if paused else message.recipient_kind, None if paused else message.recipient,
+                      now, now, now, message.provider_sent_at, 'completed' if paused else 'pending')).rowcount
         return inserted
 
     def queue_stats(self) -> InboxQueueStats:
@@ -138,7 +118,7 @@ class WhatsAppInbox:
         if self.sqlite_path is not None:
             return try_file_slot(self.sqlite_path.with_name(f'{self.sqlite_path.name}-inbox-{slot}.lock'))
         assert self.store.postgres is not None
-        return self.store.postgres.try_inbox_slot(slot)
+        return self.store.postgres.try_whatsapp_slot('inbox', slot)
 
     def process_one(self, slot: int = 0) -> InboundOutcome:
         if slot not in WORKER_SLOTS:
@@ -183,30 +163,43 @@ class WhatsAppInbox:
             if changed != 1:
                 raise ClaimLost
 
-        def persist_reply(db: DatabaseConnection, text: str) -> None:
+        def persist_reply(db: DatabaseConnection, text: str, is_proposal: bool) -> None:
             received_at = min(row['created_at'], row['provider_sent_at'] or row['created_at'])
             WhatsAppOutbox.enqueue(
                 db, text, session_id=row['session_id'], request_id=row['request_id'],
                 phone_number_id=self.phone_number_id, recipient_kind=row['recipient_kind'],
                 recipient=row['recipient'], created_at=int(self.clock()),
                 expires_at=received_at + SERVICE_WINDOW_SECONDS,
+                is_proposal=is_proposal,
             )
             complete(db)
 
         try:
-            if row['message_type'] == 'text':
-                text, reply_to = row['payload'], None
-            elif row['message_type'] == 'text_reply':
+            button_id = reply_to = None
+            message_type = row['message_type']
+            if message_type == 'text':
+                text = row['payload']
+            elif message_type == 'text_reply':
                 text, reply_to = json.loads(row['payload'])
+            elif message_type == 'button_reply':
+                text, button_id = 'sim', row['payload']
+            elif message_type == 'audio':
+                text = self._voice_text(row['payload'])
+                if not text:
+                    with self.store.connect(write=True) as db:
+                        guard_write(db)
+                        persist_reply(db, 'Não consegui entender o áudio. Pode enviar seu pedido por escrito?', False)
+                    return 'completed'
             else:
                 return self._record_failure(row['id'], token, 'unsupported_type')
 
             def confirmation_guard(db: DatabaseConnection, proposal: str) -> bool:
-                return self._matches_proposal(db, row, proposal, reply_to)
+                return message_type != 'audio' and self._matches_proposal(db, row, proposal, reply_to, button_id)
 
             result = self.conversations.process_turn(
                 row['session_id'], text, row['request_id'],
                 persist_reply=persist_reply, guard_write=guard_write, confirmation_guard=confirmation_guard,
+                interactive_confirmation=button_id is not None,
             )
             if result.replayed:
                 # A receipt from before the inbox upgrade can already own this turn.
@@ -221,9 +214,25 @@ class WhatsAppInbox:
             return self._record_failure(row['id'], token, 'processing_error', retry_at=retry_at)
         return 'completed'
 
+    def _voice_text(self, media_id: str) -> str:
+        if self.transcribe_audio is None:
+            return ''
+        try:
+            text = self.transcribe_audio(media_id).strip()
+        except AudioUnavailable:
+            return ''
+        return text if len(text) <= MAX_VOICE_TEXT else ''
+
     def _matches_proposal(
-        self, db: DatabaseConnection, row: InboxRow, proposal: str, reply_to: str | None,
+        self, db: DatabaseConnection, row: InboxRow, proposal: str, reply_to: str | None, button_id: str | None,
     ) -> bool:
+        if button_id is not None:
+            # The signed callback returns an opaque ID from the dispatched button.
+            # It can arrive before the separate send acknowledgment is stored.
+            return db.execute("""
+                SELECT 1 FROM whatsapp_outbox
+                WHERE phone_number_id = ? AND session_id = ? AND request_id = ? AND confirmation_button_id = ?
+            """, (self.phone_number_id, row['session_id'], proposal, button_id)).fetchone() is not None
         if reply_to is not None:
             evidence = """delivery.meta_message_id = ?
                 AND delivery.delivery_state IN ('accepted', 'sent', 'delivered', 'read')"""

@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from app.whatsapp_http import create_whatsapp_rehearsal_app
+from app.whatsapp_operations import WhatsAppOperations
 from app.whatsapp_outbox import (
     MAX_DELIVERY_ATTEMPTS,
     SERVICE_WINDOW_SECONDS,
@@ -225,6 +226,9 @@ def test_online_inbound_recovery_is_authorized_ordered_and_single_use(channel, m
     assert report.headers['cache-control'] == 'no-store'
     data = report.json()
     assert (data['pending_inbound'], data['blocked_conversations']) == (1, 1)
+    assert data['oldest_pending_seconds'] >= 0
+    operations = WhatsAppOperations(webhook.outbox.store, PHONE_NUMBER_ID, clock=lambda: later['created_at'] + 95)
+    assert operations.review()['oldest_pending_seconds'] == 95
     row, = data['inbound']
     assert row['state'] == 'failed' and row['attempts'] == 4 and row['can_requeue']
     for private in (failed['message_id'], failed['recipient'], failed['session_id'], later['payload']):
@@ -252,6 +256,7 @@ def test_online_inbound_recovery_is_authorized_ordered_and_single_use(channel, m
     assert accept(webhook, 'wamid.recover-confirm', 'sim', 'BR.lifecycle').duplicates == 1
     assert webhook.inbox.process_one() == 'completed'
     assert turn_counts(webhook) == (1, 3, 3)
+    assert client.get(OPERATIONS, headers=ADMIN_HEADERS).json()['oldest_pending_seconds'] is None
     assert client.post(OPERATIONS + '/requeue', json=action, headers=ADMIN_HEADERS).status_code == 409
     metrics = client.get('/metrics', headers=ADMIN_HEADERS).text
     assert 'barber_whatsapp_recovery_total{kind="inbound",outcome="requeued"} 1' in metrics
@@ -271,6 +276,20 @@ def test_outbound_recovery_preserves_order_and_refuses_stale_or_accepted_replies
     client = local_client(dashboard(webhook, monkeypatch, request))
     report = client.get(OPERATIONS, headers=ADMIN_HEADERS).json()
     assert report['held_outbound'] == 1
+    assert report['pending_outbound'] == 1
+    assert report['accepted_outbound'] == 0
+    operations = WhatsAppOperations(webhook.outbox.store, PHONE_NUMBER_ID, clock=lambda: later['created_at'] + 125)
+    assert operations.review()['oldest_pending_outbound_seconds'] == 125
+    other_shop = WhatsAppOperations(webhook.outbox.store, 'other-shop')
+    assert other_shop.review()['pending_outbound'] == 0
+    with webhook.outbox.store.connect(write=True) as db:
+        db.execute('UPDATE whatsapp_outbox SET expires_at = ? WHERE id = ?',
+                   (later['created_at'] + 125, later['id']))
+    expired = operations.review()
+    assert expired['pending_outbound'] == 0
+    assert expired['oldest_pending_outbound_seconds'] is None
+    with webhook.outbox.store.connect(write=True) as db:
+        db.execute('UPDATE whatsapp_outbox SET expires_at = ? WHERE id = ?', (later['expires_at'], later['id']))
     assert report['outbound'][0]['id'] == str(first['id']) and report['outbound'][0]['can_requeue']
     action = {'kind': 'outbound', 'id': str(first['id']), 'version': 0}
     assert client.post(OPERATIONS + '/requeue', json=action, headers=ADMIN_HEADERS).status_code == 204
@@ -285,6 +304,10 @@ def test_outbound_recovery_preserves_order_and_refuses_stale_or_accepted_replies
 
     assert webhook.outbox.dispatch_one(send) == 'accepted'
     assert sent == [later['id']]
+    accepted = client.get(OPERATIONS, headers=ADMIN_HEADERS).json()
+    assert accepted['accepted_outbound'] == 1
+    assert accepted['pending_outbound'] == 0
+    assert accepted['held_outbound'] == 1
     action['version'] = 1
     assert client.post(OPERATIONS + '/requeue', json=action, headers=ADMIN_HEADERS).status_code == 409
     action = {'kind': 'outbound', 'id': str(later['id']), 'version': 0}

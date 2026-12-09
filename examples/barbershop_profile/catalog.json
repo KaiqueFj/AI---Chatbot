@@ -1,197 +1,921 @@
 {
-  "business_name": "Barbearia Ponto Certo",
-  "address": null,
+  "business_name": "Studio John Moraes",
+  "address": "R. Fortaleza, 33 - Parque Paraíso, Itapecerica da Serra - SP, 06850-400",
   "services": {
-    "corte": {
-      "name": "Corte de cabelo",
-      "price": 45,
-      "minutes": 30,
+    "corte_feminino": {
+      "name": "Corte feminino",
+      "price": 95,
+      "minutes": 60,
       "aliases": [
         "corte",
-        "cabelo",
-        "corte masculino",
+        "corte feminino",
+        "corte de cabelo",
         "cortar cabelo",
-        "degradê",
-        "fade",
-        "disfarçado",
-        "dar um trato no cabelo",
-        "aparar o cabelo",
-        "fazer o cabelo"
+        "cortar o cabelo",
+        "aparar as pontas",
+        "cortar as pontinhas",
+        "tirar as pontas",
+        "tirar as pontinhas",
+        "corte em camadas",
+        "corte repicado",
+        "corte reto",
+        "long bob",
+        "corte chanel"
       ]
     },
-    "barba": {
-      "name": "Barba",
+    "franja": {
+      "name": "Corte de franja",
       "price": 35,
       "minutes": 30,
       "aliases": [
-        "barba",
-        "fazer a barba",
-        "aparar a barba",
-        "barboterapia",
-        "dar um trato na barba",
-        "arrumar a barba"
+        "franja",
+        "corte de franja",
+        "cortar a franja",
+        "aparar a franja",
+        "acertar a franja",
+        "fazer franjinha",
+        "cortar a franjinha",
+        "curtain bangs"
       ]
     },
-    "corte_barba": {
-      "name": "Corte de cabelo e barba",
-      "price": 70,
+    "escova": {
+      "name": "Lavagem e escova",
+      "price": 65,
       "minutes": 60,
       "aliases": [
-        "cabelo e barba",
-        "corte e barba",
-        "combo",
-        "combo completo",
-        "corte completo",
-        "fazer cabelo e barba",
-        "cortar cabelo e fazer a barba"
+        "escova",
+        "fazer escova",
+        "escovar o cabelo",
+        "lavar e escovar",
+        "lavagem e escova",
+        "escova lisa",
+        "escova modelada",
+        "escova no cabelo",
+        "só escova"
       ]
     },
-    "sobrancelha": {
-      "name": "Design de sobrancelha",
-      "price": 15,
-      "minutes": 15,
+    "babyliss": {
+      "name": "Escova e babyliss",
+      "price": 95,
+      "minutes": 75,
       "aliases": [
-        "sobrancelha",
-        "fazer a sobrancelha",
-        "limpar a sobrancelha",
-        "aparar a sobrancelha"
+        "babyliss",
+        "baby liss",
+        "fazer babyliss",
+        "escova e babyliss",
+        "escova com babyliss",
+        "ondas no cabelo",
+        "fazer ondas no cabelo",
+        "modelar com babyliss"
       ]
     },
-    "corte_barba_sobrancelha": {
-      "name": "Corte, barba e sobrancelha",
-      "price": 80,
-      "minutes": 60,
+    "hidratacao": {
+      "name": "Hidratação capilar",
+      "price": 100,
+      "minutes": 75,
       "aliases": [
-        "cabelo barba e sobrancelha",
-        "corte barba e sobrancelha",
-        "combo premium",
-        "pacote completo"
+        "hidratação",
+        "hidratacao",
+        "hidratação capilar",
+        "hidratar o cabelo",
+        "hidratar cabelo",
+        "hidratação profunda",
+        "máscara de hidratação",
+        "hidratação para cabelo ressecado",
+        "banho de creme"
+      ]
+    },
+    "nutricao": {
+      "name": "Nutrição capilar",
+      "price": 120,
+      "minutes": 75,
+      "aliases": [
+        "nutrição",
+        "nutricao",
+        "nutrição capilar",
+        "nutrir o cabelo",
+        "tratamento nutritivo",
+        "reposição de lipídios",
+        "nutrição para cabelo"
+      ]
+    },
+    "reconstrucao": {
+      "name": "Reconstrução capilar",
+      "price": 150,
+      "minutes": 90,
+      "aliases": [
+        "reconstrução",
+        "reconstrucao",
+        "reconstrução capilar",
+        "reconstruir o cabelo",
+        "reposição de massa",
+        "tratamento reconstrutor",
+        "reconstrução com queratina"
+      ]
+    },
+    "cronograma_capilar": {
+      "name": "Cronograma capilar – avaliação e primeira sessão",
+      "price": 140,
+      "minutes": 90,
+      "aliases": [
+        "cronograma capilar",
+        "iniciar cronograma capilar",
+        "montar cronograma capilar",
+        "primeira sessão do cronograma",
+        "avaliação para cronograma capilar"
+      ]
+    },
+    "coloracao_global": {
+      "name": "Coloração global",
+      "price": 210,
+      "minutes": 150,
+      "aliases": [
+        "coloração",
+        "coloracao",
+        "coloração global",
+        "coloração completa",
+        "tintura",
+        "tingir o cabelo",
+        "tingir cabelo",
+        "pintar o cabelo",
+        "pintar cabelo",
+        "mudar a cor do cabelo",
+        "pintar o cabelo inteiro",
+        "tinta no cabelo",
+        "colorir o cabelo"
+      ]
+    },
+    "retoque_raiz": {
+      "name": "Retoque de raiz com coloração",
+      "price": 145,
+      "minutes": 120,
+      "aliases": [
+        "retoque de raiz",
+        "retocar a raiz",
+        "pintar a raiz",
+        "tingir a raiz",
+        "coloração de raiz",
+        "cobrir os brancos da raiz",
+        "cobrir raiz branca",
+        "retoque de tinta",
+        "retoque de coloração",
+        "pintar só a raiz"
+      ]
+    },
+    "tonalizacao": {
+      "name": "Tonalização capilar",
+      "price": 130,
+      "minutes": 90,
+      "aliases": [
+        "tonalização",
+        "tonalizacao",
+        "tonalizante",
+        "tonalizar o cabelo",
+        "passar tonalizante",
+        "banho de brilho",
+        "realçar a cor",
+        "renovar a cor com tonalizante"
+      ]
+    },
+    "matizacao": {
+      "name": "Matização de cabelos loiros",
+      "price": 115,
+      "minutes": 75,
+      "aliases": [
+        "matização",
+        "matizacao",
+        "matizar",
+        "matizar o cabelo",
+        "matizar o loiro",
+        "desamarelar o cabelo",
+        "tirar o amarelado do loiro",
+        "neutralizar o amarelo do cabelo",
+        "matização de mechas"
+      ]
+    },
+    "mechas": {
+      "name": "Mechas e luzes",
+      "price": 390,
+      "minutes": 240,
+      "aliases": [
+        "mechas",
+        "luzes",
+        "fazer mechas",
+        "fazer luzes",
+        "luzes no cabelo",
+        "mechas no cabelo",
+        "mechas loiras",
+        "luzes loiras",
+        "reflexos",
+        "fazer reflexo",
+        "mechas no papel",
+        "babylights"
+      ]
+    },
+    "morena_iluminada": {
+      "name": "Morena iluminada",
+      "price": 350,
+      "minutes": 240,
+      "aliases": [
+        "morena iluminada",
+        "fazer morena iluminada",
+        "iluminar cabelo castanho",
+        "iluminar o cabelo castanho",
+        "mechas mel em cabelo castanho",
+        "morena iluminada caramelo",
+        "morena iluminada mel"
+      ]
+    },
+    "balayage": {
+      "name": "Balayage e ombré hair",
+      "price": 420,
+      "minutes": 270,
+      "aliases": [
+        "balayage",
+        "balaiagem",
+        "balayagem",
+        "ombré hair",
+        "ombre hair",
+        "ombre",
+        "fazer balayage",
+        "fazer ombré hair",
+        "clarear as pontas com degradê",
+        "mechas em degradê"
+      ]
+    },
+    "progressiva": {
+      "name": "Escova progressiva",
+      "price": 240,
+      "minutes": 180,
+      "aliases": [
+        "progressiva",
+        "escova progressiva",
+        "fazer progressiva",
+        "alisar com progressiva",
+        "retoque de progressiva",
+        "progressiva no cabelo"
+      ]
+    },
+    "botox_capilar": {
+      "name": "Botox capilar",
+      "price": 180,
+      "minutes": 120,
+      "aliases": ["botox", "botox capilar", "btox", "btox capilar", "botox no cabelo", "fazer botox capilar"]
+    },
+    "penteado": {
+      "name": "Penteado para eventos",
+      "price": 150,
+      "minutes": 90,
+      "aliases": [
+        "penteado",
+        "fazer penteado",
+        "penteado para festa",
+        "penteado para casamento",
+        "penteado de madrinha",
+        "penteado de formatura",
+        "coque",
+        "penteado semipreso",
+        "penteado preso",
+        "trança para evento"
+      ]
+    },
+    "avaliacao_capilar": {
+      "name": "Avaliação capilar e teste de mecha, quando indicado",
+      "price": 50,
+      "minutes": 45,
+      "aliases": [
+        "avaliação capilar",
+        "avaliacao capilar",
+        "avaliação do cabelo",
+        "teste de mecha",
+        "teste de mechas",
+        "avaliar meu cabelo",
+        "avaliação para descoloração",
+        "avaliação para correção de cor",
+        "avaliação para química",
+        "avaliação para alisamento"
+      ]
+    },
+    "corte_escova": {
+      "name": "Corte feminino e escova",
+      "price": 140,
+      "minutes": 90,
+      "aliases": [
+        "corte e escova",
+        "corte com escova",
+        "cortar e escovar",
+        "cortar o cabelo e fazer escova",
+        "corte feminino com escova",
+        "combo corte e escova",
+        "lavar cortar e escovar"
+      ]
+    },
+    "hidratacao_escova": {
+      "name": "Hidratação e escova",
+      "price": 145,
+      "minutes": 105,
+      "aliases": [
+        "hidratação e escova",
+        "hidratacao e escova",
+        "hidratação com escova",
+        "hidratar e escovar",
+        "combo hidratação e escova",
+        "fazer hidratação e escova"
+      ]
+    },
+    "corte_hidratacao_escova": {
+      "name": "Corte, hidratação e escova",
+      "price": 215,
+      "minutes": 135,
+      "aliases": [
+        "corte hidratação e escova",
+        "corte com hidratação e escova",
+        "corte e hidratação com escova",
+        "corte, hidratação e escova",
+        "combo corte hidratação e escova",
+        "cortar hidratar e escovar"
+      ]
+    },
+    "coloracao_escova": {
+      "name": "Coloração global e escova",
+      "price": 255,
+      "minutes": 180,
+      "aliases": [
+        "coloração e escova",
+        "coloracao e escova",
+        "coloração com escova",
+        "pintar o cabelo e fazer escova",
+        "tingir e escovar",
+        "combo coloração e escova",
+        "tintura e escova"
+      ]
+    },
+    "retoque_raiz_escova": {
+      "name": "Retoque de raiz e escova",
+      "price": 190,
+      "minutes": 150,
+      "aliases": [
+        "retoque de raiz e escova",
+        "retoque de raiz com escova",
+        "pintar a raiz e fazer escova",
+        "retocar a raiz e escovar",
+        "combo retoque de raiz e escova"
       ]
     }
   },
-  "professionals": [
-    "Pedro",
-    "Lucas"
-  ],
+  "professionals": ["John", "Camila", "Bruna", "Mariana"],
   "faqs": [
     {
       "questions": [
         "Qual é o endereço?",
-        "Onde fica a barbearia?",
-        "Como chego na barbearia?"
+        "Onde fica o salão?",
+        "Onde fica o studio?",
+        "Qual a localização?",
+        "Como chego no Studio John Moraes?",
+        "Qual o CEP?",
+        "Me manda o endereço",
+        "Onde vocês ficam?"
       ],
-      "answer": "Ainda não tenho o endereço confirmado."
+      "answer": "O Studio John Moraes fica na R. Fortaleza, 33 - Parque Paraíso, Itapecerica da Serra - SP, CEP 06850-400."
     },
     {
       "questions": [
-        "Vocês aceitam Pix?",
-        "Posso pagar com Pix?",
+        "Quais são as formas de pagamento?",
         "Aceita Pix?",
         "Aceitam cartão?",
+        "Posso pagar em dinheiro?",
         "Posso pagar no crédito?",
-        "Quais são as formas de pagamento?"
+        "Aceita débito?"
       ],
-      "answer": "Ainda não tenho essa informação confirmada."
+      "answer": "Aceitamos Pix, dinheiro e cartões de crédito e débito."
+    },
+    {
+      "questions": ["Parcela no cartão?", "Vocês parcelam?", "Em quantas vezes posso pagar?", "Tem parcelamento?"],
+      "answer": "Parcelamos serviços a partir de R$ 200 em até 3 vezes sem juros no cartão de crédito."
     },
     {
       "questions": [
         "Preciso agendar?",
         "Posso chegar sem marcar?",
-        "Atendem por ordem de chegada?"
+        "Atende por ordem de chegada?",
+        "Precisa marcar horário?",
+        "Posso ir direto no salão?"
       ],
-      "answer": "Ainda não tenho confirmação sobre atendimento sem agendamento. Posso consultar os horários disponíveis."
+      "answer": "Trabalhamos preferencialmente com horário marcado. Atendimento sem agendamento depende da disponibilidade da equipe. Posso consultar a agenda para você."
     },
     {
       "questions": [
-        "Posso escolher o barbeiro?",
-        "Consigo cortar com o Pedro?",
-        "Posso escolher o profissional?"
+        "Posso escolher o profissional?",
+        "Posso escolher quem vai me atender?",
+        "Consigo marcar com o John?",
+        "Posso escolher o cabeleireiro?",
+        "Posso agendar com a Camila?",
+        "Posso marcar com a Bruna?"
       ],
-      "answer": "Sim! Você pode escolher o profissional de sua preferência, conforme a disponibilidade da agenda."
+      "answer": "Sim! Você pode indicar o profissional de sua preferência. Vou consultar a disponibilidade na agenda."
     },
     {
       "questions": [
-        "Vocês atendem aos sábados?",
+        "Qual o horário de funcionamento?",
+        "Que horas abre?",
+        "Que horas fecha?",
+        "Quais dias vocês abrem?",
         "Abre sábado?",
-        "Funciona no final de semana?"
+        "Vocês atendem aos sábados?",
+        "Abre domingo?",
+        "Funciona no fim de semana?",
+        "Abre segunda?",
+        "Qual o horário do salão?"
       ],
       "source": "hours"
     },
     {
       "questions": [
-        "Quanto tempo demora o corte?",
-        "Qual a duração do corte de cabelo?"
+        "Os preços são fixos?",
+        "O valor depende do tamanho do cabelo?",
+        "Meu cabelo é muito comprido, muda o preço?",
+        "Cobra mais por cabelo longo?",
+        "O preço é a partir de?"
       ],
-      "source": "duration",
-      "service": "corte"
-    },
-    {
-      "questions": ["Quanto tempo demora a barba?", "Qual a duração da barba?"],
-      "source": "duration",
-      "service": "barba"
-    },
-    {
-      "questions": ["Quanto tempo demora o combo?", "Qual a duração do corte e barba?"],
-      "source": "duration",
-      "service": "corte_barba"
-    },
-    {
-      "questions": ["Quanto tempo demora a sobrancelha?", "Qual a duração do design de sobrancelha?"],
-      "source": "duration",
-      "service": "sobrancelha"
-    },
-    {
-      "questions": ["Quanto tempo demora o combo premium?", "Qual a duração do pacote completo?"],
-      "source": "duration",
-      "service": "corte_barba_sobrancelha"
+      "answer": "Os valores do catálogo são fixos para os serviços padronizados. Se houver necessidade de um procedimento diferente, correção de cor ou etapas extras, a equipe fará uma avaliação e apresentará um orçamento antes da execução."
     },
     {
       "questions": [
+        "O corte inclui lavagem?",
+        "O corte inclui escova?",
+        "O corte já vem com escova?",
+        "O que está incluso no corte feminino?"
+      ],
+      "answer": "O corte feminino inclui lavagem e secagem simples. Se quiser uma escova modelada, temos o pacote de corte feminino e escova."
+    },
+    {
+      "questions": [
+        "Qual a diferença entre coloração e tonalização?",
+        "Tinta e tonalizante são a mesma coisa?",
+        "Qual a diferença entre tintura e tonalizante?"
+      ],
+      "answer": "A coloração global usa uma coloração para alterar ou renovar a cor. A tonalização ajusta ou realça o tom, e seu resultado depende do produto e da base do cabelo. A equipe pode avaliar qual opção é adequada para você."
+    },
+    {
+      "questions": [
+        "Qual a diferença entre tonalização e matização?",
+        "Matização é igual tonalização?",
+        "Matizar e tonalizar é a mesma coisa?"
+      ],
+      "answer": "A matização tem como objetivo neutralizar reflexos indesejados, como o amarelado do loiro. A tonalização é um ajuste ou renovação da cor de forma mais ampla."
+    },
+    {
+      "questions": [
+        "Qual a diferença entre luzes e morena iluminada?",
+        "Mechas e morena iluminada são iguais?",
+        "Qual a diferença entre balayage e luzes?"
+      ],
+      "answer": "Mechas e luzes criam pontos de clareamento. A morena iluminada busca iluminar uma base castanha, enquanto a balayage e o ombré hair priorizam transições mais suaves. A escolha depende do resultado desejado e da avaliação do cabelo."
+    },
+    {
+      "questions": [
+        "Faz correção de cor?",
+        "Vocês corrigem coloração?",
+        "Meu cabelo ficou manchado",
+        "Quero corrigir a cor do cabelo",
+        "Meu cabelo ficou com a cor errada"
+      ],
+      "answer": "Correções de cor precisam de avaliação antes de definir o procedimento, o valor e a duração. Temos o serviço de avaliação capilar para orientar o próximo passo."
+    },
+    {
+      "questions": [
+        "Consigo sair do preto para o loiro?",
+        "Posso ficar loira em um dia?",
+        "Dá para clarear cabelo preto?",
+        "Meu cabelo tem tinta preta, posso descolorir?"
+      ],
+      "answer": "Depende do histórico químico, da condição dos fios e do resultado do teste de mecha, quando indicado. Não podemos garantir um tom específico nem que o clareamento será concluído em uma única sessão. Recomendo começar pela avaliação capilar."
+    },
+    {
+      "questions": [
+        "Precisa fazer teste de mecha?",
+        "Vocês fazem teste de mecha?",
+        "O teste de mecha é obrigatório?",
+        "Preciso avaliar antes de fazer luzes?"
+      ],
+      "answer": "A equipe avalia a necessidade do teste de mecha antes de procedimentos químicos, especialmente descoloração. O procedimento só deve seguir se a avaliação indicar condições adequadas. O teste, quando indicado, pode ser agendado junto à avaliação capilar."
+    },
+    {
+      "questions": [
+        "Tenho progressiva, posso fazer luzes?",
+        "Posso fazer química em cima de outra química?",
+        "Posso descolorir cabelo com progressiva?",
+        "Fiz henê, posso pintar o cabelo?",
+        "Posso fazer progressiva e luzes no mesmo dia?"
+      ],
+      "answer": "A compatibilidade entre procedimentos depende dos produtos usados e do histórico químico. Não é possível confirmar a segurança por mensagem. É necessário passar por uma avaliação profissional antes de realizar esses serviços."
+    },
+    {
+      "questions": [
+        "A progressiva tem formol?",
+        "Usa formol?",
+        "Qual produto vocês usam para alisar?",
+        "Quais marcas vocês usam?"
+      ],
+      "answer": "A composição e a marca dos produtos precisam ser confirmadas pela equipe. Posso registrar um pedido de atendimento para verificar essas informações antes de agendar um procedimento."
+    },
+    {
+      "questions": [
+        "Estou grávida, posso pintar o cabelo?",
+        "Gestante pode fazer progressiva?",
+        "Estou amamentando, posso fazer química?",
+        "Tenho alergia a tinta, posso pintar?"
+      ],
+      "answer": "Nessas situações, não podemos indicar ou autorizar procedimentos químicos por mensagem. Converse com seu profissional de saúde e informe a equipe sobre a gestação, amamentação ou alergias antes de qualquer procedimento. A equipe poderá avaliar o atendimento."
+    },
+    {
+      "questions": [
+        "Preciso lavar o cabelo antes?",
+        "Posso ir com o cabelo sujo?",
+        "Como devo ir para o salão?",
+        "Preciso preparar o cabelo antes da química?"
+      ],
+      "answer": "Não é necessário preparar o cabelo por conta própria. Para procedimentos químicos, informe à equipe o histórico de tinturas, alisamentos e outros tratamentos; orientações específicas devem ser confirmadas antes do atendimento."
+    },
+    {
+      "questions": [
+        "Vocês atendem cabelo cacheado?",
+        "Vocês cortam cabelo crespo?",
+        "Faz corte em cabelo ondulado?",
+        "Atende cachos?"
+      ],
+      "answer": "Sim, atendemos cabelos lisos, ondulados, cacheados e crespos. Informe seu tipo de cabelo e o resultado desejado para orientar o atendimento."
+    },
+    {
+      "questions": ["Vocês atendem homens?", "Faz corte masculino?", "Atende público masculino?"],
+      "answer": "O Studio é especializado em serviços de cabelo feminino. Serviços diferentes dos disponíveis no catálogo precisam ser confirmados com a equipe."
+    },
+    {
+      "questions": ["Vocês cortam cabelo de criança?", "Faz corte infantil?", "Atende criança?"],
+      "answer": "O corte infantil não está disponível no catálogo. Posso registrar um pedido para a equipe verificar se consegue atender."
+    },
+    {
+      "questions": [
+        "Faz maquiagem?",
+        "Vocês fazem unha?",
+        "Tem manicure?",
+        "Faz sobrancelha?",
+        "Faz alongamento de cílios?"
+      ],
+      "answer": "Nosso catálogo é focado em serviços capilares. Esses serviços não estão disponíveis para agendamento pelo assistente."
+    },
+    {
+      "questions": [
+        "Vocês vendem produtos?",
+        "Vende shampoo?",
+        "Vende máscara de hidratação?",
+        "Posso comprar produto para usar em casa?"
+      ],
+      "answer": "A disponibilidade e os valores dos produtos de manutenção em casa devem ser confirmados com a equipe. Posso registrar um pedido de atendimento."
+    },
+    {
+      "questions": [
+        "Posso mandar foto de referência?",
+        "Posso enviar foto do meu cabelo?",
+        "Tenho uma inspiração de corte",
+        "Quero mostrar uma referência de cor"
+      ],
+      "answer": "Você pode apresentar uma foto de referência à equipe. A foto ajuda a explicar o resultado desejado, mas não substitui a avaliação do cabelo nem garante um resultado idêntico."
+    },
+    {
+      "questions": [
+        "Precisa pagar sinal?",
+        "Tem que pagar adiantado?",
+        "Vocês cobram entrada?",
+        "Tem taxa para reservar?"
+      ],
+      "answer": "Ainda não tenho confirmação sobre pagamento antecipado ou sinal. Se necessário, a equipe poderá esclarecer essa condição antes do atendimento."
+    },
+    {
+      "questions": [
+        "Qual a tolerância para atraso?",
+        "Quantos minutos posso atrasar?",
+        "Estou atrasada, e agora?",
+        "Posso chegar atrasada?"
+      ],
+      "answer": "A tolerância para atrasos é de 15 minutos. Depois disso, o atendimento depende da disponibilidade da equipe e pode precisar ser remarcado. Se necessário, posso consultar outro horário."
+    },
+    {
+      "questions": [
+        "Tem taxa se eu cancelar em cima da hora?",
+        "Tem taxa de cancelamento?",
+        "Com quanto tempo de antecedência devo cancelar?"
+      ],
+      "answer": "Pedimos que cancelamentos ou remarcações sejam solicitados com pelo menos 24 horas de antecedência, quando possível. Não tenho confirmação sobre cobrança de taxas."
+    },
+    {
+      "questions": [
+        "Como cancelo meu agendamento?",
         "Consigo cancelar meu horário?",
-        "Como cancelo meu agendamento?"
+        "Como faço para cancelar uma reserva?"
       ],
       "answer": "Informe o número do agendamento. Vou pedir sua confirmação antes de cancelar."
     },
     {
-      "questions": ["Como faço para mudar meu horário?", "Como funciona a remarcação?"],
-      "answer": "Envie o número do agendamento e diga o novo dia e horário que você prefere. Vou conferir a agenda e pedir sua confirmação."
-    },
-    {
-      "questions": ["Tem taxa se eu cancelar em cima da hora?", "Tem taxa de cancelamento?"],
-      "answer": "Ainda não tenho confirmação sobre taxas de cancelamento. Se preferir, posso registrar um pedido para a equipe."
+      "questions": [
+        "Como faço para mudar meu horário?",
+        "Como funciona a remarcação?",
+        "Consigo trocar meu agendamento?"
+      ],
+      "answer": "Envie o número do agendamento e diga o novo dia e horário que prefere. Vou conferir a agenda e pedir sua confirmação antes de alterar."
     },
     {
       "questions": ["Vocês abrem no feriado?", "Qual o horário no feriado?", "Como funciona em feriados?"],
-      "answer": "Ainda não tenho confirmação sobre o funcionamento em feriados. Se preferir, posso registrar um pedido para a equipe."
+      "answer": "Ainda não tenho confirmação sobre o funcionamento em feriados. Posso registrar um pedido para a equipe verificar."
     },
     {
-      "questions": ["Precisa pagar sinal?", "Tem que pagar adiantado?"],
-      "answer": "Ainda não tenho confirmação sobre pagamento antecipado ou sinal."
+      "questions": ["Tem estacionamento?", "Onde posso estacionar?", "Tem estacionamento próprio?"],
+      "answer": "Ainda não tenho confirmação sobre estacionamento próprio ou vagas disponíveis. Posso registrar um pedido para a equipe."
     },
     {
-      "questions": ["Qual a tolerância para atraso?", "Quantos minutos posso atrasar?"],
-      "answer": "Ainda não tenho confirmação sobre a tolerância para atrasos. Se precisar mudar o horário, posso consultar a agenda."
-    },
-    {
-      "questions": ["Vocês cortam cabelo de criança?", "Vocês fazem corte infantil?"],
-      "answer": "Ainda não tenho confirmação sobre atendimento infantil. Se preferir, posso registrar um pedido para a equipe."
+      "questions": ["Posso levar acompanhante?", "Posso levar minha filha?", "Posso ir com uma amiga?"],
+      "answer": "A presença de acompanhantes precisa ser confirmada com a equipe, conforme o espaço disponível."
     },
     {
       "questions": [
-        "Tem alguém para me atender?"
+        "Tem alguém para me atender?",
+        "Como falo com uma pessoa?",
+        "Posso falar com a equipe?",
+        "Como funciona o atendimento humano?"
       ],
-      "answer": "Posso registrar um pedido na fila local. Para solicitar, diga “quero falar com um atendente”."
+      "answer": "Posso registrar um pedido na fila de atendimento. Para solicitar, diga “quero falar com um atendente”."
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer corte feminino?",
+        "Qual a duração de corte feminino?",
+        "Quanto tempo leva para fazer corte de cabelo?",
+        "Qual a duração de corte de cabelo?",
+        "Quanto tempo leva para fazer corte?",
+        "Qual a duração de corte?",
+        "Quanto tempo demora o corte?",
+        "Quanto tempo demora o corte feminino?"
+      ],
+      "source": "duration",
+      "service": "corte_feminino"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer corte de franja?",
+        "Qual a duração de corte de franja?",
+        "Quanto tempo leva para fazer corte da franja?",
+        "Qual a duração de corte da franja?",
+        "Quanto tempo demora para cortar a franja?"
+      ],
+      "source": "duration",
+      "service": "franja"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer escova?",
+        "Qual a duração de escova?",
+        "Quanto tempo leva para fazer lavagem e escova?",
+        "Qual a duração de lavagem e escova?",
+        "Quanto tempo demora a escova?"
+      ],
+      "source": "duration",
+      "service": "escova"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer babyliss?",
+        "Qual a duração de babyliss?",
+        "Quanto tempo leva para fazer escova e babyliss?",
+        "Qual a duração de escova e babyliss?",
+        "Quanto tempo demora o babyliss?"
+      ],
+      "source": "duration",
+      "service": "babyliss"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer hidratação?",
+        "Qual a duração de hidratação?",
+        "Quanto tempo leva para fazer hidratação capilar?",
+        "Qual a duração de hidratação capilar?",
+        "Quanto tempo demora a hidratação?"
+      ],
+      "source": "duration",
+      "service": "hidratacao"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer nutrição?",
+        "Qual a duração de nutrição?",
+        "Quanto tempo leva para fazer nutrição capilar?",
+        "Qual a duração de nutrição capilar?",
+        "Quanto tempo demora a nutrição?"
+      ],
+      "source": "duration",
+      "service": "nutricao"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer reconstrução?",
+        "Qual a duração de reconstrução?",
+        "Quanto tempo leva para fazer reconstrução capilar?",
+        "Qual a duração de reconstrução capilar?",
+        "Quanto tempo demora a reconstrução?"
+      ],
+      "source": "duration",
+      "service": "reconstrucao"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer primeira sessão do cronograma capilar?",
+        "Qual a duração de primeira sessão do cronograma capilar?",
+        "Quanto tempo leva para fazer avaliação e primeira sessão do cronograma?",
+        "Qual a duração de avaliação e primeira sessão do cronograma?",
+        "Quanto tempo dura a primeira sessão do cronograma?"
+      ],
+      "source": "duration",
+      "service": "cronograma_capilar"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer coloração global?",
+        "Qual a duração de coloração global?",
+        "Quanto tempo leva para fazer coloração?",
+        "Qual a duração de coloração?",
+        "Quanto tempo leva para fazer tintura?",
+        "Qual a duração de tintura?",
+        "Quanto tempo demora a coloração?",
+        "Quanto tempo leva para pintar o cabelo?"
+      ],
+      "source": "duration",
+      "service": "coloracao_global"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer retoque de raiz?",
+        "Qual a duração de retoque de raiz?",
+        "Quanto tempo leva para fazer coloração de raiz?",
+        "Qual a duração de coloração de raiz?",
+        "Quanto tempo demora o retoque de raiz?"
+      ],
+      "source": "duration",
+      "service": "retoque_raiz"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer tonalização?",
+        "Qual a duração de tonalização?",
+        "Quanto tempo leva para fazer tonalizante?",
+        "Qual a duração de tonalizante?",
+        "Quanto tempo demora a tonalização?"
+      ],
+      "source": "duration",
+      "service": "tonalizacao"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer matização?",
+        "Qual a duração de matização?",
+        "Quanto tempo leva para fazer matização do loiro?",
+        "Qual a duração de matização do loiro?",
+        "Quanto tempo demora a matização?"
+      ],
+      "source": "duration",
+      "service": "matizacao"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer mechas?",
+        "Qual a duração de mechas?",
+        "Quanto tempo leva para fazer luzes?",
+        "Qual a duração de luzes?",
+        "Quanto tempo demora para fazer luzes?",
+        "Quanto tempo demoram as mechas?"
+      ],
+      "source": "duration",
+      "service": "mechas"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer morena iluminada?",
+        "Qual a duração de morena iluminada?",
+        "Quanto tempo demora para fazer morena iluminada?"
+      ],
+      "source": "duration",
+      "service": "morena_iluminada"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer balayage?",
+        "Qual a duração de balayage?",
+        "Quanto tempo leva para fazer ombré hair?",
+        "Qual a duração de ombré hair?",
+        "Quanto tempo demora a balayage?"
+      ],
+      "source": "duration",
+      "service": "balayage"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer progressiva?",
+        "Qual a duração de progressiva?",
+        "Quanto tempo leva para fazer escova progressiva?",
+        "Qual a duração de escova progressiva?",
+        "Quanto tempo demora a progressiva?"
+      ],
+      "source": "duration",
+      "service": "progressiva"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer botox capilar?",
+        "Qual a duração de botox capilar?",
+        "Quanto tempo leva para fazer botox?",
+        "Qual a duração de botox?",
+        "Quanto tempo demora o botox capilar?"
+      ],
+      "source": "duration",
+      "service": "botox_capilar"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer penteado?",
+        "Qual a duração de penteado?",
+        "Quanto tempo leva para fazer penteado para eventos?",
+        "Qual a duração de penteado para eventos?",
+        "Quanto tempo demora o penteado?"
+      ],
+      "source": "duration",
+      "service": "penteado"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer avaliação capilar?",
+        "Qual a duração de avaliação capilar?",
+        "Quanto tempo leva para fazer teste de mecha?",
+        "Qual a duração de teste de mecha?",
+        "Quanto tempo demora a avaliação capilar?"
+      ],
+      "source": "duration",
+      "service": "avaliacao_capilar"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer corte e escova?",
+        "Qual a duração de corte e escova?",
+        "Quanto tempo demora o corte com escova?"
+      ],
+      "source": "duration",
+      "service": "corte_escova"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer hidratação e escova?",
+        "Qual a duração de hidratação e escova?",
+        "Quanto tempo demora a hidratação com escova?"
+      ],
+      "source": "duration",
+      "service": "hidratacao_escova"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer corte hidratação e escova?",
+        "Qual a duração de corte hidratação e escova?",
+        "Quanto tempo leva para fazer corte, hidratação e escova?",
+        "Qual a duração de corte, hidratação e escova?",
+        "Quanto tempo demora o corte com hidratação e escova?"
+      ],
+      "source": "duration",
+      "service": "corte_hidratacao_escova"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer coloração e escova?",
+        "Qual a duração de coloração e escova?",
+        "Quanto tempo demora a coloração com escova?"
+      ],
+      "source": "duration",
+      "service": "coloracao_escova"
+    },
+    {
+      "questions": [
+        "Quanto tempo leva para fazer retoque de raiz e escova?",
+        "Qual a duração de retoque de raiz e escova?",
+        "Quanto tempo demora o retoque de raiz com escova?"
+      ],
+      "source": "duration",
+      "service": "retoque_raiz_escova"
     }
   ],
   "voice": {
-    "greeting": "Olá! Vou cuidar do seu atendimento na Barbearia Ponto Certo. Como posso ajudar hoje?",
-    "fallback": "Posso consultar preços e horários, ajudar com agendamentos ou registrar um pedido para a equipe. Como posso te ajudar?",
-    "booking_proposal": "Posso confirmar esse horário pra você?",
-    "reschedule_proposal": "Posso trocar seu horário?",
-    "cancellation_proposal": "Posso cancelar esse agendamento?",
-    "booking_success": "Fechado! Seu horário tá marcado. Esperamos você por aqui!",
-    "reschedule_success": "Pronto, seu horário foi alterado!",
-    "cancellation_success": "Pronto, cancelei seu horário.",
+    "greeting": "Olá! Seja bem-vinda ao Studio John Moraes. Sou a assistente virtual do Studio. Como posso te ajudar hoje?",
+    "fallback": "Posso te informar sobre nossos serviços, valores e horários, ajudar com agendamentos ou encaminhar sua dúvida para a equipe. Como posso te ajudar?",
+    "booking_proposal": "Posso confirmar esse horário para você?",
+    "reschedule_proposal": "Posso confirmar a alteração do seu horário?",
+    "cancellation_proposal": "Posso confirmar o cancelamento desse agendamento?",
+    "booking_success": "Prontinho! Seu horário está confirmado. Esperamos você no Studio John Moraes!",
+    "reschedule_success": "Prontinho! Seu horário foi alterado com sucesso.",
+    "cancellation_success": "Pronto, seu agendamento foi cancelado.",
     "focused_information": true
   }
 }

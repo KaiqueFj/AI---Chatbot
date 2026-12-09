@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from random import randint
@@ -10,7 +11,7 @@ from typing import Literal
 from uuid import uuid4
 
 from .booking import BookingStore
-from .database import DatabaseConnection
+from .database import DatabaseConnection, whatsapp_send_slot
 from .whatsapp_delivery import META_MESSAGE_ID_PATTERN, DeliveryEvent, record_delivery
 
 
@@ -18,6 +19,9 @@ RETRY_SECONDS = 30
 LEASE_SECONDS = 60
 MAX_DELIVERY_ATTEMPTS = 4
 SERVICE_WINDOW_SECONDS = 24 * 60 * 60
+CONFIRMATION_BUTTON_PREFIX = 'confirm:'
+CONFIRMATION_BUTTON_PATTERN = rf'^{CONFIRMATION_BUTTON_PREFIX}[0-9a-f]{{32}}$'
+MAX_INTERACTIVE_BODY = 1024
 # Reserved timestamp for a reply awaiting operator review. Supported by both databases.
 HELD_READY_AT = 2**63 - 1
 HELD_REVIEW_LIMIT = 25
@@ -45,6 +49,7 @@ class Delivery:
     recipient: str = field(repr=False)
     text: str = field(repr=False)
     callback_token: str | None = field(default=None, repr=False)
+    confirmation_button_id: str | None = field(default=None, repr=False)
 
 
 def queued_at_utc(value: str | datetime | None) -> str | None:
@@ -69,17 +74,24 @@ class WhatsAppOutbox:
         db: DatabaseConnection, text: str, *, session_id: str, request_id: str, phone_number_id: str,
         recipient_kind: RecipientKind, recipient: str,
         created_at: int | None = None, expires_at: int | None = None,
+        is_proposal: bool = False,
     ) -> None:
         queued_at = int(time()) if created_at is None else created_at
+        button_id = (
+            CONFIRMATION_BUTTON_PREFIX + uuid4().hex if is_proposal and len(text) <= MAX_INTERACTIVE_BODY else None
+        )
         db.execute(
             """INSERT INTO whatsapp_outbox
                (session_id, request_id, phone_number_id, recipient_kind, recipient, reply,
-                created_at, updated_at, expires_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (session_id, request_id, phone_number_id, recipient_kind, recipient, text, queued_at, queued_at, expires_at),
+                created_at, updated_at, expires_at, confirmation_button_id)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (session_id, request_id, phone_number_id, recipient_kind, recipient, text, queued_at, queued_at,
+             expires_at, button_id),
         )
 
-    def held_for_review(self) -> tuple[int, list[dict[str, int | str | None]]]:
+    def held_for_review(
+        self, *, phone_number_id: str,
+    ) -> tuple[int, list[dict[str, int | str | None]]]:
         with self.store.connect() as db:
             rows = db.execute("""
                 SELECT held.id, receipt.created_at, COUNT(*) OVER () AS total
@@ -87,9 +99,10 @@ class WhatsAppOutbox:
                 LEFT JOIN chat_receipts AS receipt
                   ON held.session_id = receipt.session_id AND held.request_id = receipt.request_id
                 WHERE held.ready_at = ? AND held.delivery_state IS NULL
+                    AND held.phone_number_id = ?
                 ORDER BY held.id
                 LIMIT ?
-            """, (HELD_READY_AT, HELD_REVIEW_LIMIT)).fetchall()
+            """, (HELD_READY_AT, phone_number_id, HELD_REVIEW_LIMIT)).fetchall()
         return (rows[0]['total'] if rows else 0, [
             {'id': row['id'], 'queued_at': queued_at_utc(row['created_at'])} for row in rows
         ])
@@ -103,13 +116,15 @@ class WhatsAppOutbox:
             """, (phone_number_id, HELD_READY_AT)).fetchone()
         return row['depth'], max(0, int(self.clock()) - row['oldest']) if row['oldest'] is not None else 0
 
-    def _claim(self, token: str, phone_number_id: str | None) -> tuple[Delivery, int, int | None] | DeliveryStatus:
+    def _claim(
+        self, token: str, phone_number_id: str | None, send_slot: ExitStack,
+    ) -> tuple[Delivery, int, int | None] | DeliveryStatus:
         with self.store.connect(write=True) as db:
             now = int(self.clock())
-            row = db.execute("""
+            candidates = db.execute("""
                 SELECT candidate.id, candidate.phone_number_id, candidate.recipient_kind,
                        candidate.recipient, candidate.reply, candidate.attempts, candidate.created_at,
-                       candidate.expires_at
+                       candidate.expires_at, candidate.confirmation_button_id, candidate.session_id
                 FROM whatsapp_outbox AS candidate
                 WHERE candidate.delivery_state IS NULL AND candidate.ready_at <= ?
                   AND (? OR candidate.phone_number_id = ?)
@@ -120,9 +135,14 @@ class WhatsAppOutbox:
                       AND earlier.ready_at <> ? AND earlier.delivery_state IS NULL
                   )
                 ORDER BY candidate.id
-                LIMIT 1
-            """, (now, phone_number_id is None, phone_number_id, HELD_READY_AT)).fetchone()
-            if row is None:
+                LIMIT 16
+            """, (now, phone_number_id is None, phone_number_id, HELD_READY_AT)).fetchall()
+            for row in candidates:
+                with ExitStack() as candidate_slot:
+                    if candidate_slot.enter_context(whatsapp_send_slot(self.store, row['session_id'])):
+                        send_slot.enter_context(candidate_slot.pop_all())
+                        break
+            else:
                 return 'empty'
             expires_at = row['expires_at']
             if expires_at is None and row['created_at'] == 0:
@@ -158,15 +178,21 @@ class WhatsAppOutbox:
             """, (row['id'], row['phone_number_id'], token, now))
             delivery = Delivery(
                 row['id'], row['phone_number_id'], row['recipient_kind'], row['recipient'], row['reply'], token,
+                row['confirmation_button_id'],
             )
             return delivery, attempt, expires_at
 
     def dispatch_one(self, send: Callable[[Delivery], str], *, phone_number_id: str | None = None) -> DeliveryStatus:
-        token = uuid4().hex
-        claim = self._claim(token, phone_number_id)
-        if isinstance(claim, str):
-            return claim
-        delivery, attempt, expires_at = claim
+        with ExitStack() as send_slot:
+            token = uuid4().hex
+            claim = self._claim(token, phone_number_id, send_slot)
+            if isinstance(claim, str):
+                return claim
+            return self._send_claim(send, token, *claim)
+
+    def _send_claim(
+        self, send: Callable[[Delivery], str], token: str, delivery: Delivery, attempt: int, expires_at: int | None,
+    ) -> DeliveryStatus:
         try:
             meta_id = send(delivery)
             if not isinstance(meta_id, str) or not re.fullmatch(META_MESSAGE_ID_PATTERN, meta_id):

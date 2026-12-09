@@ -22,11 +22,11 @@ TABLES = {
     'appointments': ('id', 'customer_id', 'service', 'professional', 'start_at', 'end_at', 'price', 'status'),
     'chat_drafts': ('session_id', 'state'),
     'chat_receipts': ('session_id', 'request_id', 'message_hash', 'reply', 'created_at'),
-    'handoff_requests': ('id', 'session_id', 'created_at', 'resolved_at'),
+    'handoff_requests': ('id', 'session_id', 'created_at', 'resolved_at', 'taken_over_at'),
     'chat_history': ('id', 'session_id', 'message', 'reply', 'created_at'),
     'whatsapp_outbox': ('id', 'session_id', 'request_id', 'phone_number_id', 'recipient_kind', 'recipient', 'reply',
                         'ready_at', 'claim_token', 'created_at', 'expires_at', 'updated_at', 'attempts',
-                        'recovery_version', 'delivery_state', 'failure_reason'),
+                        'recovery_version', 'delivery_state', 'failure_reason', 'confirmation_button_id'),
     'whatsapp_inbox': ('id', 'phone_number_id', 'message_id', 'session_id', 'request_id', 'message_type', 'payload',
                        'recipient_kind', 'recipient', 'status', 'attempts', 'ready_at', 'created_at', 'updated_at',
                        'worker_slot', 'claim_token', 'failure_reason', 'provider_sent_at', 'recovery_version'),
@@ -44,6 +44,10 @@ def source_columns(table: str, version: int) -> tuple[str, ...]:
     columns = TABLES[table]
     if version < 4 and table in FIRST_V4_COLUMN:
         return columns[:columns.index(FIRST_V4_COLUMN[table])]
+    if version < 5 and table == 'whatsapp_outbox':
+        return columns[:columns.index('confirmation_button_id')]
+    if version < 6 and table == 'handoff_requests':
+        return columns[:columns.index('taken_over_at')]
     return columns
 
 
@@ -72,13 +76,14 @@ def _converted_row(table: str, row: tuple) -> tuple:
     if table in ('chat_receipts', 'handoff_requests'):
         first_timestamp = 4 if table == 'chat_receipts' else 2
         timestamps = []
-        for value in row[first_timestamp:]:
+        last_timestamp = first_timestamp + (1 if table == 'chat_receipts' else 2)
+        for value in row[first_timestamp:last_timestamp]:
             if value is None:
                 timestamps.append(None)
             else:
                 stamp = datetime.fromisoformat(value)
                 timestamps.append(stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp)
-        return (*row[:first_timestamp], *timestamps)
+        return (*row[:first_timestamp], *timestamps, *row[last_timestamp:])
     return row
 
 

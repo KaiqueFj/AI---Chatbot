@@ -156,7 +156,7 @@ The controlled Windows replay with disposable SQLite, a fixed São Paulo clock, 
 
 The planner request now represents each displayed option as a pair of time and professional, ordered to match the saved options for the draft date. The application still resolves the selected position against the stored offer. The deterministic parser accepts explicit option numbers and ordinals through ten and preserves weekday interpretation for ambiguous forms. [Planner](../../app/agent.py) · [Scripted checks](../../tests/test_turn_plan.py)
 
-On Windows, the focused replay passed 80 tests with one live case skipped. The web sequence verified all ten ordinal mappings and the same-professional follow-up within the request bound, with no appointment writes before confirmation. The full offline suite passed 453 tests with 55 opt-in PostgreSQL and live Ollama cases skipped. A separate disposable PostgreSQL 17 regression passed 21 tests across migrations, appointment operations, and restricted runtime roles. Hosted model behavior with the revised prompt remains pending.
+On Windows, the focused replay passed 80 tests with one live case skipped. The web sequence verified all ten ordinal mappings and the same-professional follow-up within the request bound, with no appointment writes before confirmation. The full offline suite passed 453 tests with 55 opt-in PostgreSQL and live Ollama cases skipped. A separate disposable PostgreSQL 17 regression passed 21 tests across migrations, appointment operations, and restricted runtime roles.
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-focused-compact tests/test_turn_plan.py tests/test_reschedule.py tests/test_conversation_recovery.py tests/test_conversation_intelligence.py --tb=short -x
@@ -164,9 +164,58 @@ On Windows, the focused replay passed 80 tests with one live case skipped. The w
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-postgres --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py tests/test_postgres_runtime.py --tb=short
 ```
 
+#### Hosted ten-slot revalidation
+
+On December 7, 2026 (São Paulo), revision `5721604` passed a scripted preflight followed by four live GPT-6.2 Sol Standard calls with zero retries. A scoped local runner mirrored the [ten-slot regression fixture](../../tests/test_turn_plan.py) with fictional records in disposable SQLite, optional conversation history, and a fixed São Paulo clock. It reused the [benchmark request guard](../../scripts/benchmark_turn_plan.py) with a four-call limit and a US$0.10 cap.
+
+| Web turn | Input tokens | Completion tokens | Conservative input bound |
+| --- | ---: | ---: | ---: |
+| Open ten-slot availability | 907 | 72 | 5,451 |
+| Correct service | 1,020 | 67 | 5,853 |
+| Reuse previous professional | 1,024 | 68 | 5,870 |
+| Select tenth option | 1,028 | 66 | 5,896 |
+
+All four plans matched the expected actions and arguments. The application kept the corrected service and date, resolved the customer's own previous professional, and proposed the tenth displayed option with zero writes before confirmation. Local checks rejected an out-of-date confirmation, wrote exactly one appointment with the current confirmation, preserved the original appointment, and replayed the receipt without writing again. The confirmation checks used zero provider calls.
+
+The provider reported 3,979 input and 273 completion tokens with zero cached reads or reasoning tokens. The Standard usage-based estimate is US$0.010688 before any cache-write adjustment. The conservative reservation was US$0.09072. These results validate the tested planner flow and leave composed responses to a separate evaluation. [Model rates](https://developers.openai.com/api/docs/models/gpt-6.2-sol#pricing)
+
+## Grounded WhatsApp replies on Windows
+
+The WhatsApp renderer phrases individual prices, durations, weekday hours, and staff using configured values. It uses the existing planner or deterministic routing and sends no additional provider request. The planner schema and input bound are unchanged.
+
+Four focused Windows cases passed. The full offline suite passed 454 tests, with 55 opt-in Ollama and PostgreSQL cases skipped. It covered the default and customized profiles, compound questions with no appointment writes, a controlled availability plan, and a signed webhook journey through the outbox with mocked Meta.
+
+On December 8, 2026, a bounded local journey used Ollama 0.40.21 with cloud disabled, the installed `qwen2.5:3b`, a fixed São Paulo clock, and fictional records in disposable SQLite. The first turn returned the expected haircut price, duration, and Sunday closure with one planner call. The test failed on the second turn. The model-backed path returned a generic clarification for an availability request where the expected response asks for the service. The later slot and proposal checks did not run. This result covers one live informational turn. Broader local scheduling quality and phone delivery remain open.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-offline tests --tb=short --show-capture=no -rs
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-ollama --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+```
+
+## Local WhatsApp availability recovery
+
+On December 8, 2026, controlled replay reproduced the failure for a customer asking for availability tomorrow after 09:00. The Windows fixture fixes the São Paulo clock to Monday and checks Tuesday slots. With an invalid plan, a generic clarification, or an opening-hours action, the original application discarded the availability context or answered about business hours.
+
+The application now preserves a recognized standalone availability request with a relative date, an explicit time bound, and no named service. When the customer replies with a catalog name or alias, the app uses that choice and the stored window even if the planner returns a generic clarification. Four controlled outcomes passed, including a planner that added a service the customer had not named. Each run displayed eligible slots, required a bound confirmation, and replayed one saved appointment. Separate opening-hours, price, and negated service cases prevented unintended slot offers. The planner request and input budget are unchanged. [Regression cases](../../tests/test_whatsapp_conversation_quality.py)
+
+A local Ollama 0.40.21 run with cloud disabled and `qwen2.5:3b` passed the Windows booking journey in 46.77 seconds of pytest wall time. The test made four planner attempts through the price and hours, availability, service selection, and ordinal selection turns. It checked the strict time boundary, one persisted booking after the bound confirmation, and an idempotent replay. The confirmation and replay made zero planner calls. This run does not establish broader model quality or real WhatsApp delivery.
+
+Seven focused regression cases passed. The full offline run passed 461 tests with 55 opt-in cases skipped. No OpenAI or Meta calls were made.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-focused tests/test_whatsapp_conversation_quality.py -k 'planner_recovery_preserves or opening_hours_question_does_not or service_mention_after' --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-ollama-journey --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-offline tests --tb=short --show-capture=no -rs
+```
+
+## Local Ollama conversation regression
+
+On December 8, 2026, the Windows loopback run with `qwen2.5:3b` found two failures. An invalid plan for “tem horário hj?” discarded the availability request, and “Opa!” produced the service catalog in the configured shop. A standalone availability question with an explicit relative day now retains that day while asking for the service. A standalone greeting uses the configured greeting without an inference call.
+
+After the application fix, both live browser conversations and the configured WhatsApp simulator journey passed using disposable SQLite. The simulator checked cross-sender confirmation rejection, booking replay and persistence after changes and cancellation. The WhatsApp quality journey also passed. The same run had two failures from the pre-change expectation that greetings would call the model. Both affected routing cases passed when rerun with the updated assertions, preserving the provider-call expectations for other intents. Across the two live runs, 48 distinct cases passed and 2 PostgreSQL variants were skipped. The scoped offline run passed 103 cases with 7 opt-in skips. No hosted inference or live Meta requests were needed.
+
 ## Pending evidence
 
-- Revalidate the ten-slot web flow and follow-up corrections with the actual hosted provider after budget approval. [Active task](../../ACTIVE_TASK.md)
 - Collect a controlled cold and warm series before using call timings for capacity estimates. The expanded benchmark run does not separate model loading from warm inference. [Benchmark command](../LOCAL_DEVELOPMENT.md)
 
 For a scoped rerun of the comparison, use PowerShell at the repository root with Ollama available and the model installed.

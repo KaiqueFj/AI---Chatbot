@@ -213,7 +213,7 @@ def test_outbox_preserves_order_for_each_sender(tmp_path):
     assert webhook.outbox.dispatch_one(capture) == 'empty'
 
 
-def test_expired_lease_can_be_reclaimed_without_stale_failure_overwriting_new_claim(tmp_path):
+def test_expired_lease_waits_for_active_send_lock_before_reclaim(tmp_path):
     webhook, store = make_webhook(tmp_path / 'lease.db')
     body = body_for('wamid-lease-1', 'Quanto custa o corte?')
     process_message(webhook, body, signed(body))
@@ -221,39 +221,36 @@ def test_expired_lease_can_be_reclaimed_without_stale_failure_overwriting_new_cl
     outbox = WhatsAppOutbox(store, clock=lambda: clock[0])
     entered = Event()
     release = Event()
-    second_entered = Event()
-    second_release = Event()
     first_deliveries = []
     second_deliveries = []
+
+    class InterruptedSend(BaseException):
+        """Exit the sender without releasing its durable claim."""
 
     def slow_send(delivery):
         first_deliveries.append(delivery)
         entered.set()
         assert release.wait(timeout=10)
-        raise ConnectionError('synthetic late failure')
+        raise InterruptedSend
 
     def reclaim_send(delivery):
         second_deliveries.append(delivery)
-        second_entered.set()
-        assert second_release.wait(timeout=10)
         return acknowledge(delivery)
 
-    with ThreadPoolExecutor(max_workers=2) as worker:
+    with ThreadPoolExecutor(max_workers=1) as worker:
         first = worker.submit(outbox.dispatch_one, slow_send)
         try:
             assert entered.wait(timeout=5)
             assert outbox.dispatch_one(second_deliveries.append) == 'empty'
             clock[0] += LEASE_SECONDS
-            second = worker.submit(outbox.dispatch_one, reclaim_send)
-            assert second_entered.wait(timeout=5)
-            release.set()
-            assert first.result(timeout=10) == 'superseded'
+            assert outbox.dispatch_one(reclaim_send) == 'empty'
             assert table_count(store.path, 'whatsapp_outbox') == 1
         finally:
             release.set()
-            second_release.set()
-        assert second.result(timeout=10) == 'accepted'
+        with pytest.raises(InterruptedSend):
+            first.result(timeout=10)
 
+    assert outbox.dispatch_one(reclaim_send) == 'accepted'
     assert len(first_deliveries) == len(second_deliveries) == 1
     assert first_deliveries[0].id == second_deliveries[0].id
     assert table_count(store.path, 'whatsapp_outbox') == 0

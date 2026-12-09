@@ -2,7 +2,25 @@
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
-See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
+See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone. The [engineering task registry](docs/workspace/TASKS.md) owns execution priority, dependencies and assignment status.
+
+## Current priorities
+
+AtendeFlow is a WhatsApp receptionist running locally on Windows. The private dashboard supports the operator. Focus on one shop. Cloud deployment, enterprise and multi-product work, public web signup, and commercial billing are deferred. The sections below retain implementation history and the deferred backlog.
+
+- [x] Compose natural WhatsApp replies from validated prices, durations, opening hours, and staff. Preserve the planner budget and booking safeguards. [Verification](docs/knowledge-base/ai-evaluation.md#grounded-whatsapp-replies-on-windows)
+- [x] Resolve the availability clarification miss and verify a full Windows WhatsApp booking journey with local Qwen 2.5. [Verification](docs/knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery)
+- [x] Rehearse with a real Meta test phone and the local Windows service. Verified delivery, acknowledgment latency, a confirmed booking, and replay protection. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
+- [x] Add interactive confirmations bound to the current proposal. [Local verification](https://github.com/KaiqueFj/AI---Chatbot/blob/82957facc3bbef368c24adfc1b20bac63e728b7f/ACTIVE_TASK.md#verification)
+- [x] Add audio transcription through the same guarded conversation flow. [Local verification](docs/workspace/01/HANDOFF.md#whatsapp-voice-notes)
+- [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](docs/workspace/00/HANDOFF.md#operator-takeover-verification)
+- [x] Verify business customization across a complete local WhatsApp journey. [Local verification](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal)
+- [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Voice note, button, replay and takeover evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
+- [x] Verify single-shop operator recovery and live delivery for PC staging. [Staging evidence](docs/workspace/00/HANDOFF.md#pilot-readiness)
+- [x] Verify the signed WhatsApp booking journey with real local Ollama and mocked Meta. [Local verification](docs/workspace/01/HANDOFF.md#signed-whatsapp-with-local-ollama)
+- [x] Show the oldest pending WhatsApp message age in the private PC dashboard. [Local verification](docs/workspace/01/HANDOFF.md#pc-whatsapp-queue-age)
+- [x] Show outbound backlog count and age in the private dashboard and scope held-reply review to the configured phone. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
+- [ ] Before a real-customer pilot, approve intended-shop policies. Rehearse ingress shutdown and reopening when preparing hosted deployment. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## 1. Local MVP and validation
 
@@ -19,13 +37,13 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Measure API, inference, conversation and booking outcomes with local metrics and correlated JSON logs. The baseline and verification runs are in the [observability guide](docs/OBSERVABILITY.md).
 - [x] Benchmark cold and warm inference, compare prompt sizes, and bypass inference for standalone hours and catalog questions. The [measurement results](docs/OBSERVABILITY.md#compare-cold-and-warm-ollama-calls) include 62 passing tests across the offline and live suites.
 - [x] Expand Portuguese evaluations for indirect service requests, ambiguous references, and conversation recovery. Retain the latest structured options for ordinal selection and recheck each selection against SQLite before confirmation.
-- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The final live suite remains pending because the local endpoint timed out.
+- [x] Improve colloquial Portuguese corrections and reuse the professional from the session’s latest ended, confirmed appointment. Verified with 92 offline tests and a paired [warm Ollama benchmark](docs/OBSERVABILITY.md). The [live local Ollama regression](docs/knowledge-base/ai-evaluation.md#local-ollama-conversation-regression) subsequently passed the returning-customer flow and configured WhatsApp simulator.
 - [x] Add atomic appointment rescheduling with ownership, availability checks, explicit confirmation, and idempotent retries.
 - [x] Add a local handoff queue for explicit requests, with duplicate protection and dashboard closure.
 - [x] Replace ordinary single-intent classification with a bounded, validated multi-action TurnPlan and allowlisted business tools. Keep deterministic response composition, current-turn authorization, and confirmation controls.
 - [x] Fix TurnPlan draft recovery and appointment lookup authorization. Benchmark model output and replay it independently against synthetic SQLite state. [Evaluation evidence](docs/knowledge-base/ai-evaluation.md)
 - [x] Fix conversation operation integrity and deterministic replies. Offline replay verified that mixed informational turns leave no stray draft and a subsequent confirmed reschedule preserves the original appointment ID. Fit optional history within the existing planner input bound. [Application follow-up](docs/knowledge-base/ai-evaluation.md#application-integrity-follow-up)
-- [ ] Complete the grounded response composition readiness gate. The earlier hosted revalidation passed the history-enabled reschedule and short-list follow-ups. The compact ten-slot web context and its follow-ups pass scripted replay. Revalidate the normal web sequence with the hosted provider after budget approval. [Planner evidence](docs/knowledge-base/ai-evaluation.md#ten-slot-planner-context)
+- [x] Verify planner readiness for a separate grounded response composition evaluation. The compact ten-slot web flow passed all four hosted plans within the existing input limit. Scripted replay covered all ten options, and the disposable PostgreSQL regression passed. [Planner evidence](docs/knowledge-base/ai-evaluation.md#hosted-ten-slot-revalidation)
 
 ## 3. Product experience
 
@@ -47,7 +65,8 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Smoke-test customer sign-in against the Supabase dev project. Verified that one test customer could not see another customer’s booking and that the booking persisted after the owner signed back in.
 - [x] Define the [hosted pilot onboarding flow](docs/PILOT_ONBOARDING.md). Start with one barbershop, its administrator, and verified customers.
 - [x] Enforce invite-only customer access per shop. Verified tenant isolation and revocation after restart against local PostgreSQL with mocked Supabase Auth.
-- [ ] Rehearse hosted admin access and controls for the first barbershop. Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
+- [x] Rehearse admin access and controls for the first barbershop on the private loopback dashboard backed by hosted Supabase dev. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#private-admin-rehearsal-results)
+- [ ] Revisit web customer signup and recovery if the browser chat becomes a public customer channel.
 - [ ] Rehearse multi-shop isolation and optional invite-only access with live Supabase dev accounts before adding a second shop.
 - [x] Establish an atomic, versioned SQLite schema baseline that preserves existing MVP data.
 - [x] Verify the versioned PostgreSQL schema locally, including concurrent initialization and rollback.
@@ -80,7 +99,7 @@ See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to r
 - [x] Commit signed inbound WhatsApp text events before acknowledgment. Process queued conversations in order with bounded retries and atomic inbox completion alongside the booking, receipt, and outbound reply.
 - [x] Track Meta acceptance, sent, delivered, read, and failed states from signed webhooks. Bound outbound retries and add authenticated online recovery for eligible inbound failures and held replies.
 - [x] Improve WhatsApp intent handling for combined questions and temporal constraints; bind confirmations to the current delivered proposal. Validate local Brazilian Portuguese journeys with qwen2.5:3b.
-- [ ] Configure and verify hosted HTTPS ingress, measure acknowledgment latency, and verify delivered replies with Meta test credentials.
+- [ ] Verify hosted HTTPS ingress and deployment after cloud work resumes.
 - [ ] Rehearse pause, restore, and operator recovery on the intended host before using real customer data.
 - [ ] Add message templates, reminders, and onboarding.
 - [ ] Establish automated delivery, backup and recovery, rate limits, and production observability.

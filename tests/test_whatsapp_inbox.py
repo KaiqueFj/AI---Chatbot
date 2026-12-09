@@ -1,17 +1,21 @@
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from threading import Barrier, Event
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from app.agent import Agent
 from app.booking import BookingStore
 from app.conversation import ConversationStore
+from app.main import create_app
 from app.telemetry import Telemetry, whatsapp_inbound_health
 from app.whatsapp_http import create_whatsapp_rehearsal_app
 from app.whatsapp_inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
 from app.whatsapp_outbox import WhatsAppOutbox
+from app.whatsapp_sender import MetaWhatsAppSender
 from app.whatsapp_webhook import WhatsAppWebhook
 from test_whatsapp_webhook import (
     acknowledge_proposal,
@@ -64,6 +68,199 @@ def turn_counts(webhook):
     with webhook.inbox.store.connect() as db:
         return tuple(db.execute(f'SELECT COUNT(*) AS total FROM {table}').fetchone()['total']
                      for table in ('appointments', 'chat_receipts', 'whatsapp_outbox'))
+
+
+def test_interactive_confirmation_tracks_current_proposal_and_replays_safely(channel):
+    webhook = channel()
+    store = webhook.inbox.store
+    outbound = []
+
+    def meta(request):
+        outbound.append(json.loads(request.content))
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.out-{len(outbound)}'}]})
+
+    with httpx.Client(transport=httpx.MockTransport(meta)) as client:
+        sender = MetaWhatsAppSender(client, api_version='v27.0', phone_number_id=PHONE_NUMBER_ID,
+                                    access_token='synthetic-test-token')
+
+        def drain():
+            assert webhook.inbox.process_one() == 'completed'
+            assert webhook.outbox.dispatch_one(sender.send) == 'accepted'
+            return outbound[-1]
+
+        def proposal(message_id, text):
+            assert accept(webhook, message_id, text, sender='BR.button-user', phone='15550100001').accepted == 1
+            payload = drain()
+            assert payload['type'] == 'interactive'
+            interactive = payload['interactive']
+            assert interactive['type'] == 'button'
+            assert 'Responda “sim”' in interactive['body']['text']
+            button, = interactive['action']['buttons']
+            assert button['type'] == 'reply' and button['reply']['title'] == 'Confirmar'
+            return button['reply']['id']
+
+        def tap(message_id, button_id, *, customer='BR.button-user', shop=PHONE_NUMBER_ID):
+            body = encode(notification({
+                'type': 'interactive', 'id': message_id, 'from_user_id': customer, 'from': '15550100001',
+                'interactive': {'type': 'button_reply', 'button_reply': {'id': button_id, 'title': 'ignored'}},
+            }, phone_number_id=shop))
+            return webhook.receive(body, signed(body))
+
+        old = proposal('wamid.first', 'Quero corte amanhã às 10h com Pedro')
+        current = proposal('wamid.corrected', '11h com Pedro')
+        assert old != current and store.list() == []
+        assert tap('wamid.wrong-shop', current, shop='123456789012346').accepted == 0
+        assert tap('wamid.other-button', 'another-feature').accepted == 0
+        for message_id, button_id, customer in (
+            ('wamid.stale', old, 'BR.button-user'),
+            ('wamid.wrong-sender', current, 'BR.other-user'),
+            ('wamid.unknown', 'confirm:' + '0' * 32, 'BR.button-user'),
+        ):
+            assert tap(message_id, button_id, customer=customer).accepted == 1
+            assert drain()['type'] == 'text'
+            assert store.list() == []
+
+        webhook = channel()
+        assert tap('wamid.current', current).accepted == 1
+        assert drain()['type'] == 'text'
+        booking, = store.list()
+        assert booking['start_at'] == '2030-06-04T11:00:00'
+        counts = turn_counts(webhook)
+        assert tap('wamid.current', current).duplicates == 1
+        assert webhook.inbox.process_one() == 'empty'
+        assert webhook.outbox.dispatch_one(sender.send) == 'empty'
+        assert turn_counts(webhook) == counts
+        assert tap('wamid.another-tap', current).accepted == 1
+        assert 'não está mais disponível' in drain()['text']['body']
+        assert store.list() == [booking]
+
+        move = proposal('wamid.move', f"Reagendar #{booking['id']} para quarta às 11h com Lucas")
+        assert tap('wamid.move-confirm', move).accepted == 1
+        drain()
+        moved, = store.list()
+        assert (moved['id'], moved['start_at'], moved['professional']) == (
+            booking['id'], '2030-06-05T11:00:00', 'Lucas',
+        )
+
+        cancel = proposal('wamid.cancel', f"Cancelar #{moved['id']}")
+        assert tap('wamid.cancel-confirm', cancel).accepted == 1
+        drain()
+        cancelled, = store.list()
+        assert cancelled['id'] == moved['id'] and cancelled['status'] == 'cancelled'
+
+
+def test_operator_takeover_retires_automation_and_resumes_fresh_bookings(
+    channel, local_client, request, monkeypatch,
+):
+    webhook = channel()
+    store = webhook.inbox.store
+    database = {}
+    if store.path is None:
+        _, schema, dsn = request.getfixturevalue('postgres_runtime')
+        database = {'postgres_dsn': dsn, 'postgres_schema': schema}
+    token = 'synthetic-operator-takeover-admin-token'
+    monkeypatch.setenv('BARBER_ADMIN_TOKEN', token)
+    monkeypatch.setenv('BARBER_WHATSAPP_PHONE_NUMBER_ID', PHONE_NUMBER_ID)
+    headers = {'Authorization': f'Bearer {token}'}
+    assert accept(webhook, 'wamid.old', 'Quero corte amanhã às 10h com Pedro').accepted == 1
+    assert webhook.inbox.process_one() == 'completed'
+    old = acknowledge_proposal(webhook)
+    assert accept(webhook, 'wamid.handoff', 'Quero falar com um atendente').accepted == 1
+    assert webhook.inbox.process_one() == 'completed'
+
+    with local_client(create_app(store.path, 'demo', **database)) as dashboard:
+        ticket, = dashboard.get('/api/handoffs', headers=headers).json()['requests']
+        assert ticket['automation_paused'] is False
+        body = {'ticket_id': ticket['id']}
+        takeover = '/api/handoffs/takeover'
+        resume = '/api/handoffs/resume'
+        assert dashboard.post(takeover, json=body).status_code == 401
+        assert dashboard.post(takeover, json=body, headers={
+            **headers, 'Origin': 'https://example.org',
+        }).status_code == 403
+        assert dashboard.post(resume, json=body, headers=headers).status_code == 404
+
+        sending, release_send = Event(), Event()
+
+        def send(_):
+            sending.set()
+            assert release_send.wait(timeout=10)
+            return 'wamid.handoff-ack'
+
+        with ThreadPoolExecutor(max_workers=1) as threads:
+            active = threads.submit(webhook.outbox.dispatch_one, send)
+            try:
+                assert sending.wait(timeout=5)
+                assert dashboard.post(takeover, json=body, headers=headers).status_code == 409
+            finally:
+                release_send.set()
+            assert active.result(timeout=5) == 'accepted'
+
+        assert accept(webhook, 'wamid.unsent', 'Quero corte amanhã às 11h com Pedro').accepted == 1
+        assert webhook.inbox.process_one() == 'completed'
+        assert accept(webhook, 'wamid.in-flight', 'Quanto custa o corte?').accepted == 1
+        assert accept(webhook, 'wamid.queued', 'sim', reply_to=old).accepted == 1
+        interpreting, release_turn = Event(), Event()
+        agent = webhook.inbox.conversations.agent
+        interpret = agent.interpret
+
+        def interpret_in_flight(message):
+            interpreting.set()
+            assert release_turn.wait(timeout=10)
+            return interpret(message)
+
+        monkeypatch.setattr(agent, 'interpret', interpret_in_flight)
+        with ThreadPoolExecutor(max_workers=1) as threads:
+            active = threads.submit(webhook.inbox.process_one)
+            try:
+                assert interpreting.wait(timeout=5)
+                assert dashboard.post(takeover, json=body, headers=headers).status_code == 204
+                assert dashboard.post(takeover, json=body, headers=headers).status_code == 204
+            finally:
+                release_turn.set()
+            assert active.result(timeout=5) == 'lost'
+
+        webhook = channel()
+        ticket, = dashboard.get('/api/handoffs', headers=headers).json()['requests']
+        assert ticket['automation_paused'] is True
+        assert dashboard.post('/api/handoffs/resolve', json=body, headers=headers).status_code == 404
+        monkeypatch.setenv('BARBER_WHATSAPP_PHONE_NUMBER_ID', '123456789012346')
+        with local_client(create_app(store.path, 'demo', **database)) as other_shop:
+            assert other_shop.get('/api/handoffs', headers=headers).json()['requests'] == []
+            assert other_shop.post(takeover, json=body, headers=headers).status_code == 404
+            assert other_shop.post(resume, json=body, headers=headers).status_code == 404
+
+        counts = turn_counts(webhook)
+        assert accept(webhook, 'wamid.paused', 'sim', reply_to=old).accepted == 1
+        assert webhook.inbox.process_one() == 'empty'
+        assert webhook.outbox.dispatch_one(lambda _: pytest.fail('Retired reply was sent')) == 'empty'
+        assert turn_counts(webhook) == counts
+        for row in inbox_rows(webhook)[-3:]:
+            assert (row['status'], row['payload'], row['recipient'], row['claim_token']) == (
+                'completed', None, None, None,
+            )
+        assert accept(webhook, 'wamid.other', 'Quanto custa o corte?', 'BR.inbound-b').accepted == 1
+        assert webhook.inbox.process_one() == 'completed'
+        acknowledge_proposal(webhook, 'wamid.other-reply')
+
+        assert dashboard.post(resume, json=body, headers=headers).status_code == 204
+        assert dashboard.post(resume, json=body, headers=headers).status_code == 204
+        assert dashboard.get('/api/handoffs', headers=headers).json()['requests'] == []
+        assert accept(webhook, 'wamid.paused', 'sim', reply_to=old).duplicates == 1
+        assert accept(webhook, 'wamid.fresh', 'Quero corte amanhã às 11h com Pedro').accepted == 1
+        assert webhook.inbox.process_one() == 'completed'
+        fresh = acknowledge_proposal(webhook, 'wamid.fresh-reply')
+        assert accept(webhook, 'wamid.stale', 'sim', reply_to=old).accepted == 1
+        assert webhook.inbox.process_one() == 'completed'
+        assert store.list() == []
+        assert accept(webhook, 'wamid.fresh-confirm', 'sim', reply_to=fresh).accepted == 1
+        assert webhook.inbox.process_one() == 'completed'
+        booking, = store.list()
+        assert booking['start_at'] == '2030-06-04T11:00:00'
+        counts = turn_counts(webhook)
+        assert accept(webhook, 'wamid.fresh-confirm', 'sim', reply_to=fresh).duplicates == 1
+        assert webhook.inbox.process_one() == 'empty'
+        assert turn_counts(webhook) == counts
 
 
 def test_concurrent_duplicates_create_one_job(channel):
@@ -146,8 +343,8 @@ def test_worker_restart_recovers_without_repeating_booking_or_reply(channel, mon
         if commit_before_exit:
             process_turn(*args, persist_reply=persist_reply, **kwargs)
         else:
-            def exit_after_writes(db, text):
-                persist_reply(db, text)
+            def exit_after_writes(db, text, is_proposal):
+                persist_reply(db, text, is_proposal)
                 raise Interrupted
 
             process_turn(*args, persist_reply=exit_after_writes, **kwargs)
