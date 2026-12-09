@@ -1,6 +1,9 @@
 # Current state
 
-**2026-12-08 · `feature/conversation-reliability` · Local Windows WhatsApp receptionist**
+**2026-12-09 · `feature/conversation-reliability` · Local Windows WhatsApp receptionist**
+
+- **Technical stabilization accepted** The operator reported successful manual handset revalidation. Local changes route grounded named-service prices directly and strengthen repeated afternoon regression coverage. Historical receipts rule out a 29-minute retry for the recorded 23:15 lookup. [Investigation](docs/knowledge-base/technical-stabilization.md)
+- **Maintainability and runtime context** Pure temporal parsing now has its own module. A matched salon capture fell from 10,670 to 10,424 estimated budget units. Intended-shop pilot sign-off is the next product gate. [Measurements](docs/knowledge-base/technical-stabilization.md#maintainability-and-runtime-context)
 
 - **Full offline regression** The queue reliability commit `63c17f2` passed 473 tests with 60 skips on Windows. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
 

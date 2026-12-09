@@ -41,7 +41,7 @@ Run the copy only if `docs/workspace` is absent in the target worktree. Use the 
 
 ## Continue a milestone
 
-Use [CURRENT_STATE.md](../CURRENT_STATE.md) for the current checkout and evidence. Use [ACTIVE_TASK.md](../ACTIVE_TASK.md) for the single execution contract. Select the next assignment from the [task registry](workspace/TASKS.md) using the [Project Control execution rules](workspace/00/WORKSTREAM.md#execution). The [roadmap](../ROADMAP.md) tracks product outcomes and the [knowledge base index](knowledge-base/index.md) routes to evidence and procedures.
+Follow the startup sequence in [AGENTS.md](../AGENTS.md) and the [Project Control execution rules](workspace/00/WORKSTREAM.md#execution). The [knowledge base index](knowledge-base/index.md) routes to evidence and procedures.
 
 - `Continue AtendeFlow development.`
 - `Run $atendeflow-milestone for the active task.`

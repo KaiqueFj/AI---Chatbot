@@ -241,9 +241,9 @@ def test_conversation_passes_only_bounded_context_to_one_planner_call(tmp_path, 
 
     assert len(observed) == 2
     assert observed[1][2]['history'][-1]['message'] == 'oi'
-    assert observed[1][2]['state'] == {'service': 'corte', 'day': '2030-06-04',
-                                       'pending_proposal': False, 'rescheduling': False, 'operation': 'book'}
-    # Agent constructs the provider context from an explicit allowlist, not the complete draft.
+    assert observed[1][2]['state']['service'] == 'corte'
+    assert observed[1][2]['state']['day'] == '2030-06-04'
+    # The transport applies the draft allowlist before serialization, as checked by the SDK capture.
     assert 'must-not-leak' not in repr(observed[1][2].get('business_context', {}))
 
 
@@ -309,6 +309,50 @@ def integrity_chat(tmp_path, monkeypatch):
     start = 'Quero corte amanhã às 10h com Pedro'
     plans[start] = [{'kind': 'book'}]
     return conversation, customer, plans, start
+
+
+def test_salon_price_ignores_planner_lookup_and_preserves_booking_context(tmp_path, monkeypatch):
+    from app.catalog import load_catalog
+
+    store = BookingStore(tmp_path / 'salon.db', catalog=load_catalog('examples/barbershop_profile/catalog.json'))
+    agent = Agent(store, 'ollama', whatsapp_format=True)
+    calls = []
+
+    def incorrect_planner(message, *args, **kwargs):
+        calls.append(message)
+        return TurnPlan.model_validate({'actions': [{'kind': 'appointment_lookup'}]})
+
+    monkeypatch.setattr('app.agent.parse_turn_plan', incorrect_planner)
+    state = {'service': 'corte_feminino', 'day': '2030-06-07'}
+    parsed = agent.interpret('Quanto é o corte feminino?', state=state)
+    reply = agent.apply('fictional-sender', parsed, state)
+
+    assert 'R$ 95' in reply and 'agendamentos futuros' not in reply
+    assert state['day'] == '2030-06-07' and store.list() == []
+    assert calls == []
+
+
+@pytest.mark.parametrize(('message', 'actions', 'expected'), [
+    ('Quanto custa esse?', [{'kind': 'prices', 'service': 'barba'}], ('R$ 35',)),
+    ('Quanto custa a barba, vocês abrem sábado?',
+     [{'kind': 'prices', 'service': 'barba'}, {'kind': 'business_info', 'topic': 'hours', 'weekday': 5}],
+     ('R$ 35', 'Atendemos')),
+])
+def test_price_with_context_or_another_intent_uses_planner(tmp_path, monkeypatch, message, actions, expected):
+    agent = Agent(BookingStore(tmp_path / 'prices.db'), 'ollama')
+    calls = []
+
+    def planner(text, *args, **kwargs):
+        calls.append(text)
+        return TurnPlan.model_validate({'actions': actions})
+
+    monkeypatch.setattr('app.agent.parse_turn_plan', planner)
+    draft = {'service': 'barba', 'day': '2030-06-07'}
+    reply = agent.reply('fictional-sender', message, draft)
+
+    assert calls == [message]
+    assert all(fragment in reply for fragment in expected)
+    assert draft == {'service': 'barba', 'day': '2030-06-07'}
 
 
 def test_rejected_model_date_correction_never_rearms_superseded_date(integrity_chat):
@@ -560,17 +604,18 @@ def test_effective_service_and_date_render_in_corrected_availability(integrity_c
     assert 'Pedro' in second and chat.store.list(customer) == []
 
 
-def test_afternoon_request_filters_offers_even_when_planner_omits_period(integrity_chat):
+@pytest.mark.parametrize('model_time', [{}, {'time': '09:00'}])
+def test_afternoon_request_filters_offers_even_when_planner_omits_period(integrity_chat, model_time):
     chat, customer, plans, _ = integrity_chat
     message = 'Quero agendar um corte na sexta à tarde.'
-    plans[message] = [{'kind': 'book', 'service': 'corte', 'day': '2030-06-07'}]
+    plans[message] = [{'kind': 'book', 'service': 'corte', 'day': '2030-06-07', **model_time}]
 
-    chat.reply(customer, message, 'afternoon')
-
-    with chat.store.connect() as db:
-        slots = chat.load(db, customer)['offered_slots']
-    assert slots
-    assert all('12:00' <= slot['time'] < '18:00' for slot in slots)
+    for request_id in ('afternoon', 'afternoon-repeated'):
+        chat.reply(customer, message, request_id)
+        with chat.store.connect() as db:
+            slots = chat.load(db, customer)['offered_slots']
+        assert slots
+        assert all('12:00' <= slot['time'] < '18:00' for slot in slots)
 
 
 def test_invalid_mixed_plan_keeps_all_grounded_clauses(integrity_chat):

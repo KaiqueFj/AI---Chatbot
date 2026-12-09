@@ -2,7 +2,7 @@ import json
 import os
 import re
 from collections.abc import Iterable
-from datetime import timedelta, date
+from datetime import date
 from time import perf_counter
 from typing import Literal
 
@@ -13,6 +13,9 @@ from .booking import BUSINESS, BookingError, now
 from .database import DatabaseConnection
 from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
 from .turn_plan import TurnPlan
+from .temporal import (
+    NUMERIC_TIME, TIME_PREFERENCES, WEEKDAYS, clock_fields, parse_calendar_fields, within_time_preferences,
+)
 from .business_tools import planning_business_context, resolve_turn_plan
 
 
@@ -23,7 +26,6 @@ def is_confirmation(message: str) -> bool:
     return CONFIRMATION.fullmatch(normalize(message)) is not None
 
 
-WEEKDAYS = ('segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado', 'domingo')
 BUSINESS_INFO_QUESTION = re.compile(
     r'(?:'
     r'qual (?:e )?(?:o )?horario de funcionamento'
@@ -71,39 +73,11 @@ NEXT_APPOINTMENT_QUERY = re.compile(
 WHATSAPP_GREETING = 'Olá! Vou cuidar do seu atendimento. Como posso ajudar hoje?'
 DISPLAY_WEEKDAYS = ('segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo')
 
-SPOKEN_HOURS = {
-    'uma': 1, 'duas': 2, 'tres': 3, 'quatro': 4, 'cinco': 5, 'seis': 6,
-    'sete': 7, 'oito': 8, 'nove': 9, 'dez': 10, 'onze': 11, 'doze': 12,
-    'treze': 13, 'quatorze': 14, 'catorze': 14, 'quinze': 15,
-    'dezesseis': 16, 'dezessete': 17, 'dezoito': 18, 'dezenove': 19, 'vinte': 20,
-}
-SPOKEN_MINUTES = {'meia': 30, 'quinze': 15, 'quarenta e cinco': 45}
-SPOKEN_TIME = re.compile(
-    r'(?:^|\b(?:as|das|pelas|depois|dps|apos)\s+)'
-    rf'(?P<hour>{"|".join(SPOKEN_HOURS)})\b'
-    r'(?: horas?)?'
-    rf'(?: e (?P<minute>{"|".join(SPOKEN_MINUTES)})\b)?'
-    r'(?! e\b)(?: (?:da|de) (?P<period>manha|tarde|noite|madrugada)\b)?'
-)
-
-
-NUMERIC_TIME = re.compile(
-    r'\b(?P<hour>[01]?\d|2[0-3])(?:[:h](?P<minute>[0-5]\d)|h)\b'
-    r'(?: (?:da|de) (?P<period>manha|tarde|noite|madrugada)\b)?'
-)
-LOWER_TIME = re.compile(r'\b(depois|dps|apos|a partir)(?: das| as| de)?\s*$')
-UPPER_TIME = re.compile(r'\b(antes|ate)(?: das| as| de)?\s*$')
-EXCLUDED_TIME = re.compile(r'\b(?:menos|exceto|nao (?:quero|pode ser))(?: as| pelas)?\s*$')
-TIME_PREFERENCES = ('after', 'after_exclusive', 'before', 'before_inclusive', 'excluded_time')
 BOOKING_TIME_FIELDS = ('day', 'time', *TIME_PREFERENCES)
 BOOKING_FIELDS = ('service', 'professional', *BOOKING_TIME_FIELDS)
 PROPOSAL_SLOT_FIELDS = ('service', 'day', 'professional', 'time')
 APPOINTMENT_SNAPSHOT_FIELDS = ('id', 'service', 'start_at', 'end_at', 'professional', 'price')
 BOOKING_CLARIFICATIONS = ('ambiguous_service', 'ambiguous_day', 'ambiguous_time')
-UNRESOLVED_CLOCK = re.compile(
-    r'\b(?:entre|antes|ate|depois|dps|apos|a partir|menos|exceto)(?: das| as| de)?\s+'
-    rf'(?:\d{{1,2}}h?|{"|".join(SPOKEN_HOURS)})\b'
-)
 ORDINALS = {
     'primeiro': 1, 'primeira': 1, 'segundo': 2, 'segunda': 2, 'terceiro': 3, 'terceira': 3,
     'quarto': 4, 'quarta': 4, 'quinto': 5, 'quinta': 5, 'sexto': 6, 'sexta': 6,
@@ -117,6 +91,14 @@ QUESTION_SPLIT = re.compile(
     r'(?:voces? |vcs? |a barbearia )?(?:abrem?|funcionam?|fecham?))\b)'
 )
 PRICE_QUESTION = re.compile(r'\b(?:preco|precos|quanto|qnt|valor|valores)\b')
+NAMED_PRICE_QUESTION = re.compile(
+    r'(?:quanto (?:e|custa|fica)|qual (?:e )?(?:o )?(?:preco|valor)|(?:preco|valor)) '
+    r'(?:(?:o|a|do|da|de) )?(.+)',
+)
+PRICE_REFERENCE = re.compile(
+    r'(?:esse|essa|este|esta|aquele|aquela|ele|ela|isso|desse|dessa|deste|desta|'
+    r'daquele|daquela|dele|dela|disso)(?: (?:servico|corte))?',
+)
 DURATION_QUESTION = re.compile(r'\b(?:duracao|(?:quanto |qnt )?(?:tempo )?(?:dura|demora|leva))\b')
 BOOKING_CORRECTION = re.compile(r'\b(?:na (?:verdade|vdd)|prefiro|em vez de|esquece|trocar|mudar)\b')
 NEW_BOOKING = re.compile(r'^(?:(?:eu )?(?:quero|queria|preciso|gostaria de|pode|poderia|vamos) )?'
@@ -200,126 +182,8 @@ def _offered_slots(value: object) -> list[dict[str, str]]:
     return value
 
 
-def _clock_value(match: re.Match[str], *, spoken: bool = False) -> str | None:
-    if spoken:
-        hour, minute = SPOKEN_HOURS[match['hour']], SPOKEN_MINUTES.get(match['minute'], 0)
-    else:
-        hour, minute = int(match['hour']), int(match['minute'] or 0)
-    period = match['period']
-    if ((spoken and hour <= 12 and not period) or (hour >= 12 and period == 'manha')
-            or (hour > 12 and period == 'madrugada')):
-        return None
-    if hour == 12 and period in ('noite', 'madrugada'):
-        hour = 0
-    elif hour < 12 and period in ('tarde', 'noite'):
-        hour += 12
-    return f'{hour:02}:{minute:02}'
-
-
-def clock_fields(message: str, professionals: tuple[str, ...] = ()) -> dict[str, str | bool]:
-    # Transcriptions can spell out the hour unit. Require an explicit clock marker to avoid matching durations.
-    message = re.sub(r'(?<=\bas )(\d{1,2}) horas?\b(?! e )', r'\1h', message)
-    numeric = list(NUMERIC_TIME.finditer(message))
-    spoken = SPOKEN_TIME.search(message) if not numeric else None
-    if spoken and spoken.start('hour') == 0:
-        names = '|'.join(re.escape(normalize(name)) for name in professionals)
-        if not re.fullmatch(rf'(?: com (?:{names}))?[.!? ]*', message[spoken.end():]):
-            spoken = None
-
-    if not numeric and spoken is None:
-        if re.fullmatch(r'\d{1,2}', message) and int(message) < 24:
-            return {'time': f'{int(message):02}:00'}
-        if UNRESOLVED_CLOCK.search(message):
-            return {'ambiguous_time': True}
-        periods = set(re.findall(r'\b(?:a|de|da|pela) (manha|tarde|noite)\b', message))
-        if len(periods) > 1 or re.search(r'\b(?:nao|menos|exceto) (?:a|de|da|pela) (?:manha|tarde|noite)\b', message):
-            return {'ambiguous_time': True}
-        if periods == {'manha'}:
-            return {'before': '12:00'}
-        if periods == {'tarde'}:
-            return {'after': '12:00', 'before': '18:00'}
-        if periods == {'noite'}:
-            return {'after': '18:00'}
-        return {}
-
-    matches = numeric if numeric else [spoken]
-    constraints: dict[str, str | bool] = {}
-    previous_end = 0
-    for match in matches:
-        value = _clock_value(match, spoken=spoken is not None)
-        if value is None:
-            return {'ambiguous_time': True}
-        prefix = message[previous_end:match.start('hour')]
-        previous_end = match.end()
-        if EXCLUDED_TIME.search(prefix):
-            field = 'excluded_time'
-        elif lower := LOWER_TIME.search(prefix):
-            field = 'after'
-            constraints['after_exclusive'] = lower[1] != 'a partir'
-        elif upper := UPPER_TIME.search(prefix):
-            field = 'before'
-            constraints['before_inclusive'] = upper[1] == 'ate'
-        elif re.search(r'\bentre\s*$', prefix):
-            field = 'after'
-            constraints['after_exclusive'] = False
-        elif 'after' in constraints and re.fullmatch(r'\s+e\s+', prefix) and re.search(
-            r'\bentre\s*$', message[:matches[0].start('hour')]
-        ):
-            field = 'before'
-            constraints['before_inclusive'] = True
-        else:
-            field = 'time'
-        if field in constraints:
-            return {'ambiguous_time': True}
-        constraints[field] = value
-
-    lower, upper = constraints.get('after'), constraints.get('before')
-    incomplete_range = re.search(r'\bentre\s*$', message[:matches[0].start('hour')]) and not upper
-    if (incomplete_range or (lower and upper and lower >= upper)
-            or ('time' in constraints and any(key in constraints for key in TIME_PREFERENCES))):
-        return {'ambiguous_time': True}
-    return constraints
-
-
-def _within_time_preferences(clock: str, state: dict) -> bool:
-    minimum, maximum = state.get('after'), state.get('before')
-    return (
-        (not minimum or clock > minimum or (clock == minimum and not state.get('after_exclusive')))
-        and (not maximum or clock < maximum or (clock == maximum and state.get('before_inclusive')))
-        and clock != state.get('excluded_time')
-    )
-
-
 def calendar_fields(message: str) -> dict[str, str | bool]:
-    references = list(re.finditer(
-        rf'\b(?:depois de amanha|amanha|hoje|hj|{"|".join(WEEKDAYS)})\b'
-        r'|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}/\d{1,2}(?:/\d{4})?\b',
-        message,
-    ))
-    if not references:
-        return {}
-    match = references[0]
-    if len(references) > 1 or re.search(r'\bnao (?:quero |pode ser )?$', message[:match.start()]):
-        return {'ambiguous_day': True}
-
-    value = match[0]
-    today = now().date()
-    offsets = {'hoje': 0, 'hj': 0, 'amanha': 1, 'depois de amanha': 2}
-    if value in offsets:
-        return {'day': (today + timedelta(days=offsets[value])).isoformat()}
-    if value in WEEKDAYS:
-        offset = (WEEKDAYS.index(value) - today.weekday()) % 7
-        if offset == 0 and re.search(r'\bproxim[oa]\b', message):
-            offset = 7
-        return {'day': (today + timedelta(days=offset)).isoformat()}
-
-    if '/' not in value:
-        return {'day': value}
-    day, month, *year = map(int, value.split('/'))
-    try:
-        return {'day': date(year[0] if year else today.year, month, day).isoformat()}
-    except ValueError:
-        return {'day': 'invalid'}
+    return parse_calendar_fields(message, now().date())
 
 
 def appointment_reference(message: str) -> int | None:
@@ -621,13 +485,12 @@ def parse_turn_plan(
             'greeting: saudação, catalog: serviços, prices: preços, business_info: horário/endereço, '
             'appointment_lookup: só consulta afirmativa de reservas, availability: vagas, book: proposta. '
             'Ajuste: uma ação book/availability, só campos alterados. reschedule: appointment_day original, day destino. '
-            'Mapeie serviços cadastrados. Datas ISO e horas HH:MM. Omita argumentos ausentes. '
+            'Mapeie serviços cadastrados. Omita argumentos ausentes. '
             'time: hora exata. after/before: limites expressos. offered_slots: pares [hora, profissional] na data day. '
             'Opção pedida: follow_up=ordinal e ordinal desde 1. '
             'Na dúvida use clarify. Contexto e histórico não autorizam consulta ou confirmação. '
             'Exemplos: {"actions":[{"kind":"prices","service":"corte"},'
             '{"kind":"business_info","topic":"hours","weekday":6}]}. '
-            '{"actions":[{"kind":"book","service":"barba"}]}.'
         )
         strict = mode == 'openai'
         if strict:
@@ -939,6 +802,7 @@ class Agent:
             if missing_change:
                 rejection['missing_change'] = missing_change
             grounded_facts = []
+            contextual_price = False
             fully_grounded = bool(clauses)
             for clause in clauses:
                 fact = self._business_fact(clause)
@@ -950,6 +814,17 @@ class Agent:
                     grounded_facts.append(fact)
             if fully_grounded:
                 recovery = {'intent': 'info', 'actions': grounded_facts}
+                if len(clauses) == 1 and grounded_facts[0].get('topic') == 'prices':
+                    service = catalog.services.get(grounded_facts[0].get('service'))
+                    price_question = NAMED_PRICE_QUESTION.fullmatch(clauses[0])
+                    if service and price_question and catalog.service_key(price_question[1]) in {
+                        catalog.service_key(label) for label in (service.name, *service.aliases)
+                    }:
+                        telemetry.bypass('deterministic')
+                        telemetry.intent_result('info', 'deterministic')
+                        return recovery
+                    contextual_price = bool(price_question and PRICE_REFERENCE.fullmatch(price_question[1]))
+                    fully_grounded = service is None and not contextual_price
             elif missing_change:
                 recovery = rejection
             elif explicit_lookup:
@@ -964,7 +839,7 @@ class Agent:
                 recovery = rejection
             try:
                 business_context = planning_business_context(catalog, self.store.schedule)
-                plan = parse_turn_plan(message, self.mode, history=history, state=planning_state_summary(state),
+                plan = parse_turn_plan(message, self.mode, history=history, state=state,
                                        business_context=business_context)
             except ValidationError:
                 telemetry.intent_result('unknown', 'invalid_plan')
@@ -975,6 +850,10 @@ class Agent:
             if missing_change:
                 return rejection
             resolved = resolve_turn_plan(plan, catalog)
+            if contextual_price:
+                prices = [action for action in resolved.get('actions', [])
+                          if action['intent'] == 'info' and action.get('topic') == 'prices']
+                return {'intent': 'info', 'actions': prices} if prices else recovery
             if explicit_lookup:
                 return {'intent': 'list'}
             if direct['intent'] in {'reschedule', 'cancel'}:
@@ -1502,7 +1381,7 @@ class Agent:
         except BookingError as exc:
             state.pop('day', None)
             return str(exc) + ' Para qual data você quer consultar?'
-        slots = [slot for slot in slots if _within_time_preferences(slot['time'], state)]
+        slots = [slot for slot in slots if within_time_preferences(slot['time'], state)]
         if moving and state['day'] == moving['start_at'][:10]:
             slots = [slot for slot in slots if (slot['time'], slot['professional']) !=
                      (moving['start_at'][11:16], catalog.professional(moving['professional']))]

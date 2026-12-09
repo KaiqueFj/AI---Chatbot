@@ -1,7 +1,9 @@
 # Active task
 
-**PC WhatsApp queue reliability · Complete locally · December 8, 2026**
+**Temporal parsing and planner context · December 9, 2026**
 
-Completed `pc-whatsapp-outbound-backlog` and `pc-whatsapp-held-scope` on `feature/conversation-reliability`. The private operations view reports outbound backlog count and age, and the legacy held-reply route scopes its count and list to the configured number. The local regression passed 21 tests with nine opt-in skips.
+Scope is one bounded local pass on `feature/conversation-reliability`, following accepted stabilization and operator handset revalidation. Extract pure temporal parsing with existing behavior, measure planner requests against the same salon profile, reduce duplicate context, and verify that informational shortcuts preserve drafts and mixed requests. Preserve staging configuration and the legacy classifier. Verification uses controlled outputs and the offline suite. No commits, pushes, cloud changes, paid inference or live Meta sends.
 
-[Task registry](docs/workspace/TASKS.md) · [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
+[Task registry](docs/workspace/TASKS.md) · [Measurements and verification](docs/knowledge-base/technical-stabilization.md#maintainability-and-runtime-context)
+
+Complete locally. The final offline suite passed 481 tests. Intended-shop pilot sign-off is the next assignment.

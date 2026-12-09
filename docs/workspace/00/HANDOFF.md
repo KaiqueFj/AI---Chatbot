@@ -1,10 +1,14 @@
 # 00 - Handoff
 
+## Technical stabilization
+
+The December 8 investigation correlated handset symptoms against read-only staging receipts and delivery metadata. The operator accepted stabilization and reported successful handset revalidation. The follow-on pass extracted temporal parsing, narrowed the named-price shortcut and reduced the salon request estimate by 246 units. Intended-shop sign-off is next. [Incident evidence and maintainability results](../../knowledge-base/technical-stabilization.md)
+
 ## PC WhatsApp provider
 
 The operator verified the next-appointment lookup on the test handset. Fixed two rescheduling phrases from the handset rehearsal: the explicit appointment number with a destination in one turn and a standalone destination after selecting the booking. The TurnPlan suite passed 46 tests with one skip, including both sequences, confirmation and duplicate replay. Reloaded the PC WhatsApp worker with the existing callback. On December 8, the handset confirmed the move with the same booking ID, showed the rescheduled booking in the cancellation proposal, accepted the Confirmar button, and returned no future confirmed bookings on the final lookup. These results come from the handset transcript. Replay evidence is from the local regression.
 
-The operator confirmed an afternoon booking on the Meta test handset. The next-appointment question then received a clarification. The exact standalone query now uses the existing sender-scoped lookup and returns only the earliest future confirmed appointment. Four focused lookup and disclosure regressions passed. The PC worker was reloaded. Handset lookup, rescheduling and cancellation remain to be verified.
+The initial next-appointment question received a clarification. The exact standalone query now uses the existing sender-scoped lookup and returns only the earliest future confirmed appointment. Four focused lookup and disclosure regressions passed before the handset verification above.
 
 December 8, 2026. The PC WhatsApp worker now uses local Ollama with `qwen2.5:3b`. The existing callback and staging database were kept. The planner allows 12,000 request bytes for Ollama and retains the 6,000-byte hosted limit. The worker startup and local listener were verified. `tests/test_turn_plan.py` passed 42 tests with one skip.
 
@@ -47,7 +51,7 @@ The private handoff queue can pause a WhatsApp conversation and explicitly resum
 
 On December 8, 2026, the [fictional shop recovery rehearsal](../../PILOT_ONBOARDING.md#fictional-shop-recovery-results) restored one confirmed booking and the operator pause from disposable SQLite. Signed replay was deduplicated and automation replied once to a fresh price question after resume. The WhatsApp, business-profile and FAQ suite passed 144 tests and skipped 24.
 
-The [test-phone regression passed](../01/HANDOFF.md#live-handset-follow-up), including operator pause and resume. Hosted staging recovery and intended shop approval of policies, access, coverage and retention remain release gates. Use mock shop policy for the staging rehearsal. Use the Windows PC and disposable loopback PostgreSQL. Keep Supabase and the existing Meta callback unchanged. Keep the exact callback recorded in the active contract. Its Cloudflare Quick Tunnel was stopped. Any migration to a stable hostname requires separate user authorization and a coordinated Meta update. See the [registry](../TASKS.md).
+The [test-phone regression passed](../01/HANDOFF.md#live-handset-follow-up), including operator pause and resume. Hosted staging recovery and intended shop approval of policies, access, coverage and retention remain release gates. Use mock shop policy for the staging rehearsal. Use the Windows PC and disposable loopback PostgreSQL. Keep Supabase and the existing Meta callback unchanged. The original callback and its tunnel history are recorded in the [ingress handoff](../04/HANDOFF.md). Any migration to a stable hostname requires separate user authorization and a coordinated Meta update. See the [registry](../TASKS.md).
 
 PC staging preflight passed both operator takeover cases on disposable SQLite and loopback PostgreSQL 17 (2 passed, 16 deselected). The temporary PostgreSQL container was removed. The PostgreSQL transfer and rehearsal suites passed all 8 tests on a separate disposable loopback PostgreSQL 17 instance. The container was removed. The full recovery sequence with public ingress and signed Meta delivery remains blocked by the fixed callback.
 

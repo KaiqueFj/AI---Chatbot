@@ -10,7 +10,7 @@ AtendeFlow started with barbershops. The same engine already runs a [martial art
 - **Business dashboard** shows the weekly agenda, confirmed and canceled appointments, and the value of confirmed bookings. Staff can review and close handoff requests. The private dashboard also shows WhatsApp replies held after a permanent delivery failure.
 - **Local WhatsApp rehearsal** exercises signed incoming messages and outgoing text replies with a simulated Meta API. It verifies that an appointment appears in the dashboard, a repeated event creates only one booking, and temporary send failures retry.
 
-The browser MVP is usable locally today. The WhatsApp service is ready for a controlled rehearsal. Live use still requires a Meta test number, a public HTTPS webhook, confirmation that replies reach the phone, and a pilot with a single business. [WhatsApp rehearsal](docs/LOCAL_DEVELOPMENT.md#test-the-webhook-and-background-worker-together) · [Pilot plan](docs/PILOT_ONBOARDING.md)
+The browser MVP is usable locally. The Windows staging rehearsal verified delivery to the Meta test phone and the salon booking lifecycle. See the project checkpoint for current verification and blockers. [Current state](CURRENT_STATE.md) · [Pilot approval](docs/PILOT_ONBOARDING.md#intended-shop-sign-off)
 
 ## Configure a business
 
@@ -18,7 +18,7 @@ The browser MVP is usable locally today. The WhatsApp service is ready for a con
 2. Edit `schedule.json` to set opening days, hours, and the booking interval.
 3. Set `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` in `.env`, then restart the app. Test with fictional bookings in the browser before connecting a WhatsApp number.
 
-Start from the [Ponto Certo barbershop catalog](examples/barbershop_profile/catalog.json) or the [Academia Horizonte gym catalog](examples/martial_arts_gym/catalog.json). The [configuration guide](docs/CONFIGURATION.md) explains schedules, database options, and administrative access.
+Start from the [Studio John Moraes salon catalog](examples/barbershop_profile/catalog.json) or the [Academia Horizonte gym catalog](examples/martial_arts_gym/catalog.json). The [configuration guide](docs/CONFIGURATION.md) explains schedules, database options, and administrative access.
 
 ## Keep track of bookings and sales
 

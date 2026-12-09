@@ -7,8 +7,11 @@ from .turn_plan import TurnPlan
 
 def planning_business_context(catalog: Catalog, schedule: ScheduleSettings) -> dict:
     return {
-        'services': [{'id': key, 'name': service.name, 'aliases': service.aliases}
-                     for key, service in catalog.services.items()],
+        'services': [
+            {'id': key, 'name': service.name,
+             'aliases': tuple(dict.fromkeys(alias for alias in service.aliases if alias not in (key, service.name)))}
+            for key, service in catalog.services.items()
+        ],
         'professionals': catalog.professionals,
         'opening_hours': schedule.hours,
         'open_weekdays': schedule.weekdays,

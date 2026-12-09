@@ -1,7 +1,7 @@
 ---
 status: current
 category: index
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 ---
 
 # AtendeFlow engineering knowledge base
@@ -15,6 +15,7 @@ Open the repository as an Obsidian vault or browse these notes in GitHub. Use th
 | Design rationale and consequences | [Architecture decision records](decisions/index.md) |
 | Model benchmarks, semantic evaluation, and evidence limits | [AI evaluation](ai-evaluation.md) |
 | Known issues and production gates | [Known issues and pilot blockers](pilot-blockers.md) |
+| December WhatsApp incidents and repository health | [Technical stabilization](technical-stabilization.md) |
 | Test selection and acceptance criteria | [Testing and acceptance](testing.md) |
 | Local operations, incident recovery, and pilot rehearsal | [Operational runbooks](runbooks.md) |
 | Priorities and feature checklist | [Product roadmap and backlog](../../ROADMAP.md) |
