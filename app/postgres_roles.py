@@ -16,6 +16,7 @@ MIN_PASSWORD_LENGTH = 12
 TABLE_PRIVILEGES = {
     'schema_migrations': 'SELECT',
     'appointments': 'SELECT, INSERT, UPDATE',
+    'business_profile': 'SELECT, INSERT, UPDATE',
     'chat_drafts': 'SELECT, INSERT, UPDATE, DELETE',
     'chat_receipts': 'SELECT, INSERT',
     'handoff_requests': 'SELECT, INSERT, UPDATE',

@@ -5,7 +5,7 @@ from psycopg import Connection, Cursor, sql
 from psycopg.pq import TransactionStatus
 from psycopg.rows import tuple_row
 
-from .import_sqlite import TABLES, TEXT_KEYS, WHATSAPP_TABLE_VERSIONS, source_columns
+from .import_sqlite import TABLES, TEXT_KEYS, TABLE_VERSIONS, source_columns
 from .postgres_migrations import MIGRATIONS
 
 
@@ -25,7 +25,7 @@ def _check_schema(cursor: Cursor, schema: str, *, allow_older: bool = False) -> 
         return len(versions)
     version = len(versions)
     if allow_older and 0 < version < len(MIGRATIONS) and versions == [(v,) for v in range(1, version + 1)]:
-        for table, introduced in WHATSAPP_TABLE_VERSIONS.items():
+        for table, introduced in TABLE_VERSIONS.items():
             present, = cursor.execute('SELECT to_regclass(%s)', (f'{schema}.{table}',)).fetchone()
             if (present is not None) != (introduced <= version):
                 break
@@ -70,7 +70,7 @@ def _copy_table(
     if target_count != source_count or expected.digest() != actual.digest():
         raise TransferRejected(f'The destination did not match the source for {table}.')
 
-    if TABLES[table][0] == 'id' and target_count:
+    if TABLES[table][0] == 'id' and table != 'business_profile' and target_count:
         latest, = target.execute(sql.SQL('SELECT max(id) FROM {}').format(target_name)).fetchone()
         target.execute(sql.SQL('ALTER TABLE {} ALTER COLUMN id RESTART WITH {}').format(
             target_name, sql.Literal(max(1, latest + 1)),
@@ -113,7 +113,7 @@ def copy_schema_rows(
                     raise TransferRejected('The destination rehearsal schema must be empty.')
 
             for table in TABLES:
-                if WHATSAPP_TABLE_VERSIONS.get(table, 1) > source_version:
+                if TABLE_VERSIONS.get(table, 1) > source_version:
                     counts[table] = 0
                 else:
                     counts[table] = _copy_table(

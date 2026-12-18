@@ -61,7 +61,7 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
 
     assert import_sqlite(source, dsn, schema=schema) == {
         'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1, 'handoff_requests': 1, 'chat_history': 4,
-        'whatsapp_outbox': 1, 'whatsapp_inbox': 1, 'whatsapp_delivery_attempts': 1,
+        'whatsapp_outbox': 1, 'whatsapp_inbox': 1, 'whatsapp_delivery_attempts': 1, 'business_profile': 0,
     }
     assert all(result.identical for result in verify_sqlite(source, dsn, schema=schema).values())
     assert source.read_bytes() == original_bytes
@@ -143,7 +143,7 @@ def test_import_reads_legacy_appointments_only_database(postgres, tmp_path):
 
     counts = import_sqlite(source, dsn, schema=schema)
     assert counts == {'appointments': 1, 'chat_drafts': 0, 'chat_receipts': 0, 'handoff_requests': 0,
-                      'chat_history': 0, 'whatsapp_outbox': 0, 'whatsapp_inbox': 0, 'whatsapp_delivery_attempts': 0}
+                      'chat_history': 0, 'whatsapp_outbox': 0, 'whatsapp_inbox': 0, 'whatsapp_delivery_attempts': 0, 'business_profile': 0}
     store = BookingStore(postgres_dsn=dsn, postgres_schema=schema)
     assert store.list()[0]['id'] == 41
     assert store.list()[0]['status'] == 'cancelled'
@@ -208,3 +208,20 @@ def test_import_accepts_v1_source_with_empty_outbox(postgres, tmp_path):
 
     assert import_sqlite(source, dsn, schema=schema)['whatsapp_outbox'] == 0
     assert verify_sqlite(source, dsn, schema=schema)['whatsapp_outbox'].identical
+
+
+def test_import_preserves_saved_business_profile(postgres, tmp_path):
+    from app.business_profile import BusinessProfile, read_profile
+    from app.import_sqlite import import_sqlite, verify_sqlite
+
+    _, schema, dsn = postgres
+    source = tmp_path / 'profile.db'
+    store = BookingStore(source)
+    profile = BusinessProfile(catalog=store.catalog, schedule=store.schedule)
+    with store.connect(write=True) as db:
+        db.execute("INSERT INTO business_profile (id, revision, profile) VALUES (1, 3, ?)",
+                   (profile.model_dump_json(),))
+    assert import_sqlite(source, dsn, schema=schema)['business_profile'] == 1
+    assert verify_sqlite(source, dsn, schema=schema)['business_profile'].identical
+    with BookingStore(postgres_dsn=dsn, postgres_schema=schema).connect() as db:
+        assert read_profile(db, profile) == (3, profile)

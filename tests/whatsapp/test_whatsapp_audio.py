@@ -7,9 +7,9 @@ import pytest
 
 from app.whatsapp_audio import MAX_AUDIO_BYTES, AudioUnavailable, MetaVoiceTranscriber
 from app.whatsapp_runtime import WhatsAppSettings, create_whatsapp_service
-from test_whatsapp_runtime import local_client, recorded_submission, wait_until
-from test_whatsapp_webhook import (
-    APP_SECRET, IDENTITY_KEY, PHONE_NUMBER_ID, VERIFY_TOKEN, encode, make_webhook, notification, signed, text_message,
+from .support import (
+    APP_SECRET, IDENTITY_KEY, PHONE_NUMBER_ID, VERIFY_TOKEN, encode, make_webhook, notification,
+    recorded_submission, signed, text_message, wait_until,
 )
 
 
@@ -29,7 +29,7 @@ def service_settings():
     return WhatsAppSettings(PHONE_NUMBER_ID, 'v27.0', APP_SECRET, 'test-access-token', VERIFY_TOKEN, IDENTITY_KEY)
 
 
-def test_runtime_transcribes_audio_after_enqueue_and_requires_text_or_button_to_confirm(tmp_path, monkeypatch):
+def test_runtime_transcribes_audio_after_enqueue_and_requires_text_or_button_to_confirm(tmp_path, monkeypatch, local_client):
     webhook, store = make_webhook(tmp_path / 'voice.db', monkeypatch)
     transcript = iter(('Quero marcar um corte de cabelo amanhã às 10 horas com o Pedro.', 'sim'))
     requests, replies = [], []

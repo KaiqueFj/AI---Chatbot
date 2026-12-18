@@ -1,4 +1,3 @@
-import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -8,6 +7,7 @@ from time import perf_counter
 from zoneinfo import ZoneInfo
 
 from . import telemetry
+from .business_profile import profile_revision
 from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
 from .database import DatabaseConnection, POSTGRES_SCHEMA, PostgresDatabase
 from .migrations import migrate
@@ -60,6 +60,7 @@ class BookingStore:
         if (path is None) == (postgres_dsn is None):
             raise ValueError('Configure exactly one database backend.')
         self.catalog = catalog
+        self.business_profile_revision: int | None = None
         self.schedule = schedule if schedule is not None else ScheduleSettings()
         self.path = str(path) if path is not None else None
         self.postgres = PostgresDatabase(postgres_dsn, postgres_schema) if postgres_dsn is not None else None
@@ -100,6 +101,10 @@ class BookingStore:
         if entry is None:
             raise BookingError('Serviço inválido.')
         return entry.terms()
+
+    def _require_current_profile(self, db: DatabaseConnection) -> None:
+        if self.business_profile_revision is not None and profile_revision(db) != self.business_profile_revision:
+            raise BookingError('O estabelecimento está atualizando o atendimento. Tente novamente em instantes.')
 
     def _professional(self, name: str) -> str:
         professional = self.catalog.professional(name)
@@ -208,6 +213,7 @@ class BookingStore:
             professional = self._professional(professional)
             start, end = self._validate_slot(day, hour, timedelta(minutes=terms.minutes))
             with self.connect(write=True, db=db) as db:
+                self._require_current_profile(db)
                 self._check_overlap(db, customer_id, service, professional, start, end)
                 row = db.execute(
                     """
@@ -238,6 +244,7 @@ class BookingStore:
         *, original_start: str, original_professional: str, db: DatabaseConnection | None = None,
     ) -> dict:
         with _measure_booking('reschedule'), self.connect(write=True, db=db) as connection:
+            self._require_current_profile(connection)
             appointment = self.future_appointment(customer_id, appointment_id, db=connection)
             if (appointment is None or appointment['start_at'] != original_start
                     or appointment['professional'] != original_professional):

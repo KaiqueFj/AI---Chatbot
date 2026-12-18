@@ -7,67 +7,16 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
 from app.main import create_app
 from app.telemetry import Telemetry, whatsapp_inbound_health
 from app.whatsapp_http import create_whatsapp_rehearsal_app
 from app.whatsapp_inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
 from app.whatsapp_outbox import WhatsAppOutbox
 from app.whatsapp_sender import MetaWhatsAppSender
-from app.whatsapp_webhook import WhatsAppWebhook
-from test_whatsapp_webhook import (
-    acknowledge_proposal,
-    APP_SECRET,
-    IDENTITY_KEY,
-    PHONE_NUMBER_ID,
-    VERIFY_TOKEN,
-    encode,
-    notification,
-    signed,
-    text_message,
+from .support import (
+    PHONE_NUMBER_ID, accept, acknowledge_proposal, encode, inbox_rows, notification,
+    open_channel, signed, text_message, turn_counts,
 )
-
-
-def open_channel(**database):
-    store = BookingStore(**database)
-    return WhatsAppWebhook(
-        ConversationStore(store, Agent(store, 'demo')), app_secret=APP_SECRET,
-        verify_token=VERIFY_TOKEN, phone_number_id=PHONE_NUMBER_ID, identity_key=IDENTITY_KEY,
-    )
-
-
-@pytest.fixture(params=['sqlite', 'postgres'])
-def channel(request, tmp_path, monkeypatch):
-    monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
-    if request.param == 'sqlite':
-        config = {'path': tmp_path / 'inbox.db'}
-    else:
-        _, schema, dsn = request.getfixturevalue('postgres_runtime')
-        config = {'postgres_dsn': dsn, 'postgres_schema': schema}
-
-    def start():
-        return open_channel(**config)
-
-    return start
-
-
-def accept(webhook, message_id, message, sender='BR.inbound-a', **metadata):
-    body = encode(notification(text_message(message_id, message, user_id=sender, **metadata)))
-    return webhook.receive(body, signed(body))
-
-
-def inbox_rows(webhook):
-    with webhook.inbox.store.connect() as db:
-        return [dict(row) for row in db.execute('SELECT * FROM whatsapp_inbox ORDER BY id')]
-
-
-def turn_counts(webhook):
-    with webhook.inbox.store.connect() as db:
-        return tuple(db.execute(f'SELECT COUNT(*) AS total FROM {table}').fetchone()['total']
-                     for table in ('appointments', 'chat_receipts', 'whatsapp_outbox'))
 
 
 def test_interactive_confirmation_tracks_current_proposal_and_replays_safely(channel):

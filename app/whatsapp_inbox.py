@@ -14,8 +14,8 @@ from .conversation import ChatConflict, ConversationStore
 from .database import DatabaseConnection, try_file_slot
 from .handoff import HandoffStore
 from .whatsapp_audio import MAX_VOICE_TEXT, AudioUnavailable
-from .whatsapp_outbox import SERVICE_WINDOW_SECONDS, RecipientKind, WhatsAppOutbox
-
+from .whatsapp_outbox import (SERVICE_WINDOW_SECONDS, RecipientKind,
+                              WhatsAppOutbox)
 
 WORKER_SLOTS = (0, 1)
 MAX_ATTEMPTS = 4

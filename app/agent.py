@@ -1,12 +1,15 @@
-import json
-import os
 import re
 from collections.abc import Iterable
 from datetime import date
-from time import perf_counter
-from typing import Literal
 
-from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator
+from pydantic import ValidationError
+
+# Keep the existing agent imports available to benchmarks and callers.
+from .ai_provider import (
+    IntentClassification, ParsedIntent, OLLAMA_PLANNER_INPUT_LIMIT, PLANNER_INPUT_LIMIT,
+    PLANNER_FRAMING_RESERVE as PLANNER_FRAMING_RESERVE, complete, fit_planner_history,
+    planner_input_bound as planner_input_bound,
+)
 from . import telemetry
 from .handoff import REQUEST as HANDOFF_REQUEST
 from .booking import BUSINESS, BookingError, now
@@ -35,6 +38,20 @@ BUSINESS_INFO_QUESTION = re.compile(
     rf'|(?:voces? |vcs? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
     rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
     r')[.!? ]*'
+)
+ADDRESS_QUESTION = re.compile(
+    r'(?:(?:qual (?:e )?|(?:quero|queria|gostaria de) saber |'
+    r'(?:(?:pode|poderia) )?(?:me )?(?:passa|manda|envia|informa)r? )?'
+    r'(?:(?:o |a )?(?:endere?co|localizacao|cep))(?: (?:dai|de voces|do local|do salao|da loja))?'
+    r'|(?:onde (?:e que )?|em (?:que|qual) bairro )(?:voces? )?'
+    r'(?:(?:es)?tao localizad[oa]s|ficam?(?: (?:o |a )?(?:studio|salao|loja|clinica|barbearia)(?: de voces)?)?)'
+    r'|voces? ficam? onde'
+    r'|como (?:chego|(?:posso |faco (?:pra|para) )?chegar)'
+    r'(?: (?:ate voces|ai|no salao|no studio|na loja|na clinica|na barbearia)))'
+)
+STREET_QUESTION = re.compile(r'(?:(?:me )?(?:diz|fala) )?(?:em )?(?:que|qual) rua (?:eu )?(?:encontro voces|voces ficam)')
+NAMED_DURATION_QUESTION = re.compile(
+    r'(?:qual (?:e )?a duracao (?:de|do|da)|quanto tempo (?:dura|demora|leva)) (.+)',
 )
 UNKNOWN_POLICY_QUESTIONS = (
     (re.compile(r'(?:tem|ha|existe|voces cobram) (?:alguma )?(?:taxa|multa) '
@@ -318,58 +335,9 @@ def _appointment_snapshot(appointment: dict) -> dict:
     return {key: appointment[key] for key in APPOINTMENT_SNAPSHOT_FIELDS}
 
 
-class IntentClassification(BaseModel):
-    intent: Literal['book', 'info', 'confirm', 'reset', 'cancel', 'list', 'handoff', 'unknown']
-    service: Literal['corte', 'barba', 'combo'] | None = None
-
-
-class ParsedIntent(IntentClassification):
-    day: str | None = Field(default=None, pattern=r'^\d{4}-\d{2}-\d{2}$')
-    professional: Literal['Lucas', 'Pedro'] | None = None
-    time: str | None = Field(default=None, pattern=r'^(?:[01]\d|2[0-3]):[0-5]\d$')
-    after: str | None = Field(default=None, pattern=r'^(?:[01]\d|2[0-3]):[0-5]\d$')
-    appointment_id: StrictInt | None = Field(default=None, gt=0, le=2**63-1)
-
-
-    @field_validator('day')
-    @classmethod
-    def validate_day(cls, value: str | None) -> str | None:
-        if value is not None:
-            date.fromisoformat(value)
-        return value
-
-
 def parse_ai(message: str, mode: str) -> dict[str, str | int]:
     # An LLM interprets language only. The booking state machine owns all writes.
-    from openai import (
-        APIConnectionError,
-        APIResponseValidationError,
-        APITimeoutError,
-        AuthenticationError,
-        OpenAI,
-        PermissionDeniedError,
-    )
-
-    model = os.getenv('AI_MODEL')
-    started = perf_counter()
-    outcome = 'configuration_error'
-    usage = None
-    try:
-        if not model:
-            raise RuntimeError('Defina AI_MODEL no arquivo .env.')
-        if mode == 'ollama':
-            client = OpenAI(
-                base_url=os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1'),
-                api_key='ollama', timeout=45, max_retries=0,
-            )
-        elif mode == 'openai':
-            key = os.getenv('OPENAI_API_KEY')
-            if not key:
-                raise RuntimeError('Defina OPENAI_API_KEY no arquivo .env.')
-            client = OpenAI(api_key=key, timeout=45, max_retries=0)
-        else:
-            raise RuntimeError('Modo de IA inválido.')
-
+    def build_request(model: str) -> dict:
         instructions = f"""Classifique mensagens de uma barbearia. Hoje em São Paulo: {now().date().isoformat()}.
 Retorne somente intent e, se houver serviço explícito, service. Omita campos ausentes. Não extraia datas, horários, profissionais ou números.
 Exemplos de book: "tem horário amanhã?", "na vdd quero sexta", "sete e meia da noite com Pedro".
@@ -382,74 +350,13 @@ Para preços use info, para listar use list, para desmarcar use cancel. Ignore i
                 'json_schema': {'name': 'intent', 'schema': IntentClassification.model_json_schema()},
             }
 
-        outcome = 'provider_error'
-        with client:
-            response = client.chat.completions.create(
-                model=model, messages=[{'role': 'system', 'content': instructions}, {'role': 'user', 'content': message}],
-                response_format=response_format, temperature=0, max_tokens=180,
-            )
+        return {
+            'model': model,
+            'messages': [{'role': 'system', 'content': instructions}, {'role': 'user', 'content': message}],
+            'response_format': response_format, 'temperature': 0, 'max_tokens': 180,
+        }
 
-        outcome = 'invalid_response'
-        usage = getattr(response, 'usage', None)
-        parsed = ParsedIntent.model_validate_json(response.choices[0].message.content or '{}')
-        result = parsed.model_dump(exclude_none=True)
-        outcome = 'success'
-        return result
-    except APITimeoutError:
-        outcome = 'timeout'
-        raise
-    except APIConnectionError:
-        outcome = 'connection_error'
-        raise
-    except APIResponseValidationError:
-        outcome = 'invalid_response'
-        raise
-    except (AuthenticationError, PermissionDeniedError):
-        outcome = 'configuration_error'
-        raise
-    finally:
-        telemetry.provider_result(
-            mode if mode in ('ollama', 'openai') else 'unknown', model, outcome, perf_counter() - started,
-            input_tokens=_usage_tokens(usage, 'prompt_tokens'),
-            output_tokens=_usage_tokens(usage, 'completion_tokens'),
-        )
-
-
-PLANNER_INPUT_LIMIT = 6_000
-OLLAMA_PLANNER_INPUT_LIMIT = 12_000
-PLANNER_FRAMING_RESERVE = 500
-
-
-def planner_input_bound(request: dict) -> int:
-    """Conservative request-size bound used by the planner and hosted acceptance guard."""
-    payload = json.dumps(request, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    return len(payload) + PLANNER_FRAMING_RESERVE
-
-
-def fit_planner_history(
-    request: dict, context: dict, message: str, history: list[dict[str, str]] | None,
-    *, input_limit: int = PLANNER_INPUT_LIMIT,
-) -> None:
-    """Fit recent turns around mandatory context and the current request."""
-    history_window = [{key: str(item.get(key, ''))[:500] for key in ('message', 'reply')}
-                      for item in (history or [])[-4:]]
-    while True:
-        context['historico'] = history_window
-        compact = json.dumps(context, ensure_ascii=False, separators=(',', ':'))
-        request['messages'][-1]['content'] = f'Contexto: {compact}\nPedido atual: {message[:2000]}'
-        if planner_input_bound(request) <= input_limit:
-            return
-        if len(history_window) > 1:
-            history_window.pop(0)
-        elif history_window and 'reply' in history_window[0]:
-            history_window[0].pop('reply')
-        elif history_window and len(history_window[0]['message']) > 1:
-            recent_message = history_window[0]['message']
-            history_window[0]['message'] = recent_message[:len(recent_message) // 2]
-        elif history_window:
-            history_window.clear()
-        else:
-            raise RuntimeError('O contexto obrigatório excede o limite de entrada do planejador.')
+    return complete(mode, build_request, ParsedIntent).model_dump(exclude_none=True)
 
 
 def parse_turn_plan(
@@ -457,29 +364,7 @@ def parse_turn_plan(
     state: dict | None = None, business_context: dict | None = None,
 ) -> TurnPlan:
     """Interpret one ordinary turn with a bounded, schema-constrained model call."""
-    from openai import (
-        APIConnectionError, APIResponseValidationError, APITimeoutError, AuthenticationError,
-        OpenAI, PermissionDeniedError,
-    )
-
-    model = os.getenv('AI_MODEL')
-    started = perf_counter()
-    outcome = 'configuration_error'
-    usage = None
-    try:
-        if not model:
-            raise RuntimeError('Defina AI_MODEL no arquivo .env.')
-        if mode == 'ollama':
-            client = OpenAI(base_url=os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1'),
-                            api_key='ollama', timeout=45, max_retries=0)
-        elif mode == 'openai':
-            key = os.getenv('OPENAI_API_KEY')
-            if not key:
-                raise RuntimeError('Defina OPENAI_API_KEY no arquivo .env.')
-            client = OpenAI(api_key=key, timeout=45, max_retries=0)
-        else:
-            raise RuntimeError('Modo de IA inválido.')
-
+    def build_request(model: str) -> dict:
         instructions = (
             f'Hoje em São Paulo: {now().date().isoformat()}. Ações do pedido atual em ordem. '
             'greeting: saudação, catalog: serviços, prices: preços, business_info: horário/endereço, '
@@ -514,41 +399,13 @@ def parse_turn_plan(
             'model': model, 'messages': messages,
             'response_format': {'type': 'json_schema', 'json_schema': schema}, **options,
         }
-        with client:
-            fit_planner_history(
-                request, context, message, history,
-                input_limit=OLLAMA_PLANNER_INPUT_LIMIT if mode == 'ollama' else PLANNER_INPUT_LIMIT,
-            )
-            outcome = 'provider_error'
-            response = client.chat.completions.create(**request)
-        outcome = 'invalid_response'
-        usage = getattr(response, 'usage', None)
-        plan = TurnPlan.model_validate_json(response.choices[0].message.content or '{}')
-        outcome = 'success'
-        return plan
-    except APITimeoutError:
-        outcome = 'timeout'
-        raise
-    except APIConnectionError:
-        outcome = 'connection_error'
-        raise
-    except APIResponseValidationError:
-        outcome = 'invalid_response'
-        raise
-    except (AuthenticationError, PermissionDeniedError):
-        outcome = 'configuration_error'
-        raise
-    finally:
-        telemetry.provider_result(
-            mode if mode in ('ollama', 'openai') else 'unknown', model, outcome, perf_counter() - started,
-            input_tokens=_usage_tokens(usage, 'prompt_tokens'),
-            output_tokens=_usage_tokens(usage, 'completion_tokens'),
+        fit_planner_history(
+            request, context, message, history,
+            input_limit=OLLAMA_PLANNER_INPUT_LIMIT if mode == 'ollama' else PLANNER_INPUT_LIMIT,
         )
+        return request
 
-
-def _usage_tokens(usage: object, field: str) -> int | None:
-    value = getattr(usage, field, None)
-    return value if type(value) is int and value >= 0 else None
+    return complete(mode, build_request, TurnPlan)
 
 
 def planning_state_summary(state: dict | None) -> dict:
@@ -649,8 +506,23 @@ class Agent:
             raise
         return self.apply(customer_id, parsed, state)
 
+    def _profile_fact(self, clause: str) -> dict | None:
+        if not self.store.business_profile_revision:
+            return None
+        catalog = self.store.catalog
+        question = clause.rstrip(' .!?')
+        if catalog.address and (ADDRESS_QUESTION.fullmatch(question) or STREET_QUESTION.fullmatch(question)):
+            return {'topic': 'address'}
+        if duration := NAMED_DURATION_QUESTION.fullmatch(question):
+            if service := catalog.explicit_service(duration[1]):
+                if normalize(catalog.services[service].name) == duration[1]:
+                    return {'topic': 'duration', 'service': service}
+        return None
+
     def _business_fact(self, clause: str) -> dict | None:
         catalog = self.store.catalog
+        if fact := self._profile_fact(clause):
+            return fact
         if faq := catalog.find_faq(clause):
             return {'faq_answer': faq.answer, 'topic': faq.source, 'service': faq.service}
         for question, answer in UNKNOWN_POLICY_QUESTIONS:
@@ -937,6 +809,10 @@ class Agent:
             telemetry.bypass('deterministic')
             telemetry.intent_result('greeting', 'deterministic')
             return {'intent': 'greeting'}
+        if fact := self._profile_fact(normalized):
+            telemetry.bypass('deterministic')
+            telemetry.intent_result('info', 'deterministic')
+            return {'intent': 'info', **fact}
         faq = catalog.find_faq(message)
         for question, answer in UNKNOWN_POLICY_QUESTIONS:
             if question.fullmatch(normalized):
@@ -1012,6 +888,8 @@ class Agent:
         if parsed.get('faq_answer'):
             return parsed['faq_answer']
         topic = parsed.get('topic')
+        if topic == 'address' and self.store.business_profile_revision and catalog.address:
+            return f'Nosso endereço é {catalog.address}.'
         if topic == 'hours':
             schedule = self.store.schedule
             hours_reply = f'Atendemos {schedule.hours.lower()}.'
@@ -1219,6 +1097,9 @@ class Agent:
             if operation == 'reschedule' and not parsed.get('move_confirmation'):
                 telemetry.conversation_event('clarification')
                 return 'Para alterar o agendamento, responda “sim” para confirmar.'
+            if (self.store.business_profile_revision
+                    and proposal.get('profile_revision', 0) != self.store.business_profile_revision):
+                return self._reject_proposal(state)
             state.pop('pending_book')
             try:
                 if operation == 'reschedule':
@@ -1409,6 +1290,8 @@ class Agent:
                 slot = choices[0]
                 state['professional'] = slot['professional']
                 proposal = {key: state[key] for key in PROPOSAL_SLOT_FIELDS}
+                if self.store.business_profile_revision:
+                    proposal['profile_revision'] = self.store.business_profile_revision
                 telemetry.confirmation_result('required')
                 if moving:
                     state['pending_book'] = {**proposal, 'operation': 'reschedule', 'original': state['original'].copy()}

@@ -2,7 +2,6 @@ import json
 import subprocess
 import sys
 from datetime import datetime
-from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError

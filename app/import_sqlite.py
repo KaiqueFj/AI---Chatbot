@@ -19,6 +19,7 @@ from .postgres_migrations import migrate
 
 
 TABLES = {
+    'business_profile': ('id', 'revision', 'profile'),
     'appointments': ('id', 'customer_id', 'service', 'professional', 'start_at', 'end_at', 'price', 'status'),
     'chat_drafts': ('session_id', 'state'),
     'chat_receipts': ('session_id', 'request_id', 'message_hash', 'reply', 'created_at'),
@@ -36,7 +37,7 @@ TABLES = {
 
 
 TEXT_KEYS = {'chat_drafts': ('session_id',), 'chat_receipts': ('session_id', 'request_id')}
-WHATSAPP_TABLE_VERSIONS = {'whatsapp_outbox': 2, 'whatsapp_inbox': 3, 'whatsapp_delivery_attempts': 4}
+TABLE_VERSIONS = {'whatsapp_outbox': 2, 'whatsapp_inbox': 3, 'whatsapp_delivery_attempts': 4, 'business_profile': 7}
 FIRST_V4_COLUMN = {'whatsapp_outbox': 'created_at', 'whatsapp_inbox': 'provider_sent_at'}
 
 
@@ -96,7 +97,7 @@ def _sqlite_snapshot(source_path: Path) -> Iterator[tuple[sqlite3.Connection, se
         if not 0 <= version <= len(SQLITE_MIGRATIONS):
             raise ImportRejected('Unsupported SQLite schema version.')
         present = {name for name, in source.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
-        required = {table for table in TABLES if WHATSAPP_TABLE_VERSIONS.get(table, 1) <= version}
+        required = {table for table in TABLES if TABLE_VERSIONS.get(table, 1) <= version}
         if 'appointments' not in present or (version != 0 and not required <= present):
             raise ImportRejected('The source does not have the expected Barber AI tables.')
 
@@ -141,7 +142,7 @@ def import_sqlite(source_path: Path, dsn: str, *, schema: str = POSTGRES_SCHEMA)
                         raise ImportRejected('A destination row count did not match the SQLite snapshot.')
                     counts[table] = count
 
-                    if columns[0] == 'id' and count:
+                    if columns[0] == 'id' and table != 'business_profile' and count:
                         latest, = target.execute(sql.SQL('SELECT max(id) FROM {}').format(tables[table])).fetchone()
                         target.execute(sql.SQL('ALTER TABLE {} ALTER COLUMN id RESTART WITH {}').format(
                             tables[table], sql.Literal(max(1, latest + 1)),

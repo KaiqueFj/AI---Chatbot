@@ -3,7 +3,6 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import timedelta
 from sqlite3 import connect
 from threading import Event
 from types import SimpleNamespace
@@ -13,7 +12,7 @@ import pytest
 from httpx import Request
 from openai import APIConnectionError, APITimeoutError
 
-from app.booking import BookingStore, now
+from app.booking import BookingStore
 from app.main import create_app
 
 
@@ -44,14 +43,6 @@ def total(samples, name, **labels):
         for metric, fields, value in samples
         if name == metric and all(fields.get(key) == expected for key, expected in labels.items())
     )
-
-
-@pytest.fixture
-def day():
-    candidate = now().date() + timedelta(days=1)
-    if candidate.weekday() == 6:
-        candidate += timedelta(days=1)
-    return candidate.isoformat()
 
 
 def test_request_metrics_and_logs_leave_out_untrusted_values(tmp_path, caplog, local_client):

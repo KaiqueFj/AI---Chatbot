@@ -1,16 +1,15 @@
 import json
 from datetime import datetime
-from time import monotonic, sleep
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
 from app.booking import BookingStore
 from app.main import create_app as create_panel
 from app.whatsapp_outbox import WhatsAppOutbox
 from app.whatsapp_runtime import WhatsAppSettings, create_app
 from app.whatsapp_webhook_rehearsal import signed_message
+from .support import recorded_submission, wait_until
 
 
 PHONE_ID = '990000000000001'
@@ -67,21 +66,9 @@ def test_invalid_runtime_configuration_fails_before_database_creation(runtime_en
     assert not value or value not in str(rejected.value)
 
 
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
-
-
 def post(client, message_id, text, phone_number_id=PHONE_ID, *, reply_to=None):
     body, signature = signed_message(APP_SECRET.encode(), phone_number_id, message_id, text, reply_to=reply_to)
     return client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
-
-
-def wait_until(predicate, *, timeout=5):
-    deadline = monotonic() + timeout
-    while not predicate():
-        if monotonic() >= deadline:
-            pytest.fail('The WhatsApp worker did not reach the expected state')
-        sleep(0.01)
 
 
 def outbound_text(request):
@@ -90,7 +77,7 @@ def outbound_text(request):
     return content['text'] if payload['type'] == 'interactive' else content
 
 
-def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_env, caplog):
+def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_env, caplog, local_client):
     sends = []
     panel = create_panel()
     admin = {'Authorization': f'Bearer {ADMIN_TOKEN}'}
@@ -157,14 +144,8 @@ def test_launcher_and_private_panel_share_booking_and_held_reply_state(runtime_e
     assert untouched is not None and untouched['ready_at'] == 0
 
 
-def recorded_submission(store, provider_id):
-    with store.connect() as db:
-        return db.execute('SELECT 1 FROM whatsapp_delivery_attempts WHERE meta_message_id = ?',
-                          (provider_id,)).fetchone() is not None
-
-
 @pytest.mark.parametrize('mode', ['demo', 'ollama'])
-def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, monkeypatch, pytestconfig, mode):
+def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, monkeypatch, pytestconfig, mode, local_client):
     calls = []
     if mode == 'ollama':
         if not pytestconfig.getoption('--live-ollama'):
@@ -280,7 +261,7 @@ def test_configured_business_whatsapp_booking_and_replay(runtime_env, tmp_path, 
         assert calls == [('http://127.0.0.1:11434/v1', 'qwen2.5:3b')] * 5
 
 
-def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
+def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env, local_client):
     replies = []
 
     def mock_meta(request):
@@ -338,3 +319,74 @@ def test_whatsapp_formats_options_and_full_booking_lifecycle(runtime_env):
         assert 'cancelei seu horário' in send('sim')
         cancelled, = store.list()
         assert cancelled['id'] == booking['id'] and cancelled['status'] == 'cancelled'
+
+
+def test_studio_dashboard_updates_apply_to_signed_whatsapp_after_restart(runtime_env, monkeypatch, local_client):
+    monkeypatch.setenv('BUSINESS_CATALOG_PATH', 'examples/barbershop_profile/catalog.json')
+    profile_path = '/api/admin/business-profile'
+    admin = {'Authorization': f'Bearer {ADMIN_TOKEN}'}
+    sends = []
+    store = BookingStore(runtime_env)
+
+    def mock_meta(request):
+        sends.append(outbound_text(request))
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.profile-reply-{len(sends)}'}]})
+
+    def turn(client, message, *, reply_to=None, **identity):
+        number = len(sends) + 1
+        body, signature = signed_message(APP_SECRET.encode(), PHONE_ID, f'wamid.profile-turn-{number}',
+                                         message, reply_to=reply_to, **identity)
+        response = client.post(ENDPOINT, content=body, headers={'X-Hub-Signature-256': signature})
+        assert response.status_code == 200
+        wait_until(lambda: recorded_submission(store, f'wamid.profile-reply-{number}'))
+        return sends[-1]
+
+    transport = httpx.MockTransport(mock_meta)
+    previous_proposal = 'Quero corte feminino amanhã às 10h com John'
+    with local_client(create_panel()) as dashboard, local_client(create_app(transport=transport)) as whatsapp:
+        assert whatsapp.get(profile_path, headers=admin).status_code == 404
+        assert 'R$ 95 (60 min)' in turn(whatsapp, previous_proposal)
+        profile = dashboard.get(profile_path, headers=admin).json()['profile']
+        catalog = profile['catalog']
+        catalog['business_name'] = 'Studio John Moraes Teste'
+        catalog['address'] = 'Rua de Teste, 42'
+        catalog['professionals'].append('Beatriz')
+        catalog['services']['corte_feminino'].update(price=125, minutes=45)
+        catalog['voice']['booking_success'] = 'Horário reservado pela Júlia!'
+        catalog['voice']['greeting'] = 'Olá, sou a Júlia do Studio John Moraes Teste.'
+        catalog['faqs'].append({'questions': ['Posso levar um acompanhante?'],
+                                'answer': 'Você pode trazer um acompanhante.'})
+        catalog['faqs'].append({'questions': ['Qual a regra do sinal?'],
+                                'answer': 'Neste teste não pedimos sinal.'})
+        profile['schedule'].update(opens_at='11:00', closes_at='18:00')
+        result = dashboard.put(profile_path, json={**profile, 'revision': 0}, headers=admin)
+        assert result.status_code == 200, result.text
+        assert dashboard.get('/api/business').json()['business']['services']['corte_feminino']['price'] == 95
+
+    with local_client(create_panel()) as dashboard, local_client(create_app(transport=transport)) as whatsapp:
+        business = dashboard.get('/api/business').json()
+        assert business['business']['name'] == catalog['business_name']
+        assert business['business']['address'] == catalog['address']
+        assert business['customer_greeting'] == catalog['voice']['greeting']
+        assert 'atualizar a proposta' in turn(whatsapp, 'sim', reply_to='wamid.profile-reply-1')
+        assert store.list() == []
+        other_sender = 'BR.990000000000004'
+        assert turn(whatsapp, 'Olá', sender=other_sender) == catalog['voice']['greeting']
+        assert 'Rua de Teste, 42' in turn(whatsapp, 'Qual é o endereço?')
+        assert 'R$ 125' in turn(whatsapp, 'Quanto custa o corte feminino?')
+        assert '45 min' in turn(whatsapp, 'Qual a duração do corte feminino?')
+        assert '11h às 18h' in turn(whatsapp, 'Qual o horário de funcionamento?')
+        assert 'Beatriz' in turn(whatsapp, 'Quais são os profissionais?')
+        assert turn(whatsapp, 'Posso levar um acompanhante?') == 'Você pode trazer um acompanhante.'
+        assert turn(whatsapp, 'Qual a regra do sinal?') == 'Neste teste não pedimos sinal.'
+        assert 'R$ 125 (45 min)' in turn(whatsapp, 'Quero corte feminino amanhã às 11h com Beatriz')
+        proposal_id = f'wamid.profile-reply-{len(sends)}'
+        turn(whatsapp, 'sim', sender=other_sender, reply_to=proposal_id)
+        assert store.list() == []
+        assert 'proposta atual' in turn(whatsapp, 'sim')
+        assert store.list() == []
+        assert 'Horário reservado pela Júlia!' in turn(whatsapp, 'sim', reply_to=proposal_id)
+        appointment, = store.list()
+        assert (appointment['professional'], appointment['price']) == ('Beatriz', 125)
+        assert appointment['start_at'] == '2030-06-04T11:00:00'
+        assert appointment['end_at'] == '2030-06-04T11:45:00'

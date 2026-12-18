@@ -85,16 +85,23 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
 
     connect, source_schema, target_schema = transfer_schemas
     seed_transfer_data(connect, source_schema)
+    with connect() as db:
+        db.execute(sql.SQL("INSERT INTO {} (id, revision, profile) VALUES (1, 3, %s)").format(
+            sql.Identifier(source_schema, 'business_profile'),
+        ), ('{}',))
 
     assert copy_schema_rows(
         connect(), connect(), source_schema=source_schema, target_schema=target_schema,
     ) == {
         'appointments': 1, 'chat_drafts': 1, 'chat_receipts': 1,
         'handoff_requests': 1, 'chat_history': 1, 'whatsapp_outbox': 1, 'whatsapp_inbox': 1,
-        'whatsapp_delivery_attempts': 1,
+        'whatsapp_delivery_attempts': 1, 'business_profile': 1,
     }
 
     with connect() as db:
+        assert db.execute(sql.SQL('SELECT revision, profile FROM {}').format(
+            sql.Identifier(target_schema, 'business_profile'),
+        )).fetchone() == (3, '{}')
         assert db.execute(sql.SQL('SELECT confirmation_button_id FROM {}').format(
             sql.Identifier(target_schema, 'whatsapp_outbox'),
         )).fetchone() == ('confirm:' + '2' * 32,)

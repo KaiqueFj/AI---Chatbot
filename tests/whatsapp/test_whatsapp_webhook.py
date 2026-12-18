@@ -1,8 +1,4 @@
-import hashlib
-import hmac
-import json
 import sqlite3
-from datetime import datetime
 
 import pytest
 
@@ -14,65 +10,10 @@ from app.whatsapp_webhook import (
     WebhookPayloadError,
     WhatsAppWebhook,
 )
-
-
-APP_SECRET = b'synthetic-meta-app-secret-not-real'
-VERIFY_TOKEN = 'synthetic-webhook-verification-token'
-IDENTITY_KEY = b'synthetic-identity-hmac-key-with-at-least-32-bytes'
-PHONE_NUMBER_ID = '123456789012345'
-
-
-def make_webhook(path, monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-        monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
-    store = BookingStore(path)
-    conversations = ConversationStore(store, Agent(store, 'demo'))
-    webhook = WhatsAppWebhook(
-        conversations,
-        app_secret=APP_SECRET,
-        verify_token=VERIFY_TOKEN,
-        phone_number_id=PHONE_NUMBER_ID,
-        identity_key=IDENTITY_KEY,
-    )
-    return webhook, store
-
-
-def signed(body):
-    signature = hmac.new(APP_SECRET, body, hashlib.sha256).hexdigest()
-    return 'sha256=' + signature
-
-
-def notification(*messages, phone_number_id=PHONE_NUMBER_ID, field='messages'):
-    return {
-        'object': 'whatsapp_business_account',
-        'entry': [{
-            'changes': [{
-                'field': field,
-                'value': {
-                    'metadata': {'phone_number_id': phone_number_id},
-                    'messages': list(messages),
-                },
-            }],
-        }],
-    }
-
-
-def text_message(message_id, text, *, user_id=None, phone=None, reply_to=None, timestamp=None):
-    item = {'id': message_id, 'type': 'text', 'text': {'body': text}}
-    if user_id is not None:
-        item['from_user_id'] = user_id
-    if phone is not None:
-        item['from'] = phone
-    if reply_to is not None:
-        item['context'] = {'id': reply_to}
-    if timestamp is not None:
-        item['timestamp'] = str(timestamp)
-    return item
-
-
-def encode(payload):
-    return json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+from .support import (
+    APP_SECRET, IDENTITY_KEY, PHONE_NUMBER_ID, VERIFY_TOKEN, acknowledge_proposal,
+    encode, make_webhook, notification, process_message, signed, text_message,
+)
 
 
 def database_counts(path):
@@ -83,20 +24,6 @@ def database_counts(path):
             'appointments': db.execute('SELECT COUNT(*) FROM appointments').fetchone()[0],
             'inbox': db.execute('SELECT COUNT(*) FROM whatsapp_inbox').fetchone()[0],
         }
-
-
-def process_message(webhook, body, signature):
-    assert webhook.receive(body, signature).accepted == 1
-    assert webhook.inbox.process_one() == 'completed'
-    with webhook.inbox.store.connect() as db:
-        return dict(db.execute("""
-            SELECT recipient, recipient_kind, reply AS text FROM whatsapp_outbox ORDER BY id DESC LIMIT 1
-        """).fetchone())
-
-
-def acknowledge_proposal(webhook, provider_id='wamid.mock-proposal'):
-    assert webhook.outbox.dispatch_one(lambda _: provider_id) == 'accepted'
-    return provider_id
 
 
 def test_subscription_verification_requires_expected_mode_token_and_numeric_challenge(tmp_path):

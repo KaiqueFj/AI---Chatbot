@@ -1,10 +1,21 @@
 import os
+from datetime import timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def day() -> str:
+    from app.booking import now
+
+    candidate = now().date() + timedelta(days=1)
+    if candidate.weekday() == 6:
+        candidate += timedelta(days=1)
+    return candidate.isoformat()
 
 
 @pytest.fixture

@@ -18,6 +18,7 @@ from .whatsapp_webhook import WhatsAppWebhook
 
 def signed_message(
     secret: bytes, phone_number_id: str, message_id: str, text: str, *, reply_to: str | None = None,
+    sender: str = 'BR.990000000000003',
 ) -> tuple[bytes, str]:
     body = json.dumps({
         'object': 'whatsapp_business_account',
@@ -31,7 +32,7 @@ def signed_message(
                     'messages': [{
                         'type': 'text',
                         'id': message_id,
-                        'from_user_id': 'BR.990000000000003',
+                        'from_user_id': sender,
                         'text': {'body': text},
                         **({'context': {'id': reply_to}} if reply_to else {}),
                     }],

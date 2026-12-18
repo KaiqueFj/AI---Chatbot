@@ -1,6 +1,3 @@
-import hashlib
-import hmac
-import json
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -8,62 +5,18 @@ from threading import Event
 
 import pytest
 
-from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
 from app.whatsapp_inbox import RETRY_SECONDS as INBOUND_RETRY_SECONDS
 from app.whatsapp_outbox import HELD_READY_AT, LEASE_SECONDS, RETRY_SECONDS, PermanentDeliveryError, WhatsAppOutbox
-from app.whatsapp_webhook import WhatsAppWebhook
-from test_whatsapp_webhook import process_message
+from .support import (
+    PHONE_NUMBER_ID, encode, make_webhook, notification, open_channel, process_message, signed, text_message,
+)
 
 
-APP_SECRET = b'synthetic-outbox-app-secret'
-VERIFY_TOKEN = 'synthetic-outbox-verify-token'
-IDENTITY_KEY = b'synthetic-outbox-identity-key-at-least-32-bytes'
-PHONE_NUMBER_ID = '123456789012345'
 RECIPIENT = 'BR.synthetic-customer'
 
 
-def make_webhook(path, monkeypatch=None):
-    if monkeypatch is not None:
-        monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-        monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
-    store = BookingStore(path)
-    conversations = ConversationStore(store, Agent(store, 'demo'))
-    webhook = WhatsAppWebhook(
-        conversations,
-        app_secret=APP_SECRET,
-        verify_token=VERIFY_TOKEN,
-        phone_number_id=PHONE_NUMBER_ID,
-        identity_key=IDENTITY_KEY,
-    )
-    return webhook, store
-
-
-def signed(body):
-    return 'sha256=' + hmac.new(APP_SECRET, body, hashlib.sha256).hexdigest()
-
-
 def body_for(message_id, text, *, sender=RECIPIENT, reply_to=None):
-    payload = {
-        'object': 'whatsapp_business_account',
-        'entry': [{
-            'changes': [{
-                'field': 'messages',
-                'value': {
-                    'metadata': {'phone_number_id': PHONE_NUMBER_ID},
-                    'messages': [{
-                        'id': message_id,
-                        'type': 'text',
-                        'from_user_id': sender,
-                        'text': {'body': text},
-                        **({'context': {'id': reply_to}} if reply_to else {}),
-                    }],
-                },
-            }],
-        }],
-    }
-    return json.dumps(payload, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return encode(notification(text_message(message_id, text, user_id=sender, reply_to=reply_to)))
 
 
 def table_count(path, table):
@@ -261,15 +214,8 @@ def test_postgres_runtime_role_can_retry_and_ack_outbox_delivery(postgres_runtim
     _, schema, runtime_dsn = postgres_runtime
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
     monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
-    store = BookingStore(postgres_dsn=runtime_dsn, postgres_schema=schema)
-    conversations = ConversationStore(store, Agent(store, 'demo'))
-    webhook = WhatsAppWebhook(
-        conversations,
-        app_secret=APP_SECRET,
-        verify_token=VERIFY_TOKEN,
-        phone_number_id=PHONE_NUMBER_ID,
-        identity_key=IDENTITY_KEY,
-    )
+    webhook = open_channel(postgres_dsn=runtime_dsn, postgres_schema=schema)
+    store = webhook.inbox.store
     clock = [3000.0]
     webhook.outbox.clock = lambda: clock[0]
     proposal = body_for('wamid-postgres-proposal', 'Quero corte amanhã às 10h com Pedro')

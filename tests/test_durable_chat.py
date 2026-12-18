@@ -1,6 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import timedelta
 from sqlite3 import connect
 from threading import Event
 from uuid import uuid4
@@ -8,7 +7,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore, now
+from app.booking import BookingStore
 from app.main import create_app
 from app.turn_plan import TurnPlan
 
@@ -20,14 +19,6 @@ def planned(intent, **fields):
     if kind == 'business_info' and 'topic' not in action:
         action['topic'] = 'general'
     return TurnPlan(actions=[action])
-
-
-@pytest.fixture
-def day():
-    candidate = now().date() + timedelta(days=1)
-    if candidate.weekday() == 6:
-        candidate += timedelta(days=1)
-    return candidate.isoformat()
 
 
 def send(client, session_id, message, request_id=None):

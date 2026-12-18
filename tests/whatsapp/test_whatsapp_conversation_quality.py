@@ -10,8 +10,9 @@ from app.booking import BookingStore
 from app.catalog import load_catalog, normalize
 from app.conversation import ConversationStore
 from app.turn_plan import TurnPlan
-from test_whatsapp_inbox import accept, channel, turn_counts
-from test_whatsapp_webhook import acknowledge_proposal, encode, notification, signed
+from .support import (
+    accept, acknowledge_proposal, encode, notification, signed, turn_counts,
+)
 
 
 @pytest.fixture

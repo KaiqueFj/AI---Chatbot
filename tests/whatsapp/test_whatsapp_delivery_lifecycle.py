@@ -13,8 +13,10 @@ from app.whatsapp_outbox import (
     RetryableDeliveryError,
     WhatsAppOutbox,
 )
-from test_whatsapp_inbox import accept, channel, inbox_rows, turn_counts
-from test_whatsapp_webhook import PHONE_NUMBER_ID, acknowledge_proposal, encode, notification, signed, text_message
+from .support import (
+    PHONE_NUMBER_ID, accept, acknowledge_proposal, encode, inbox_rows, notification, signed,
+    text_message, turn_counts,
+)
 
 
 ADMIN = 'synthetic-delivery-operator-token'
