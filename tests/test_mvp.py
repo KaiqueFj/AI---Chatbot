@@ -54,7 +54,8 @@ def test_chat_http(tmp_path,day, local_client):
     assert 'Cancelar' in send(f"cancelar {rows[0]['id']}")
     assert 'Agendamento cancelado' in send('sim')
     assert client.get('/api/appointments').json()['appointments'][0]['status']=='cancelled'
-    assert client.get('/').status_code==200
+    assert client.get('/').status_code == 404
+    assert client.get('/api/health').status_code == 200
 
 def test_select_professional_after_time(store,day):
     agent=Agent(store); state={}

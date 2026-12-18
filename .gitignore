@@ -14,3 +14,10 @@ data/
 *.sqlite3-*
 /config.toml
 /docs/knowledge-base/.obsidian/
+
+# Local frontend build, dependency and browser test output
+/frontend/.next/
+/frontend/node_modules/
+/frontend/next-env.d.ts
+/frontend/*.tsbuildinfo
+/frontend/test-results/

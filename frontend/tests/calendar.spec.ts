@@ -1,10 +1,6 @@
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import test from 'node:test';
-
-const source = await readFile(new URL('../app/static/calendar.js', import.meta.url), 'utf8');
-const {addDays, appointmentsByDay, businessToday, formatDay, weekDays} =
-  await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+import assert from "node:assert/strict";
+import { test } from "@playwright/test";
+import { addDays, appointmentsByDay, businessToday, formatDay, moveMonth, weekDays } from "../src/lib/dates";
 
 test('today follows São Paulo around midnight UTC', () => {
   assert.equal(businessToday(new Date('2026-11-27T02:59:59Z')), '2026-11-26');
@@ -32,4 +28,10 @@ test('appointments keep their local date and sort by time without dropping cance
   assert.deepEqual(grouped.get('2026-11-28'), [rows[2]]);
   assert.equal(grouped.get('2026-11-29'), undefined);
   assert.deepEqual(rows.map(row => row.id), [1, 2, 3]);
+});
+
+test("month navigation clamps to the last day and crosses years", () => {
+  assert.equal(moveMonth("2028-01-31", 1), "2028-02-29");
+  assert.equal(moveMonth("2026-03-31", -1), "2026-02-28");
+  assert.equal(moveMonth("2026-12-31", 1), "2027-01-31");
 });

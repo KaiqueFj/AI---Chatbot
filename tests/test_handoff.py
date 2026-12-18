@@ -27,7 +27,7 @@ def test_local_queue_persists_deduplicates_and_closes(tmp_path):
         assert 'Pedido #1 registrado' in initial.json()['reply']
         assert send(client, customer, 'posso falar com alguém?').json() == initial.json()
         assert 'Pedido #2 registrado' in send(client, other, PHRASE).json()['reply']
-        assert 'Fila de atendimento' in client.get('/').text
+        assert [row['id'] for row in client.get('/api/handoffs').json()['requests']] == [1, 2]
 
     with local(create_app(path, 'demo')) as client:
         queue = client.get('/api/handoffs').json()['requests']

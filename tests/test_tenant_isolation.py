@@ -140,7 +140,9 @@ def test_tenant_mode_isolates_postgres_sessions_bookings_and_admins(
 
             assert first.get('/').status_code == 404
             assert first.get('/api/appointments').status_code == 404
-            assert first.get(paths[0] + '/').status_code == 200
+            for path in paths:
+                assert first.get(path + '/').status_code == 404
+                assert first.get(path + '/api/health').status_code == 200
             assert first.get('/t/unknown/api/health').status_code == 404
 
             services = ('corte', 'barba')

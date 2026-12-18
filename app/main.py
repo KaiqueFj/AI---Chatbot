@@ -9,7 +9,6 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr, StrictInt, ValidationError
 from dotenv import load_dotenv
 from .admin_auth import (
@@ -312,7 +311,6 @@ def create_app(
                 raise HTTPException(409, 'A mensagem mudou ou não pode ser reenfileirada.', headers=NO_STORE)
             return Response(status_code=204, headers=NO_STORE)
 
-    app.mount('/',StaticFiles(directory=ROOT/'app'/'static',html=True),name='web')
     return app
 
 def create_application() -> FastAPI:
