@@ -49,7 +49,7 @@ Follow the startup sequence in [AGENTS.md](../AGENTS.md) and the [Project Contro
 
 The [milestone skill](../.agents/skills/atendeflow-milestone/SKILL.md) covers execution and verification. The [AI evaluation skill](../.agents/skills/atendeflow-ai-evaluation/SKILL.md) covers model semantics, replay, and controlled comparisons. For independent work, use a fresh session in the intended checkout. Uncommitted files must be present there.
 
-On checkpoint or completion, replace stale entries in the current state and refresh the active contract. Keep the contract marked complete until the next continuation selects a new item. Keep detailed results in the relevant topic note. Use a dated [historical handoff](knowledge-base/handoffs/index.md) only when a distinct checkpoint needs to be retained. Preserve scope, checks, and blockers before compaction.
+On checkpoint or completion, replace stale entries in the current state and refresh the active contract. Keep the contract marked complete until the next continuation selects a new item. Keep detailed results in the relevant topic note. Keep dated evidence with its [subject](knowledge-base/index.md). Preserve scope, checks, and blockers before compaction.
 
 ## Local Codex configuration
 

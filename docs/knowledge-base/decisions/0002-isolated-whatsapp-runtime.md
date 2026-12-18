@@ -20,4 +20,4 @@ The private dashboard and WhatsApp service must share the intended shop configur
 
 ## Evidence
 
-[WhatsApp launcher](../../../app/whatsapp_runtime.py) · [HTTP service and workers](../../../app/whatsapp_http.py) · [Signed ingress and delivery tests](../../../tests/test_whatsapp_http.py) · [Operations](../runbooks.md)
+[WhatsApp launcher](../../../app/whatsapp_runtime.py) · [HTTP service and workers](../../../app/whatsapp_http.py) · [Signed ingress and delivery tests](../../../tests/whatsapp/test_whatsapp_http.py) · [Operations](../runbooks.md)

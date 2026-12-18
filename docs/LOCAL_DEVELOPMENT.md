@@ -1,19 +1,12 @@
 # Local development
 
-Run Barber AI on loopback, try the demo, and run the test suites. See [configuration](CONFIGURATION.md) for the business catalog, database, and sign-in settings.
+Run AtendeFlow on loopback, try the demo, and run the test suites. See [configuration](CONFIGURATION.md) for the business catalog, database, and sign-in settings.
 
 ## Run on Windows (PowerShell)
 
-Requires Python 3.11+, SQLite 3.35+ when using SQLite, and pip. Open the extracted project folder in your terminal.
+Follow the [Windows quick start](../README.md#run-locally) for prerequisites, environment setup and the loopback launch command.
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
-```
-
-Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
+Open http://127.0.0.1:3000 (Next.js chat and agenda, [frontend setup and tests](../frontend/README.md)) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
 
 ## Modes
 
@@ -162,22 +155,22 @@ The local deadline for free-form replies is 24 hours from the triggering message
 Run the loopback HTTP rehearsal with a mocked Meta sender.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py tests/test_whatsapp_runtime.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/whatsapp/test_whatsapp_http.py tests/whatsapp/test_whatsapp_runtime.py
 ```
 
 These tests exercise the service factory with a mock Graph API transport and scratch SQLite. They verify acknowledgment while inference is blocked, a failed inbox write, outbound retry and holds, a booking visible in the private panel, and replay after restart. The webhook and worker use the same settings and lifecycle as the [WhatsApp launcher](#launch-the-whatsapp-service-for-a-meta-test).
 
-Run `tests/test_whatsapp_inbox.py` for concurrent deduplication, ordering, interrupted transactions, and retry recovery. With the [disposable loopback PostgreSQL test setup](CONFIGURATION.md#optional-postgresql-backend), run the PostgreSQL variants under the restricted runtime role. The lock-loss test terminates only the advisory-lock session in its own disposable schema.
+Run `tests/whatsapp/test_whatsapp_inbox.py` for concurrent deduplication, ordering, interrupted transactions, and retry recovery. With the [disposable loopback PostgreSQL test setup](CONFIGURATION.md#optional-postgresql-backend), run the PostgreSQL variants under the restricted runtime role. The lock-loss test terminates only the advisory-lock session in its own disposable schema.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_whatsapp_inbox.py tests/test_whatsapp_outbox.py tests/test_whatsapp_delivery_lifecycle.py tests/test_postgres_migrations.py tests/test_postgres_runtime.py tests/test_postgres_import.py tests/test_postgres_transfer.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/whatsapp/test_whatsapp_inbox.py tests/whatsapp/test_whatsapp_outbox.py tests/whatsapp/test_whatsapp_delivery_lifecycle.py tests/postgres/test_postgres_migrations.py tests/postgres/test_postgres_runtime.py tests/postgres/test_postgres_import.py tests/postgres/test_postgres_transfer.py
 ```
 
 These checks exercise real database transactions and mocked WhatsApp delivery. Use the separate test-phone procedure for live Meta ingress and device delivery.
 
 ### Review and recover WhatsApp messages
 
-Sign in to the private dashboard and open **Mensagens do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
+Sign in to the private dashboard and open **Administração** then **Fila do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
 
 After fixing a recoverable cause, choose **Reenfileirar** and confirm. The action keeps the original message and position and starts a fresh attempt budget. The running service picks it up without a pause. An action from a stale view returns a conflict. Refresh to see the current state.
 
@@ -186,7 +179,7 @@ After fixing a recoverable cause, choose **Reenfileirar** and confirm. The actio
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 6 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 7 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -261,10 +254,13 @@ Use PowerShell to run the offline suite.
 
 The suite uses synthetic customers and temporary SQLite databases, including the database initialized when FastAPI is imported. The Portuguese conversation tests exercise the HTTP API and provider-response validation with scripted model replies. They check the replies and persisted rows after corrections, ambiguous requests, malformed responses, and repeated confirmations.
 
-Use Node.js to run the standalone calendar checks.
+After installing the [frontend dependencies](../frontend/README.md), run the calendar regressions from the repository root.
 
 ```powershell
-node --test tests/test_calendar.mjs
+Set-Location frontend
+npm run build
+npm test -- calendar.spec.ts
+Set-Location ..
 ```
 
 To run the live conversation evaluation, start Ollama locally and make sure `qwen2.5:3b` is installed.
@@ -335,8 +331,6 @@ Use one application worker for the local MVP. Requests in the same session run o
 The local start command disables Uvicorn access logs so the structured application events provide request diagnostics without logging raw URLs. [Log correlation, metrics, and benchmark commands](OBSERVABILITY.md)
 
 ## Local validation
-
-The audited Windows workspace is `C:\dev\coding\barber-ai-mvp`. The installed virtual environment used Python 3.14.5. `pip check` reported no broken requirements.
 
 With the SQLite backend selected, use a separate database file for manual conversations. The FastAPI module initializes the configured SQLite database at import time.
 

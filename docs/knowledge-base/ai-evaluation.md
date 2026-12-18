@@ -1,7 +1,7 @@
 ---
 status: current
 category: evaluation
-last_updated: 2026-12-07
+last_updated: 2026-12-18
 ---
 
 # AI evaluation
@@ -124,7 +124,7 @@ A controlled SQLite replay reproduced the duplicate using the recorded action sh
 
 The current operation now takes precedence over booking continuation. Informational replies preserve the collected booking terms and expire superseded offers and confirmations. The application binds each proposal to its operation and validated terms. A reschedule or cancellation also binds the owned appointment as it existed when proposed. Confirmation rejects stale or incompatible proposals, including persisted proposals from the previous format that require a fresh request. The verified reschedule kept the original ID, and a conflict leaves the original appointment intact. Availability names the effective service and date, and unresolved corrections ask for the missing field when it is identifiable. [Routing and confirmation](../../app/agent.py) · [SQLite regression tests](../../tests/test_turn_plan.py)
 
-The third history-enabled hosted request hit the application benchmark's preflight ceiling before transmission. The guard estimated input conservatively from the UTF-8 bytes of the compact request, including the strict schema, plus a 500-token framing reserve. The four-turn, 500-character-per-field transcript cap did not account for the remaining request budget. A stubbed SDK replay reproduced the overage with two previous turns and passed the same guard after trimming. The planner and guard now share the 6,000 input bound. The planner drops older transcript turns first, then shortens the newest turn if needed. Its mandatory context retains the operation, original appointment date for a reschedule, current constraints and offered slots. Confirmation and delivery identities remain in application storage. If mandatory context alone exceeds the bound, the planner reports a local error before sending. This conservative estimate can reject a large catalog or message even if its actual provider token count would fit. [Context sizing](../../app/agent.py) · [Hosted preflight](../../scripts/benchmark_turn_plan.py)
+The third history-enabled hosted request hit the application benchmark's preflight ceiling before transmission. The guard estimated input conservatively from the UTF-8 bytes of the compact request, including the strict schema, plus a 500-token framing reserve. The four-turn, 500-character-per-field transcript cap did not account for the remaining request budget. A stubbed SDK replay reproduced the overage with two previous turns and passed the same guard after trimming. The planner and guard now share the 6,000 input bound. The planner drops older transcript turns first, then shortens the newest turn if needed. Its mandatory context retains the operation, original appointment date for a reschedule, current constraints and offered slots. Confirmation and delivery identities remain in application storage. If mandatory context alone exceeds the bound, the planner reports a local error before sending. This conservative estimate can reject a large catalog or message even if its actual provider token count would fit. [Context sizing](../../app/ai_provider.py) · [Hosted preflight](../../scripts/benchmark_turn_plan.py)
 
 The targeted offline run passed 139 tests with 6 opt-in cases skipped. It covered the controlled hosted sequence, availability and corrections, stale and duplicate confirmations, cancellation transitions, privacy, same-professional references, ordinal selection, preservation of the original appointment after a conflict, and the exact input boundary. The full Windows offline run via `python -m pytest -q -p no:cacheprovider --basetemp=.venv/operation-offline-final --tb=short -rs` passed 442 tests with 55 opt-in PostgreSQL and live Ollama cases skipped. The tests used scripted responses, fictional customers and disposable SQLite databases. [TurnPlan tests](../../tests/test_turn_plan.py) · [Rescheduling tests](../../tests/test_reschedule.py)
 
@@ -161,7 +161,7 @@ On Windows, the focused replay passed 80 tests with one live case skipped. The w
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-focused-compact tests/test_turn_plan.py tests/test_reschedule.py tests/test_conversation_recovery.py tests/test_conversation_intelligence.py --tb=short -x
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-offline-final --tb=short -rs tests
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-postgres --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py tests/test_postgres_runtime.py --tb=short
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/planner-postgres --postgres tests/postgres/test_postgres_migrations.py tests/postgres/test_postgres_app.py tests/postgres/test_postgres_runtime.py --tb=short
 ```
 
 #### Hosted ten-slot revalidation
@@ -189,22 +189,22 @@ On December 8, 2026, a bounded local journey used Ollama 0.40.21 with cloud disa
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-offline tests --tb=short --show-capture=no -rs
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-ollama --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-grounded-ollama --live-ollama tests/whatsapp/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
 ```
 
 ## Local WhatsApp availability recovery
 
 On December 8, 2026, controlled replay reproduced the failure for a customer asking for availability tomorrow after 09:00. The Windows fixture fixes the São Paulo clock to Monday and checks Tuesday slots. With an invalid plan, a generic clarification, or an opening-hours action, the original application discarded the availability context or answered about business hours.
 
-The application now preserves a recognized standalone availability request with a relative date, an explicit time bound, and no named service. When the customer replies with a catalog name or alias, the app uses that choice and the stored window even if the planner returns a generic clarification. Four controlled outcomes passed, including a planner that added a service the customer had not named. Each run displayed eligible slots, required a bound confirmation, and replayed one saved appointment. Separate opening-hours, price, and negated service cases prevented unintended slot offers. The planner request and input budget are unchanged. [Regression cases](../../tests/test_whatsapp_conversation_quality.py)
+The application now preserves a recognized standalone availability request with a relative date, an explicit time bound, and no named service. When the customer replies with a catalog name or alias, the app uses that choice and the stored window even if the planner returns a generic clarification. Four controlled outcomes passed, including a planner that added a service the customer had not named. Each run displayed eligible slots, required a bound confirmation, and replayed one saved appointment. Separate opening-hours, price, and negated service cases prevented unintended slot offers. The planner request and input budget are unchanged. [Regression cases](../../tests/whatsapp/test_whatsapp_conversation_quality.py)
 
 A local Ollama 0.40.21 run with cloud disabled and `qwen2.5:3b` passed the Windows booking journey in 46.77 seconds of pytest wall time. The test made four planner attempts through the price and hours, availability, service selection, and ordinal selection turns. It checked the strict time boundary, one persisted booking after the bound confirmation, and an idempotent replay. The confirmation and replay made zero planner calls. This run does not establish broader model quality or real WhatsApp delivery.
 
 Seven focused regression cases passed. The full offline run passed 461 tests with 55 opt-in cases skipped. No OpenAI or Meta calls were made.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-focused tests/test_whatsapp_conversation_quality.py -k 'planner_recovery_preserves or opening_hours_question_does_not or service_mention_after' --tb=short --show-capture=no
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-ollama-journey --live-ollama tests/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-focused tests/whatsapp/test_whatsapp_conversation_quality.py -k 'planner_recovery_preserves or opening_hours_question_does_not or service_mention_after' --tb=short --show-capture=no
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-ollama-journey --live-ollama tests/whatsapp/test_whatsapp_conversation_quality.py::test_local_ollama_portuguese_quality --tb=short --show-capture=no
 .\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider --basetemp=.venv/wa-window-offline tests --tb=short --show-capture=no -rs
 ```
 
@@ -223,3 +223,9 @@ For a scoped rerun of the comparison, use PowerShell at the repository root with
 ```powershell
 .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_turn_plan.py -k comparison
 ```
+
+## December 7 TurnPlan checkpoints
+
+At `bca8242` plus local changes on `feature/conversation-reliability`, the first review checked documentation against the recorded `qwen2.5:3b` planner and classifier corpus without rerunning tests. The subsequent integrity pass covered grounded corrections, invalidated drafts, model-only times, affirmative appointment queries, stale receipts and preservation of original bookings. See [decision 0003](decisions/0003-bounded-turn-planning.md) and [regressions](../../tests/test_turn_plan.py).
+
+Disposable SQLite verification recorded 429 passes and 55 skips. Focused checks recorded 33 passes and one live skip. Application replay used all 20 captured outcomes including four bare confirmations. The live model fell below acceptance in the benchmark and seven-test rehearsal. Qualifying a model and verifying corrections, booking, cancellation and disclosures remained prerequisites for grounded response generation at that checkpoint.

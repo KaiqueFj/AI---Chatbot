@@ -22,7 +22,7 @@ The bootstrap has a demo default and a local Ollama override for `qwen2.5:3b`. T
 
 ## Repository health
 
-Largest tracked application and test files by bytes include `app/agent.py` (84,319 bytes, 1,585 lines), `tests/test_turn_plan.py` (33,871 bytes, 662 lines), `app/static/app.js` (28,110 bytes, 697 lines) and `tests/test_whatsapp_inbox.py` (25,316 bytes, 532 lines). The local development guide is 40,346 bytes and the AI evaluation record 33,037 bytes. The 31,282-byte salon catalog is active configuration. Source figures use the baseline Git blobs and count blank lines.
+Largest tracked application and test files by bytes include `app/agent.py` (84,319 bytes, 1,585 lines), `tests/test_turn_plan.py` (33,871 bytes, 662 lines), `app/static/app.js` (28,110 bytes, 697 lines) and `tests/whatsapp/test_whatsapp_inbox.py` (25,316 bytes, 532 lines). The local development guide is 40,346 bytes and the AI evaluation record 33,037 bytes. The 31,282-byte salon catalog is active configuration. Source figures use the baseline Git blobs and count blank lines.
 
 | Candidate | Evidence, benefit and risk |
 | --- | --- |

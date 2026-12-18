@@ -35,8 +35,22 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Open [the local chat and agenda](http://127.0.0.1:8000) and ask `Quais são os preços?`. The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
+In another PowerShell terminal with Node.js 24 and npm 11, start the [Next.js frontend](frontend/README.md).
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open [the local chat and agenda](http://127.0.0.1:3000/) and ask `Quais são os preços?`. Use [PostgreSQL for the shared deployment](docs/CONFIGURATION.md#private-web-deployment). The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
 
 Run the offline tests with `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`. The [local development guide](docs/LOCAL_DEVELOPMENT.md) has example conversations. The [roadmap](ROADMAP.md) tracks development and release checks.
 
-The [engineering knowledge base](docs/knowledge-base/index.md) links architecture, decisions, evaluation evidence, runbooks, and session handoffs.
+## Repository map
+
+- [Next.js and TypeScript](frontend/) serve chat and administration through the [FastAPI backend](app/main.py). See the [tenant routing and migration checklist](docs/knowledge-base/next-dashboard.md). The [WhatsApp service](app/whatsapp_runtime.py) runs separately. Both use the same [conversation store](app/conversation.py) and [booking rules](app/booking.py).
+- [Examples](examples/) hold business profiles. [Scripts](scripts/) contain benchmarks and the development workspace launcher.
+- [Tests](tests/) cover the shared engine and browser, with dedicated WhatsApp and PostgreSQL suites. See the [test guide](docs/knowledge-base/testing.md) for coverage and the [architecture guide](docs/knowledge-base/architecture.md) for module responsibilities.
+
+The [engineering knowledge base](docs/knowledge-base/index.md) links architecture, decisions, evaluation evidence, runbooks, and dashboard migration status.

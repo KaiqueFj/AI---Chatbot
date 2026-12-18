@@ -1,5 +1,17 @@
 # 00 - Handoff
 
+## Repository cleanup
+
+December 18, 2026 - `refactor/repository-cleanup` - Windows - baseline `a10022a`
+
+The source tree grew from 151 to 156 files and 26 to 28 directories, counting parent directories below the root and excluding generated or private files. The [provider](../../../app/ai_provider.py) consolidates the classifier and planner transport. The shared agent retains routing and confirmation. Moved 11 WhatsApp and six PostgreSQL modules under their respective test directories. Shared fixtures replace cross-test imports. No test or migration was dropped.
+
+The launcher still consumes workstream briefs and handoffs. Benchmarks still exercise the legacy classifier. Retain both. At that checkpoint FastAPI still served the dashboard. The follow-up recovered the [Next.js project](../../../frontend/README.md) from `8940927`. See [migration notes](../../knowledge-base/next-dashboard.md).
+
+- Windows virtual environment, synthetic data and disposable SQLite. Root discovery initially failed on ten private data directories. `python -X utf8 -m pytest -q -p no:cacheprovider` with a fresh temporary base passed 481 tests with 60 skips both with an explicit `tests/` baseline and from root after configuring discovery. Both runs emitted the same Starlette TestClient deprecation warning. The focused planner, MVP, observability and intelligence run passed 90 with one skip.
+- `node --test tests/test_calendar.mjs` passed all three before and after. Python compilation, app imports, JavaScript syntax, `pip check`, Compose configuration and local documentation links passed. TestClient served the dashboard, assets, health and appointment list on disposable SQLite. Offline tests exercised signed WhatsApp startup and replay with mocked transport.
+- The Docker Desktop Linux engine was unavailable. PostgreSQL integration, live providers, Meta and deployment remain unverified in this pass. Next product gate is [intended-shop approval](../../PILOT_ONBOARDING.md#intended-shop-sign-off).
+
 ## Technical stabilization
 
 The December 8 investigation correlated handset symptoms against read-only staging receipts and delivery metadata. The operator accepted stabilization and reported successful handset revalidation. The follow-on pass extracted temporal parsing, narrowed the named-price shortcut and reduced the salon request estimate by 246 units. Intended-shop sign-off is next. [Incident evidence and maintainability results](../../knowledge-base/technical-stabilization.md)

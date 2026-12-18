@@ -15,7 +15,7 @@ December 8, 2026 · `whatsapp-pilot-readiness` · `feature/conversation-reliabil
 
 ## Local WhatsApp rehearsal
 
-The [runtime regression](../../../tests/test_whatsapp_runtime.py) loads a fictional shop profile through the normal launcher. It posts signed Meta-format callbacks to the local webhook, runs the inbox and outbox workers, and checks the replies sent through a mocked Graph API transport. The test uses demo interpretation, disposable SQLite, and a fixed São Paulo calendar date.
+The [runtime regression](../../../tests/whatsapp/test_whatsapp_runtime.py) loads a fictional shop profile through the normal launcher. It posts signed Meta-format callbacks to the local webhook, runs the inbox and outbox workers, and checks the replies sent through a mocked Graph API transport. The test uses demo interpretation, disposable SQLite, and a fixed São Paulo calendar date.
 
 - Verified the customized greeting, two services and their prices and durations, the Janaína and Ravi staff list, Tuesday closure and Wednesday hours of 14:15–16:00.
 - For the 45-minute service with Janaína, the requested 14:45–16:00 window yielded exactly 14:45, 15:00 and 15:15. The customer chose the second option. SQLite stayed empty until the signed text confirmation linked to the current proposal.
