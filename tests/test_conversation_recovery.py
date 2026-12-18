@@ -165,7 +165,6 @@ def test_abbreviated_today_and_indirect_service_are_grounded(scenario):
 
 
 @pytest.mark.parametrize('interruption, status', [
-    ('Quais são os preços?', 200),
     ('Não preciso de nada', 200),
     ('recomeçar', 200),
     ('forçar falha do provedor', 502),
@@ -191,6 +190,7 @@ def test_claimed_first_slot_never_silently_substitutes_new_first(scenario):
         offered = displayed_slots(reply(client, session, AVAILABILITY))
         assert len(offered) >= 2
         first_hour, first_professional = offered[0]
+        assert 'R$ 45' in reply(client, session, 'Quais são os preços?')
         store.book('synthetic-competing-customer', 'corte', TOMORROW, first_professional, first_hour)
         recovered = reply(client, session, FIRST_CHOICE)
         alternatives = displayed_slots(recovered)
@@ -230,6 +230,7 @@ def test_second_offered_row_keeps_its_professional_at_the_same_time(scenario):
         assert len(offered) >= 2
         assert offered[0][0] == offered[1][0]
         assert offered[0][1] != offered[1][1]
+        assert 'R$ 45' in reply(client, session, 'Quais são os preços?')
         proposal = reply(client, session, 'o segundo horário tá bom')
         assert_proposal(proposal, 'Corte de cabelo', TOMORROW, offered[1])
         assert store.list() == []
@@ -246,7 +247,7 @@ def test_replaying_expired_offer_does_not_rearm_ordinal_selection(scenario):
         original = send(client, session, AVAILABILITY, request_id)
         assert original.status_code == 200
         assert displayed_slots(original.json()['reply'])
-        assert 'R$ 45' in reply(client, session, 'Quais são os preços?')
+        reply(client, session, 'recomeçar')
 
     with TestClient(create_app(path, 'ollama')) as client:
         replay = send(client, session, AVAILABILITY, request_id)

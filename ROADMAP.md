@@ -2,25 +2,39 @@
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
-See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone. The [engineering task registry](docs/workspace/TASKS.md) owns execution priority, dependencies and assignment status.
+See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone.
 
 ## Current priorities
 
 AtendeFlow is a WhatsApp receptionist running locally on Windows. The private dashboard supports the operator. Focus on one shop. Cloud deployment, enterprise and multi-product work, public web signup, and commercial billing are deferred. The sections below retain implementation history and the deferred backlog.
 
+Studio John Moraes is the simulated business profile. Intended-shop sign-off and pilot onboarding are deferred. Technical stabilization is closed at local checkpoint `a10022a`.
+
+| Order | Local priority | Implemented baseline and remaining work |
+| --- | --- | --- |
+| Complete | PostgreSQL validation | All 52 PostgreSQL cases skipped during stabilization ran successfully on disposable PostgreSQL 17. [PostgreSQL suite](tests/test_postgres_runtime.py) |
+| Accepted | Concurrent customers | Two workers on disposable PostgreSQL verified contested and independent bookings, sender isolation, duplicate suppression and restart recovery. [Concurrency regression](tests/test_whatsapp_inbox.py) |
+| Accepted locally | Studio John Moraes service comparisons | Targeted catalog comparisons, paired price and duration, configured packages, and mixed price and payment FAQ replies. [Conversation regressions](tests/test_whatsapp_conversation_quality.py) |
+| Complete locally | Contextual clarification | Preserve a distinct informational reference across turns and restart for standalone price and duration follow-ups. Verify ambiguity, corrections and expired ordinal handling. [Conversation regressions](tests/test_whatsapp_conversation_quality.py) |
+| Complete locally | Mixed-intent slot continuity | Preserve displayed slot references across price, duration and payment questions. Verify exact-row selection, conflict recovery, corrections and fresh confirmation. [Conversation regressions](tests/test_whatsapp_conversation_quality.py) |
+| 2 | Dashboard, audio and takeover | Queue visibility, local transcription and durable pause and resume are implemented and previously verified. Prioritize specific operator friction or a reproducible recovery failure. |
+
 - [x] Compose natural WhatsApp replies from validated prices, durations, opening hours, and staff. Preserve the planner budget and booking safeguards. [Verification](docs/knowledge-base/ai-evaluation.md#grounded-whatsapp-replies-on-windows)
 - [x] Resolve the availability clarification miss and verify a full Windows WhatsApp booking journey with local Qwen 2.5. [Verification](docs/knowledge-base/ai-evaluation.md#local-whatsapp-availability-recovery)
 - [x] Rehearse with a real Meta test phone and the local Windows service. Verified delivery, acknowledgment latency, a confirmed booking, and replay protection. [Rehearsal evidence](docs/PILOT_ONBOARDING.md#live-meta-test-phone-rehearsal)
 - [x] Add interactive confirmations bound to the current proposal. [Local verification](https://github.com/KaiqueFj/AI---Chatbot/blob/82957facc3bbef368c24adfc1b20bac63e728b7f/ACTIVE_TASK.md#verification)
-- [x] Add audio transcription through the same guarded conversation flow. [Local verification](docs/workspace/01/HANDOFF.md#whatsapp-voice-notes)
-- [x] Extend the handoff queue into operator takeover and safe resumption. [Local verification](docs/workspace/00/HANDOFF.md#operator-takeover-verification)
-- [x] Verify business customization across a complete local WhatsApp journey. [Local verification](docs/workspace/03/HANDOFF.md#local-whatsapp-rehearsal)
-- [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Voice note, button, replay and takeover evidence](docs/workspace/01/HANDOFF.md#live-handset-follow-up)
-- [x] Verify single-shop operator recovery and live delivery for PC staging. [Staging evidence](docs/workspace/00/HANDOFF.md#pilot-readiness)
-- [x] Verify the signed WhatsApp booking journey with real local Ollama and mocked Meta. [Local verification](docs/workspace/01/HANDOFF.md#signed-whatsapp-with-local-ollama)
-- [x] Show the oldest pending WhatsApp message age in the private PC dashboard. [Local verification](docs/workspace/01/HANDOFF.md#pc-whatsapp-queue-age)
-- [x] Show outbound backlog count and age in the private dashboard and scope held-reply review to the configured phone. [Verification](docs/workspace/00/HANDOFF.md#pc-stage-queue-reliability-batch)
-- [ ] Before a real-customer pilot, approve intended-shop policies. Rehearse ingress shutdown and reopening when preparing hosted deployment. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
+- [x] Add audio transcription through the same guarded conversation flow. [Audio regression](tests/test_whatsapp_audio.py)
+- [x] Extend the handoff queue into operator takeover and safe resumption. [Takeover regression](tests/test_whatsapp_inbox.py)
+- [x] Verify business customization across a complete local WhatsApp journey. [Rehearsal suite](tests/test_whatsapp_runtime.py)
+- [x] Implement and validate the accepted local business profile editor. The private SQLite dashboard supports Studio John Moraes profile changes and applies the saved profile to WhatsApp after restart. [Milestone verification](ACTIVE_TASK.md#verification) · [Owner workflow](docs/LOCAL_DEVELOPMENT.md#edit-the-local-business-profile)
+- [x] Redesign the private dashboard around the agenda, a stored-data overview and dedicated operator views. Local desktop and mobile verification passed. Human review is pending. [Dashboard verification](ACTIVE_TASK.md#dashboard-verification)
+- [ ] Review the locally verified Next.js dashboard alongside the original before approving retirement. Keep both local entrypoints available through review. [Migration and parity evidence](docs/knowledge-base/next-dashboard.md)
+- [x] Rehearse the current single-shop WhatsApp flow on the authorized Meta test phone after local acceptance. [Historical handoffs](docs/knowledge-base/handoffs/index.md#retired-workspace-handoffs)
+- [x] Verify single-shop operator recovery and live delivery for PC staging. [Historical handoffs](docs/knowledge-base/handoffs/index.md#retired-workspace-handoffs)
+- [x] Verify the signed WhatsApp booking journey with real local Ollama and mocked Meta. [Signed journey checks](tests/test_whatsapp_runtime.py)
+- [x] Show the oldest pending WhatsApp message age in the private PC dashboard. [Runtime regression](tests/test_whatsapp_runtime.py)
+- [x] Show outbound backlog count and age in the private dashboard and scope held-reply review to the configured phone. [Delivery lifecycle regression](tests/test_whatsapp_delivery_lifecycle.py)
+- [ ] Deferred until pilot work resumes. Approve intended-shop policies before a real-customer pilot. Keep hosted ingress rehearsal in the hosting backlog. [Fictional shop recovery evidence](docs/PILOT_ONBOARDING.md#fictional-shop-recovery-results)
 
 ## 1. Local MVP and validation
 

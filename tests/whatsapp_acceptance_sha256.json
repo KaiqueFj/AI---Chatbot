@@ -1,0 +1,9 @@
+{
+  "tests/conftest.py": "034ea7e602926761081394e22512c774f4cbef6df369342f1eabeacae7acecb2",
+  "tests/test_whatsapp_evaluation.py": "35c32d0d77cfb7857d9f057fdf4bf0f75c25db15b65844bc3eb16488cd528eb3",
+  "tests/whatsapp_evaluation_cases.py": "85ffb4958812db27497e751a91b31f489c8266d4ef9cfa337163db1f889491de",
+  "tests/whatsapp_evaluation_journeys.py": "6292b341ec11eb80336a295aa3ed82b51735fc666f5b3b5ca91e94904aa293b2",
+  "tests/whatsapp_evaluation_holdout.py": "0e7e61428ff273f0a7ccff8480e8227c48abe2a64dddc06e8dbe17a3d4e339ec",
+  "examples/barbershop_profile/catalog.json": "bb3f8ee86914b56b48ae2498a139b284bd00b8186166062db818b17070a7bfac",
+  "examples/barbershop_profile/schedule.json": "82f80d353b4cae68aebc8354e90278b3edb0ae525a53953f5cc0e922257a990e"
+}

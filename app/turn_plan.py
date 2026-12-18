@@ -99,6 +99,15 @@ class TurnPlan(BaseModel):
                 variant[field] = {'anyOf': options} if strict else next(
                     option for option in options if option['type'] != 'null'
                 )
+            if not strict and kinds == ['business_info']:
+                variants.append({
+                    'type': 'object', 'additionalProperties': False, 'required': ['kind', 'topic'],
+                    'properties': {'kind': variant['kind'], 'topic': {'type': 'string', 'enum': ['address', 'general']}},
+                })
+                variant['topic'] = {'type': 'string', 'enum': ['hours']}
+                variants.append({'type': 'object', 'properties': variant, 'required': ['kind', 'topic'],
+                                 'additionalProperties': False})
+                continue
             variants.append({'type': 'object', 'properties': variant, 'required': list(variant) if strict else ['kind'],
                              'additionalProperties': False})
         schema['properties']['actions']['items'] = {'anyOf': variants}

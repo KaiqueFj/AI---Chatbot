@@ -5,11 +5,14 @@ from .schedule import ScheduleSettings
 from .turn_plan import TurnPlan
 
 
-def planning_business_context(catalog: Catalog, schedule: ScheduleSettings) -> dict:
+def planning_business_context(catalog: Catalog, schedule: ScheduleSettings, *, message: str | None = None) -> dict:
+    # The application still resolves every alias. Only send relevant ones to the planner.
+    mentioned = catalog.service_key(message) if message is not None else None
     return {
         'services': [
             {'id': key, 'name': service.name,
-             'aliases': tuple(dict.fromkeys(alias for alias in service.aliases if alias not in (key, service.name)))}
+             'aliases': tuple(dict.fromkeys(alias for alias in service.aliases if alias not in (key, service.name)
+                                            and (mentioned is None or catalog.service_key(alias) in mentioned)))}
             for key, service in catalog.services.items()
         ],
         'professionals': catalog.professionals,

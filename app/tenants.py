@@ -78,7 +78,7 @@ def load_tenants(path: Path) -> list[Tenant]:
     return tenants
 
 
-def check_tenant_roles(tenants: list[Tenant]) -> None:
+def check_tenant_roles(tenants: list[Tenant], *, required_role: str | None = None) -> None:
     try:
         import psycopg
     except ImportError:
@@ -104,13 +104,15 @@ def check_tenant_roles(tenants: list[Tenant]) -> None:
                     for schema, usage, create, owner in db.execute("""
                         SELECT nspname, has_schema_privilege(oid, 'USAGE'),
                                has_schema_privilege(oid, 'CREATE'), pg_has_role(nspowner, 'MEMBER')
-                        FROM pg_catalog.pg_namespace WHERE nspname::text = ANY(%s)
-                    """, (schemas,))
+                        FROM pg_catalog.pg_namespace
+                        WHERE nspname::text = ANY(%s) OR (%s AND starts_with(nspname::text, 'barber_tenant_'))
+                    """, (schemas, required_role is not None))
                 }
         except psycopg.Error as exc:
             raise RuntimeError(f'Could not verify the database role for tenant {tenant.slug} ({type(exc).__name__}).') from None
 
-        if (elevated or role in roles or privileges.get(tenant.schema) != (True, False, False)
+        if (elevated or role in roles or (required_role is not None and role != required_role)
+                or privileges.get(tenant.schema) != (True, False, False)
                 or any(any(access) for schema, access in privileges.items() if schema != tenant.schema)):
             raise ValueError(f'Tenant {tenant.slug} requires a dedicated restricted role with access to its schema only.')
         roles.add(role)

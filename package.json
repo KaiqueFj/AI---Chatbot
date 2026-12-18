@@ -1,0 +1,8 @@
+{
+  "name": "atendeflow",
+  "private": true,
+  "scripts": {
+    "dev": ".venv\\Scripts\\python.exe -X utf8 -u -m scripts.dev",
+    "dev:whatsapp": ".venv\\Scripts\\python.exe -X utf8 -u -m scripts.dev --whatsapp"
+  }
+}

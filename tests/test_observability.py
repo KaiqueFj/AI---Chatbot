@@ -267,7 +267,8 @@ def test_model_errors_are_distinct_from_business_validation(tmp_path, monkeypatc
         business = send(client, session, 'sim')
         assert business.status_code == 200
         assert 'Ainda não há' in business.json()['reply']
-        failed = send(client, session, 'Onde fica a barbearia?')
+        # Exercise provider failures with an indirect request that requires inference.
+        failed = send(client, session, 'O que eu coloco no GPS pra chegar até aí?')
         if outcome == 'invalid_response':
             assert failed.status_code == 200
             assert 'explicar melhor' in failed.json()['reply']

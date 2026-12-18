@@ -1,4 +1,5 @@
-import {addDays, appointmentsByDay, businessToday, formatDay, weekDays} from './calendar.js';
+import {setupAgenda, money} from './agenda.js';
+import {setupProfileEditor} from './business-profile.js';
 
 const $=id=>document.getElementById(id);
 const appBase=new URL('.',import.meta.url);
@@ -8,7 +9,6 @@ let customerAuthRequired=null;
 let customerToken='';
 let customerGeneration=0;
 let customerController=new AbortController();
-const money=n=>n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 function bubble(text,kind='bot',target=$('messages')){const div=document.createElement('div');div.className='bubble '+kind;div.textContent=text;target.append(div);if(target.id==='messages')target.scrollTop=target.scrollHeight;return div;}
 async function api(path,options,retryTransport=false){
   const read=async()=>{
@@ -33,19 +33,84 @@ async function api(path,options,retryTransport=false){
 function item(title,detail,tag){const el=document.createElement('div');el.className='item';const left=document.createElement('div');const strong=document.createElement('strong');strong.textContent=title;const small=document.createElement('small');small.textContent=detail;left.append(strong,small);const right=document.createElement('span');right.className='status';right.textContent=tag;el.append(left,right);return el;}
 let services={};
 let customerGreeting='';
-let selectedDay=businessToday();
-let appointmentsByDate=new Map();
-let agendaStatus='loading';
-let summaryWeek=null;
-let summaryRequest=0;
-let agendaRequest=0;
 let handoffsRequest=0;
 let adminAuthMode=null;
 let whatsappOperations=false;
 let adminToken='';
 let adminGeneration=0;
 let adminController=new AbortController();
-const weekdays=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
+const navigation=$('sidebar-nav');
+const navToggle=$('nav-toggle');
+const chat=document.querySelector('.chat');
+const conversationLayout=document.querySelector('.conversation-layout');
+const views=[...navigation.querySelectorAll('[data-view]')];
+let activeView='agenda';
+
+function closeMenu(){
+  navigation.classList.remove('expanded');
+  navToggle.setAttribute('aria-expanded','false');
+}
+
+function showView(view,focus=false){
+  activeView=view;
+  for(const page of document.querySelectorAll('[data-page]'))page.hidden=page.dataset.page!==view;
+  for(const button of views){
+    if(button.dataset.view===view)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+  const title=$('view-title');
+  title.textContent=views.find(button=>button.dataset.view===view).textContent.trim().slice(1).trim();
+  closeMenu();
+  if(focus)title.focus();
+}
+function exposeDashboard(){
+  $('admin-access').hidden=true;
+  $('locked-chat').hidden=true;
+  conversationLayout.prepend(chat);
+  $('admin-dashboard').hidden=false;
+  navigation.hidden=false;
+  navToggle.hidden=false;
+  showView('agenda');
+}
+navToggle.addEventListener('click',()=>{
+  const expanded=navigation.classList.toggle('expanded');
+  navToggle.setAttribute('aria-expanded',String(expanded));
+});
+views.forEach(button=>button.addEventListener('click',()=>{
+  if(!canReadAdmin())return;
+  showView(button.dataset.view,true);
+  if(activeView==='overview')refreshAgenda();
+  if(activeView==='conversations')refreshHandoffs();
+}));
+$('overview-agenda').addEventListener('click',()=>showView('agenda',true));
+$('open-locked-chat').addEventListener('click',()=>{
+  $('locked-chat').append(chat);
+  $('locked-chat').hidden=false;
+  $('admin-access').hidden=true;
+  $('view-title').textContent='Conversas';
+  $('view-title').focus();
+});
+$('back-to-access').addEventListener('click',()=>{
+  $('locked-chat').hidden=true;
+  $('admin-access').hidden=false;
+  $('view-title').textContent='Painel de gestão';
+  $('open-locked-chat').focus();
+});
+
+const themeButton=$('theme');
+function setTheme(dark){
+  document.documentElement.dataset.theme=dark?'dark':'light';
+  themeButton.setAttribute('aria-pressed',String(dark));
+}
+try{
+  const preferred=localStorage.getItem('atendeflow-theme');
+  setTheme(preferred?preferred==='dark':matchMedia('(prefers-color-scheme: dark)').matches);
+}catch{setTheme(false);}
+themeButton.addEventListener('click',()=>{
+  const dark=themeButton.getAttribute('aria-pressed')!=='true';
+  setTheme(dark);
+  try{localStorage.setItem('atendeflow-theme',dark?'dark':'light');}catch{}
+});
 
 function canReadAdmin(){
   return adminAuthMode==='none' || Boolean(adminToken);
@@ -53,12 +118,19 @@ function canReadAdmin(){
 
 function lockAdmin(message=''){
   const dashboard=$('admin-dashboard');
-  const restoreFocus=dashboard.contains(document.activeElement);
+  const restoreFocus=$('admin-lock')===document.activeElement || dashboard.contains(document.activeElement) || navigation.contains(document.activeElement);
   adminToken='';
   adminGeneration++;
   adminController.abort();
   adminController=new AbortController();
+  profileEditor.clear();
   dashboard.hidden=true;
+  navigation.hidden=true;
+  navToggle.hidden=true;
+  $('admin-lock').hidden=true;
+  $('locked-chat').hidden=true;
+  $('view-title').textContent='Painel de gestão';
+  closeMenu();
   $('admin-access').hidden=false;
   $('admin-token').value='';
   $('admin-email').value='';
@@ -66,13 +138,7 @@ function lockAdmin(message=''){
   $('admin-unlock').disabled=false;
   $('admin-access-status').textContent=message;
 
-  appointmentsByDate=new Map();
-  agendaStatus='loading';
-  summaryWeek=null;
-  $('confirmed').textContent='—';
-  $('cancelled').textContent='—';
-  $('revenue').textContent='—';
-  $('summary-status').textContent='';
+  agenda.clear();
   $('handoffs').replaceChildren();
   $('handoff-error').textContent='';
   $('held-replies').replaceChildren();
@@ -81,8 +147,6 @@ function lockAdmin(message=''){
   $('whatsapp-recovery-status').textContent='';
   $('held-replies-status').textContent='';
   $('held-replies-refresh').disabled=false;
-  renderWeek();
-  renderAppointments();
   if(restoreFocus)$(adminAuthMode==='supabase'?'admin-email':'admin-token').focus();
 }
 
@@ -105,108 +169,17 @@ async function adminApi(path,options={}){
   }
 }
 
-function renderWeek(){
-  const days=weekDays(selectedDay);
-  const today=businessToday();
-  $('week-range').textContent=formatDay(days[0])+' a '+formatDay(days[6]);
-  const buttons=days.map((day,index)=>{
-    const button=document.createElement('button');
-    const label=document.createElement('span');
-    const number=document.createElement('strong');
-    const count=document.createElement('span');
-    const appointments=appointmentsByDate.get(day)??[];
-    button.type='button';
-    button.dataset.day=day;
-    button.setAttribute('aria-pressed',String(day===selectedDay));
-    if(day===today)button.setAttribute('aria-current','date');
-    button.setAttribute('aria-label',formatDay(day,true)+
-      (agendaStatus==='ready'?', '+appointments.length+' '+(appointments.length===1?'agendamento':'agendamentos'):''));
-    label.textContent=weekdays[index];
-    number.textContent=String(Number(day.slice(-2)));
-    count.className='day-count';
-    count.textContent=agendaStatus==='ready'&&appointments.length?String(appointments.length):'';
-    button.append(label,number,count);
-    button.addEventListener('click',()=>showDay(day));
-    return button;
-  });
-  // Keep keyboard focus on the same day when rerendering the strip.
-  const active=$('calendar-week').contains(document.activeElement)?document.activeElement.dataset.day:null;
-  $('calendar-week').replaceChildren(...buttons);
-  if(active)buttons.find(button=>button.dataset.day===active)?.focus();
-}
+const profileEditor=setupProfileEditor(adminApi);
 
-function renderAppointments(){
-  $('appointment-day').textContent=formatDay(selectedDay,true);
-  const agenda=$('appointments');
-  if(agendaStatus!=='ready'){
-    agenda.textContent=agendaStatus==='error'?'Não foi possível atualizar a agenda.':'Carregando agenda…';
-    return;
-  }
-  const appointments=appointmentsByDate.get(selectedDay)??[];
-  agenda.replaceChildren(...appointments.map(a=>item(
-    '#'+a.id+' · '+(Object.hasOwn(services,a.service)?services[a.service].name:a.service),
-    a.start_at.slice(11,16)+' · '+a.professional,
-    a.status==='confirmed'?'Confirmado':'Cancelado',
-  )));
-  if(!appointments.length)agenda.textContent='Nenhum agendamento neste dia.';
-}
-
-async function refreshSummary(weekStart){
-  if(!canReadAdmin())return;
-  const generation=adminGeneration;
-  summaryWeek=weekStart;
-  const request=++summaryRequest;
-  const status=$('summary-status');
-  $('confirmed').textContent='—';
-  $('cancelled').textContent='—';
-  $('revenue').textContent='—';
-  status.textContent='Carregando resumo…';
-  try{
-    const summary=await adminApi('api/appointments/summary?'+new URLSearchParams({week_start:weekStart}));
-    if(generation!==adminGeneration || request!==summaryRequest)return;
-    $('confirmed').textContent=summary.confirmed;
-    $('cancelled').textContent=summary.cancelled;
-    $('revenue').textContent=money(summary.scheduled_value);
-    status.textContent='';
-  }catch{
-    if(generation===adminGeneration && request===summaryRequest){
-      status.textContent='Não foi possível carregar o resumo da semana.';
-    }
-  }
-}
-
-function showDay(day){
-  selectedDay=day;
-  renderWeek();
-  renderAppointments();
-  const monday=weekDays(day)[0];
-  if(monday!==summaryWeek)refreshSummary(monday);
-}
+const agenda=setupAgenda(refreshAgenda);
 
 async function refreshAgenda(){
   if(!canReadAdmin())return;
   const generation=adminGeneration;
-  const request=++agendaRequest;
-  const summary=refreshSummary(weekDays(selectedDay)[0]);
-  try{
-    const {appointments}=await adminApi('api/appointments');
-    if(generation!==adminGeneration || request!==agendaRequest)return;
-    appointmentsByDate=appointmentsByDay(appointments);
-    agendaStatus='ready';
-  }catch{
-    if(generation!==adminGeneration || request!==agendaRequest)return;
-    agendaStatus='error';
-  }
-  renderWeek();
-  renderAppointments();
-  await summary;
+  await agenda.refresh(()=>adminApi('api/appointments'),()=>generation===adminGeneration);
 }
 
-$('previous-week').addEventListener('click',()=>showDay(addDays(selectedDay,-7)));
-$('next-week').addEventListener('click',()=>showDay(addDays(selectedDay,7)));
-$('today').addEventListener('click',()=>showDay(businessToday()));
-renderWeek();
-renderAppointments();
+$('handoffs-refresh').addEventListener('click',refreshHandoffs);
 async function refreshHandoffs(){
   if(!canReadAdmin())return;
   const generation=adminGeneration;
@@ -401,11 +374,11 @@ $('admin-form').addEventListener('submit',async event=>{
     adminToken=token;
     generation=++adminGeneration;
     const restoreFocus=$('admin-access').contains(document.activeElement);
-    $('admin-access').hidden=true;
-    $('admin-dashboard').hidden=false;
+    exposeDashboard();
+    $('admin-lock').hidden=false;
     status.textContent='';
     if(restoreFocus)$('admin-lock').focus();
-    await Promise.all([refreshDashboard(),refreshHeldReplies()]);
+    await refreshDashboard();
   }catch(error){
     if(generation!==adminGeneration)return;
     if(!individual){
@@ -652,8 +625,10 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     const data=await api('api/business');
     if(typeof data.business.name==='string' && data.business.name.trim()){
       businessName.textContent=data.business.name;
+      $('workspace-name').textContent=data.business.name;
     }
     services=data.business.services;
+    agenda.setCatalog(services,data.business.professionals);
     customerGreeting=typeof data.customer_greeting==='string'?data.customer_greeting:'';
     customerAuthRequired=data.customer_auth_required===true;
     openConversationHistory.hidden=!data.conversation_history_enabled;
@@ -669,6 +644,8 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     $('mode').textContent={demo:'Demo · sem IA',ollama:'IA · Ollama local',openai:'IA · OpenAI'}[data.mode];
     $('services').replaceChildren(...Object.values(services).map(s=>item(s.name,s.minutes+' min',money(s.price))));
     adminAuthMode=data.admin_auth_mode ?? (data.admin_auth_required===true?'token':'none');
+    document.querySelectorAll('[data-profile-actions]').forEach(node=>node.hidden=data.business_profile_editor!==true);
+    document.querySelectorAll('[data-profile-unavailable]').forEach(node=>node.hidden=data.business_profile_editor===true);
     whatsappOperations=data.whatsapp_operations===true;
     if(!['none','token','supabase'].includes(adminAuthMode)) throw Error('Modo de autenticação inválido.');
     const authRequired=adminAuthMode!=='none';
@@ -679,19 +656,20 @@ $('form').addEventListener('submit',e=>{e.preventDefault();send($('message').val
     signInFields.hidden=signInFields.disabled=!individual;
     $('admin-unlock').textContent=individual?'Entrar':'Desbloquear painel';
     $('admin-lock').textContent=individual?'Sair do painel':'Bloquear painel';
-    $('admin-lock').hidden=!authRequired;
     $('admin-demo-hint').hidden=authRequired;
     $('held-replies-panel').hidden=!authRequired;
+    $('operations-unavailable').hidden=authRequired;
     $('whatsapp-operations-summary').hidden=!whatsappOperations;
     $('held-replies-heading').textContent=whatsappOperations?'Mensagens do WhatsApp':'Respostas retidas';
     if(authRequired){
       lockAdmin();
     }else{
-      $('admin-dashboard').hidden=false;
+      exposeDashboard();
       await refreshDashboard();
     }
   }catch(error){
     $('mode').textContent='Offline';
-    bubble(error.message);
+    $('view-title').textContent='Painel indisponível';
+    $('workspace-name').textContent='Falha ao conectar';
   }
 })();

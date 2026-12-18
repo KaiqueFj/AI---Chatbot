@@ -1,7 +1,79 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Barber AI • MVP</title><link rel="stylesheet" href="style.css"></head>
-<body><header><div><small>BARBER AI / LOCAL MVP</small><h1>Recepção inteligente</h1><p>Teste o atendimento e acompanhe a agenda em tempo real.</p></div><span id="mode">Conectando…</span></header>
-<main><section class="chat">
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AtendeFlow · Painel</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true">a</span><div><strong>AtendeFlow</strong><small id="workspace-name">Painel de gestão</small></div></div>
+    <button id="nav-toggle" type="button" aria-controls="sidebar-nav" aria-expanded="false" hidden>Menu</button>
+    <nav id="sidebar-nav" aria-label="Seções do painel" hidden><button type="button" data-view="agenda"><span aria-hidden="true">▦</span>Agenda</button>
+<button type="button" data-view="overview"><span aria-hidden="true">◫</span>Visão geral</button>
+<button type="button" data-view="conversations"><span aria-hidden="true">◌</span>Conversas</button>
+<button type="button" data-view="business"><span aria-hidden="true">▤</span>Gestão do negócio</button>
+<button type="button" data-view="assistant"><span aria-hidden="true">✧</span>Personalização da IA</button>
+<button type="button" data-view="admin"><span aria-hidden="true">⚙</span>Administração</button>
+</nav>
+    <div class="sidebar-footer"><button id="theme" type="button" aria-pressed="false">Tema escuro</button></div>
+  </aside>
+  <main>
+    <header class="topbar"><h1 id="view-title" tabindex="-1">Painel de gestão</h1><div class="top-actions"><span id="mode" role="status">Conectando…</span><button id="admin-lock" type="button" hidden>Bloquear painel</button></div></header>
+    <div class="workspace">
+      <section id="admin-access" class="panel" aria-labelledby="admin-access-heading" hidden>
+  <h2 id="admin-access-heading">Acesso administrativo</h2>
+  <form id="admin-form" method="post" autocomplete="off">
+    <fieldset id="admin-token-fields" class="admin-fields">
+      <label for="admin-token">Token de acesso</label>
+      <input id="admin-token" type="password" required autocomplete="off" spellcheck="false">
+    </fieldset>
+    <fieldset id="admin-sign-in-fields" class="admin-fields" hidden disabled>
+      <label for="admin-email">E-mail</label>
+      <input id="admin-email" type="email" minlength="3" maxlength="254" required spellcheck="false">
+      <label for="admin-password">Senha</label>
+      <input id="admin-password" type="password" maxlength="1024" required autocomplete="off">
+    </fieldset>
+    <button id="admin-unlock" type="submit">Desbloquear painel</button>
+  </form>
+  <p id="admin-access-status" role="status"></p>
+  <button id="open-locked-chat" type="button">Abrir chat de teste</button>
+</section>
+
+      <div id="admin-dashboard" hidden>
+        <section data-page="agenda" aria-label="Agenda">
+          <div class="page-intro"><p>Consulte os horários e acompanhe os atendimentos da equipe.</p><button id="agenda-refresh" type="button">Atualizar agenda</button></div>
+          <section class="panel calendar-panel" aria-label="Calendário">
+            <div class="calendar-toolbar">
+              <div class="period-controls">
+                <button id="previous-period" type="button" aria-label="Período anterior">‹</button>
+                <button id="next-period" type="button" aria-label="Próximo período">›</button>
+                <button id="today" type="button">Hoje</button>
+              </div>
+              <div class="calendar-filters">
+                <label class="professional-filter" for="professional">Profissional<select id="professional"><option value="">Todos</option></select></label>
+                <div id="calendar-views" class="segmented" role="group" aria-label="Visualização da agenda"><button type="button" data-calendar-view="day">Dia</button><button type="button" data-calendar-view="week">Semana</button><button type="button" data-calendar-view="month">Mês</button></div>
+              </div>
+            </div>
+            <div class="calendar-heading"><h2 id="period-title" aria-live="polite"></h2><p id="business-hours" hidden></p></div>
+            <p id="agenda-status" role="status"></p>
+            <div id="calendar-grid"></div>
+            <section id="day-agenda" aria-labelledby="appointment-day"><h3 id="appointment-day"></h3><div id="appointments"></div></section>
+          </section>
+          <p id="admin-demo-hint" class="hint" hidden>Agenda local sem autenticação. Use apenas dados fictícios.</p>
+        </section>
+        <section data-page="overview" aria-label="Visão geral" hidden>
+          <div class="page-intro"><p>Indicadores da semana atual no horário de São Paulo.</p><button id="overview-agenda" type="button">Abrir agenda →</button></div>
+          <p id="overview-status" role="status"></p>
+          <div class="stats">
+            <article class="panel"><h2>Confirmados</h2><strong id="confirmed">—</strong></article>
+            <article class="panel"><h2>Cancelados</h2><strong id="cancelled">—</strong></article>
+            <article class="panel"><h2>Valor agendado</h2><strong id="scheduled-value">—</strong><p>Valor dos horários confirmados, sem registro de recebimentos.</p></article>
+          </div>
+          <div class="overview-charts">
+            <section class="panel"><h2>Movimento da semana</h2><div id="week-chart"></div></section>
+            <section class="panel"><h2>Confirmados por profissional</h2><div id="team-chart"></div></section>
+          </div>
+        </section>
+        <section data-page="conversations" aria-label="Conversas" hidden>
+          <div class="page-intro"><p>Teste o atendimento e acompanhe os pedidos de ajuda humana.</p></div>
+          <div class="conversation-layout"><section class="chat">
 <div class="chat-head"><div class="avatar">B</div><div><strong id="business-name">Barbearia Demo</strong><small>Assistente virtual • ambiente de teste</small></div><button id="customer-lock" type="button" hidden>Sair da conta</button></div>
 <section id="customer-access" aria-labelledby="customer-access-heading" hidden>
   <h2 id="customer-access-heading">Acesse seu atendimento</h2>
@@ -18,54 +90,24 @@
 <div id="messages" role="log" aria-label="Mensagens da conversa" tabindex="0"></div><div class="quick"><button data-message="Quais são os preços?">Preços</button><button data-message="Quero agendar">Agendar</button><button id="open-history" type="button" aria-haspopup="dialog">Meus horários</button><button id="open-conversation-history" type="button" aria-haspopup="dialog" hidden>Histórico da conversa</button><button type="button" data-message="Quero falar com um atendente">Falar com atendente</button></div><form id="form"><input id="message" placeholder="Digite sua mensagem…" aria-label="Mensagem" maxlength="1000" required autocomplete="off"><button id="send" type="submit">Enviar</button></form>
 </div>
 </section>
-<aside>
-<section id="admin-access" class="panel" aria-labelledby="admin-access-heading" hidden>
-  <h2 id="admin-access-heading">Acesso administrativo</h2>
-  <form id="admin-form" method="post" autocomplete="off">
-    <fieldset id="admin-token-fields" class="admin-fields">
-      <label for="admin-token">Token de acesso</label>
-      <input id="admin-token" type="password" required autocomplete="off" spellcheck="false">
-    </fieldset>
-    <fieldset id="admin-sign-in-fields" class="admin-fields" hidden disabled>
-      <label for="admin-email">E-mail</label>
-      <input id="admin-email" type="email" minlength="3" maxlength="254" required spellcheck="false">
-      <label for="admin-password">Senha</label>
-      <input id="admin-password" type="password" maxlength="1024" required autocomplete="off">
-    </fieldset>
-    <button id="admin-unlock" type="submit">Desbloquear painel</button>
-  </form>
-  <p id="admin-access-status" role="status"></p>
-</section>
-<div id="admin-dashboard" hidden>
-<section class="panel" aria-labelledby="agenda-heading">
-  <div class="admin-heading">
-    <h2 id="agenda-heading">Agenda</h2>
-    <button id="admin-lock" type="button" hidden>Bloquear painel</button>
-  </div>
-  <p id="business-hours" hidden></p>
-  <div class="calendar-nav">
-    <button id="previous-week" type="button" aria-label="Semana anterior">‹</button>
-    <span id="week-range" aria-live="polite"></span>
-    <button id="next-week" type="button" aria-label="Próxima semana">›</button>
-    <button id="today" type="button">Hoje</button>
-  </div>
-  <div id="calendar-week" class="calendar-week" role="group" aria-label="Dias da semana"></div>
-  <section aria-labelledby="weekly-summary-title">
-    <h3 id="weekly-summary-title">Resumo da semana</h3>
-    <div class="stats">
-      <div><small>Confirmados</small><strong id="confirmed">—</strong></div>
-      <div><small>Cancelados</small><strong id="cancelled">—</strong></div>
-      <div><small>Valor agendado</small><strong id="revenue">—</strong></div>
-    </div>
-    <p id="summary-status" role="status"></p>
-  </section>
-  <section aria-labelledby="appointment-day">
-    <h3 id="appointment-day"></h3>
-    <div id="appointments" aria-live="polite">Carregando agenda…</div>
-  </section>
-  <p id="admin-demo-hint" class="hint">Agenda local, sem autenticação. Apenas para dados fictícios.</p>
-</section><section class="panel"><h2>Fila de atendimento</h2><div id="handoffs" aria-live="polite"></div><p id="handoff-error" role="status"></p></section>
-<section id="held-replies-panel" class="panel" aria-labelledby="held-replies-heading" hidden>
+
+            <section class="panel"><div class="admin-heading"><h2>Fila de atendimento</h2><button id="handoffs-refresh" type="button">Atualizar</button></div><div id="handoffs" aria-live="polite">Carregando fila…</div><p id="handoff-error" role="status"></p></section>
+          </div>
+        </section>
+        <section data-page="business" aria-label="Gestão do negócio" hidden>
+          <div class="page-intro"><p>Organize o catálogo, a equipe e os horários de atendimento.</p></div>
+          <div data-profile-actions hidden class="settings-grid"><article class="panel settings-card"><div><h2>Estabelecimento e horários</h2><p>Nome, endereço e regras de disponibilidade.</p></div><button type="button" data-profile-section="settings" aria-haspopup="dialog">Editar</button></article><article class="panel settings-card"><div><h2>Serviços e preços</h2><p>Catálogo, duração e valor dos atendimentos.</p></div><button type="button" data-profile-section="services" aria-haspopup="dialog">Editar</button></article><article class="panel settings-card"><div><h2>Profissionais</h2><p>Equipe que aparece nas opções de agendamento.</p></div><button type="button" data-profile-section="professionals" aria-haspopup="dialog">Editar</button></article></div>
+          <p data-profile-unavailable hidden class="panel">A edição do perfil está indisponível neste ambiente.</p>
+          <section class="panel active-catalog"><h2>Catálogo em uso</h2><div id="services"></div></section>
+        </section>
+        <section data-page="assistant" aria-label="Personalização da IA" hidden>
+          <div class="page-intro"><p>Defina as mensagens e informações usadas no atendimento.</p></div>
+          <div data-profile-actions hidden class="settings-grid"><article class="panel settings-card"><div><h2>Perguntas frequentes e políticas</h2><p>Respostas aprovadas para as dúvidas dos clientes.</p></div><button type="button" data-profile-section="faq" aria-haspopup="dialog">Editar</button></article><article class="panel settings-card"><div><h2>Assistente e mensagens</h2><p>Saudação, confirmações e estilo de resposta.</p></div><button type="button" data-profile-section="voice" aria-haspopup="dialog">Editar</button></article></div>
+          <p data-profile-unavailable hidden class="panel">A edição do perfil está indisponível neste ambiente.</p>
+        </section>
+        <section data-page="admin" aria-label="Administração" hidden>
+          <div class="page-intro"><p>Acompanhe o ambiente e diagnostique a fila de mensagens.</p></div>
+          <section id="held-replies-panel" class="panel" aria-labelledby="held-replies-heading" hidden>
   <div class="admin-heading">
     <h2 id="held-replies-heading">Respostas retidas</h2>
     <button id="held-replies-refresh" type="button">Atualizar</button>
@@ -80,8 +122,26 @@
   </div>
   <div id="held-replies"></div>
 </section>
+          <p id="operations-unavailable" class="panel" hidden>As operações de mensagens estão indisponíveis neste ambiente.</p>
+        </section>
+      </div>
+      <p id="profile-feedback" class="feedback" role="status" hidden></p>
+      <section id="locked-chat" aria-label="Conversas" hidden><button id="back-to-access" type="button">Voltar ao acesso administrativo</button></section>
+    </div>
+  </main>
 </div>
-<section class="panel"><small>CATÁLOGO</small><h2>Serviços</h2><div id="services"></div></section></aside></main>
+<dialog id="business-profile-dialog" class="history-dialog profile-dialog" aria-labelledby="business-profile-title">
+  <div class="history-header">
+    <h2 id="business-profile-title">Perfil do estabelecimento</h2>
+    <button id="business-profile-close" type="button" autofocus>Fechar</button>
+  </div>
+  <p>Após salvar, reinicie o painel e o serviço local do WhatsApp para aplicar as alterações.</p>
+  <form id="business-profile-form" hidden>
+    <div id="business-profile-fields"></div>
+    <div class="profile-actions"><button type="submit">Salvar perfil</button></div>
+  </form>
+  <p id="business-profile-status" role="status"></p>
+</dialog>
 <dialog id="customer-history" class="history-dialog" aria-labelledby="history-title">
   <div class="history-header">
     <h2 id="history-title">Meus horários</h2>
@@ -99,4 +159,9 @@
   <div id="conversation-turns" aria-label="Mensagens salvas"></div>
   <p id="conversation-history-status" role="status"></p>
 </dialog>
-<footer>WhatsApp não conectado • Ambiente local</footer><script type="module" src="app.js"></script></body></html>
+
+<dialog id="appointment-dialog" class="history-dialog" aria-labelledby="appointment-title">
+  <div class="history-header"><h2 id="appointment-title">Detalhes do agendamento</h2><form method="dialog"><button type="submit" autofocus>Fechar</button></form></div>
+  <dl id="appointment-details"></dl>
+</dialog>
+<script type="module" src="app.js"></script></body></html>

@@ -117,6 +117,57 @@ $env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_MIGRATION_DSN
 
 Keep connection strings out of Git. The integration tests require a disposable loopback database with a test administrator that can create roles and schemas. They create temporary schemas and restricted app logins. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database.
 
+### Isolated Supabase development database
+
+Use `barber_tenant_studio_john_moraes_dev` for the local Studio John Moraes dashboard, synthetic WhatsApp checks and [authorized WhatsApp test channel](LOCAL_DEVELOPMENT.md#whatsapp-test-channel). The configured `barber` schema contains existing records. A `SchemaNotReady` error at startup means the selected schema needs the version expected by the checkout. The verified shared schema was at version 4. This checkout expects version 7, which adds the saved business profile to the existing booking and conversation schema.
+
+Use a direct connection or the Supabase **Session pooler** on port `5432` with `sslmode=verify-full` and the project's CA configured in PostgreSQL's trust settings. The session pooler was verified to preserve prepared statements and worker advisory locks across transactions. The transaction pooler cannot provide the session guarantees used by the worker. [Supabase PostgreSQL connection modes](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+When using a PostgreSQL URI, percent-encode reserved characters in the password. An unescaped `@` can cause libpq to interpret part of the password as the hostname. Keep the `@` separating the password and hostname as written by Supabase.
+
+After confirming the project and the empty development scope in a read-only transaction, provision the schema and its dedicated app login once. Run both commands from the repository root in an operator shell with the approved owner connection set privately as `BARBER_POSTGRES_MIGRATION_DSN`.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.postgres_migrations --tenant studio-john-moraes-dev
+.\.venv\Scripts\python.exe -m app.postgres_roles --tenant studio-john-moraes-dev
+```
+
+Enter a generated password at the prompt. Keep the owner connection out of the runtime environment. For later additive migrations on this scope, use the same explicit `--tenant` on both commands and add `--refresh-grants` to `app.postgres_roles`.
+
+Set these values in the Git-ignored root `.env`. Both online npm commands use the restricted DSN and admin settings from this file, ignoring shell overrides. Keep any shared DSN separate from the restricted setting. The launcher excludes shared and migration credentials from its children.
+
+```dotenv
+BARBER_POSTGRES_DEV_DSN=<restricted development login connection string>
+BARBER_ADMIN_AUTH_MODE=supabase
+BARBER_ADMIN_USER_IDS=<comma-separated development Auth user UUIDs>
+AI_MODE=demo
+```
+
+Use the `barber_tenant_studio_john_moraes_dev_app` login. With the session pooler, use `<role>.<project-ref>` as the connection username. FastAPI reuses `BARBER_SUPABASE_AUTH_URL` and `BARBER_SUPABASE_AUTH_KEY` from the backend `.env`. The development startup check requires the restricted login and refuses access to the shared `barber` schema. Leave `DB_PATH` and `BARBER_TENANTS_PATH` unset for this process. Seed only a new empty schema. Start the app from the repository root.
+
+```powershell
+.\.venv\Scripts\python.exe -m dotenv -f .env run -- .\.venv\Scripts\python.exe -m app.seed_development
+npm run dev
+```
+
+The seed uses the existing example profile, service catalog, professionals, schedule, FAQs and assistant messages. It inserts two confirmed and one cancelled fictional appointment on the next eligible open days. An optional `--on-or-after YYYY-MM-DD` must fall within the profile's booking horizon. Subsequent runs leave the seed and any profile edits in place. A partly populated scope requires review before seeding.
+
+For an already provisioned development environment, [`npm run dev`](LOCAL_DEVELOPMENT.md#run-on-windows-powershell) from the repository root starts both processes in one terminal and keeps backend credentials out of Next.js. It does not seed or migrate PostgreSQL.
+
+The Next.js server proxies typed API requests to FastAPI. Sign in with an allowlisted Supabase Auth development account. The service price in an existing appointment stays at its booked value. After changing a catalog price, restart the FastAPI process to apply the new profile to booking and conversation requests.
+
+As of 2026-12-15, `npm run dev:whatsapp` requires this restricted development DSN, Supabase admin login and a saved profile. The launcher reads the same `AI_MODE` from the root `.env` for both processes and starts the test channel only after confirmation. Restart both processes after editing the saved profile. The default WhatsApp entrypoint still rejects live sends with a development DSN. The development dashboard exposes appointments while manual queue recovery stays disabled.
+
+From the repository root, check that the WhatsApp worker loads the saved profile from the same isolated schema with simulated delivery.
+
+```powershell
+.\.venv\Scripts\python.exe -m dotenv -f .env run -- .\.venv\Scripts\python.exe -m app.whatsapp_webhook_rehearsal --development
+```
+
+The command runs the webhook and worker in-process with demo inference and a mocked Meta transport. It checks signature enforcement, replay deduplication and a single reply quoting the saved price and duration of `corte_feminino`. Each run leaves a fictional inbound event and its delivery record in the isolated database. The [PostgreSQL integration test](../tests/test_supabase_development.py) runs the same check against disposable PostgreSQL.
+
+To leave the development session, stop Next.js and FastAPI. Use `npm run dev -- --offline` for a disposable SQLite preview that ignores both backend env files. Leave the isolated hosted records in place for follow-up. The running staging callback and its configuration need no change.
+
 ### Import a SQLite backup into PostgreSQL
 
 Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_MIGRATION_DSN` set for that target, run:

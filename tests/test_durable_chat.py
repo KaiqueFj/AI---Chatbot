@@ -57,7 +57,8 @@ def test_receipt_replays_across_app_restart_without_inference(tmp_path, monkeypa
 
     monkeypatch.setattr('app.agent.parse_turn_plan', classify)
 
-    message = 'Onde fica a barbearia?'
+    # Direct address questions bypass inference. Exercise the provider path here.
+    message = 'O que eu coloco no GPS pra chegar até aí?'
     with TestClient(create_app(path, 'ollama')) as client:
         original = send(client, session, message, key)
         assert 'Endereço fictício' in reply(original)
@@ -190,7 +191,7 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
     slow_session, fast_session = uuid4(), uuid4()
 
     def classify(message, mode, **context):
-        if message == 'Onde fica a barbearia?':
+        if message == 'O que eu coloco no GPS pra chegar até aí?':
             entered.set()
             assert release.wait(timeout=15)
         return planned('info', topic='address')
@@ -198,7 +199,7 @@ def test_slow_inference_does_not_block_an_unrelated_session(tmp_path, monkeypatc
     monkeypatch.setattr('app.agent.parse_turn_plan', classify)
     with TestClient(create_app(tmp_path / 'chat.db', 'ollama')) as client:
         with ThreadPoolExecutor(max_workers=2) as worker:
-            slow = worker.submit(send, client, slow_session, 'Onde fica a barbearia?')
+            slow = worker.submit(send, client, slow_session, 'O que eu coloco no GPS pra chegar até aí?')
             try:
                 assert entered.wait(timeout=5)
                 fast = worker.submit(send, client, fast_session, 'Qual é o preço?')
@@ -248,7 +249,7 @@ def test_concurrent_requests_with_same_key_classify_once(tmp_path, monkeypatch):
     release = Event()
     calls = []
     session, key = uuid4(), uuid4()
-    message = 'Onde fica a barbearia?'
+    message = 'O que eu coloco no GPS pra chegar até aí?'
 
     def classify(message, mode, **context):
         calls.append((message, mode))

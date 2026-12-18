@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 
 const source = await readFile(new URL('../app/static/calendar.js', import.meta.url), 'utf8');
-const {addDays, appointmentsByDay, businessToday, formatDay, weekDays} =
+const {addDays, appointmentsByDay, businessToday, calendarMonth, formatDay, moveMonth, weekDays} =
   await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 test('today follows São Paulo around midnight UTC', () => {
@@ -32,4 +32,18 @@ test('appointments keep their local date and sort by time without dropping cance
   assert.deepEqual(grouped.get('2026-11-28'), [rows[2]]);
   assert.equal(grouped.get('2026-11-29'), undefined);
   assert.deepEqual(rows.map(row => row.id), [1, 2, 3]);
+});
+
+test('month navigation clamps the date for shorter months and crosses years', () => {
+  assert.equal(moveMonth('2028-01-31', 1), '2028-02-29');
+  assert.equal(moveMonth('2027-03-31', -1), '2027-02-28');
+  assert.equal(moveMonth('2026-12-31', 1), '2027-01-31');
+});
+
+test('the month grid includes complete weeks across adjacent months', () => {
+  const dates = calendarMonth('2026-08-15');
+  assert.equal(dates[0], '2026-07-27');
+  assert.equal(dates.at(-1), '2026-09-06');
+  assert.equal(dates.length, 42);
+  assert.equal(calendarMonth('2027-02-01').length, 28);
 });

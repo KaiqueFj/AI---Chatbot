@@ -40,18 +40,17 @@ def test_runtime_role_cannot_change_schema_versions_or_delete_receipts(postgres_
 def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
     from psycopg import sql
 
-    from app.postgres_migrations import SchemaNotReady
+    from app.postgres_migrations import MIGRATIONS, SchemaNotReady
 
     connect, schema, runtime = postgres_runtime
     table = sql.Identifier(schema, 'schema_migrations')
     with connect() as db:
-        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = 6').format(table))
+        db.execute(sql.SQL('UPDATE {} SET version = 99 WHERE version = %s').format(table), (len(MIGRATIONS),))
     with pytest.raises(SchemaNotReady, match='schema version is incompatible'):
         BookingStore(postgres_dsn=runtime, postgres_schema=schema)
     with connect() as db:
-        assert db.execute(sql.SQL('SELECT version FROM {} ORDER BY version').format(table)).fetchall() == [
-            (1,), (2,), (3,), (4,), (5,), (99,),
-        ]
+        versions = db.execute(sql.SQL('SELECT version FROM {} ORDER BY version').format(table)).fetchall()
+        assert versions == [(version,) for version in range(1, len(MIGRATIONS))] + [(99,)]
 
 
 @pytest.mark.parametrize(('password', 'message'), [

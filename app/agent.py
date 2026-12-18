@@ -3,6 +3,7 @@ import os
 import re
 from collections.abc import Iterable
 from datetime import date
+from difflib import get_close_matches
 from time import perf_counter
 from typing import Literal
 
@@ -11,7 +12,7 @@ from . import telemetry
 from .handoff import REQUEST as HANDOFF_REQUEST
 from .booking import BUSINESS, BookingError, now
 from .database import DatabaseConnection
-from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize
+from .catalog import BookingTerms, Catalog, DEFAULT_CATALOG, normalize, question_body
 from .turn_plan import TurnPlan
 from .temporal import (
     NUMERIC_TIME, TIME_PREFERENCES, WEEKDAYS, clock_fields, parse_calendar_fields, within_time_preferences,
@@ -30,12 +31,35 @@ BUSINESS_INFO_QUESTION = re.compile(
     r'(?:'
     r'qual (?:e )?(?:o )?horario de funcionamento'
     r'|quais (?:sao )?(?:os )?servicos(?: voces oferecem)?'
-    rf'|que horas (?:abrem?|fecham?)(?: (?:na |no |as |aos )?(?:{"|".join(WEEKDAYS)})(?:-feira|s)?)?'
+    rf'|que horas (?:voces? )?(?:abrem?|fecham?)(?: (?:na |no |as |aos )?(?:{"|".join(WEEKDAYS)})(?:-feira|s)?)?'
     r'|quais (?:sao )?(?:os )?(?:barbeiros|profissionais)(?: (?:atendem|voces tem))?'
     rf'|(?:voces? |vcs? |a barbearia )?(?:abrem?|funcionam?) (?:na |no |as |aos )?'
     rf'(?:{"|".join(WEEKDAYS)})(?:-feira|s)?'
     r')[.!? ]*'
 )
+ADDRESS_QUESTION = re.compile(
+    r'(?:(?:qual (?:e )?|(?:quero|queria|gostaria de) saber |'
+    r'(?:(?:pode|poderia) )?(?:me )?(?:passa|manda|envia|informa)r? )?'
+    r'(?:(?:o |a )?(?:endere?co|localizacao|cep))(?: (?:dai|de voces|do local|do salao|da loja))?'
+    r'|(?:onde (?:e que )?|em (?:que|qual) bairro )(?:voces? )?'
+    r'(?:(?:es)?tao localizad[oa]s|ficam?(?: (?:o |a )?(?:studio|salao|loja|clinica|barbearia)(?: de voces)?)?)'
+    r'|voces? ficam? onde'
+    r'|como (?:chego|(?:posso |faco (?:pra|para) )?chegar)'
+    r'(?: (?:ate voces|ai|no salao|no studio|na loja|na clinica|na barbearia)))'
+)
+STREET_QUESTION = re.compile(r'(?:(?:me )?(?:diz|fala) )?(?:em )?(?:que|qual) rua (?:eu )?(?:encontro voces|voces ficam)')
+TEAM_QUESTION = re.compile(r'quem (?:faz parte d[ao]|compoe [ao]|integra [ao]) (?:equipe|time)(?: ai| de voces)?')
+CONTACT_QUESTION = re.compile(
+    r'(?:qual (?:e )?(?:o )?|voces tem (?:outro )?)(?:telefone|contato|numero|whatsapp)'
+    r'(?: de (?:contato|whatsapp|voces))?'
+)
+HOURS_FOLLOW_UP = re.compile(rf'e (?:(?:na|no|aos|as) )?({"|".join(WEEKDAYS)})(?:-feira|s)?[.!? ]*')
+OPEN_DAY = re.compile(
+    rf'(?:(?:da (?:pra|para) ir (?:ai )?)?(?:na |no )?({"|".join(WEEKDAYS)}|hoje|amanha)(?:-feira)? '
+    r'(?:(?:voces )?(?:abrem?|funcionam?|fecham?)|(?:ou )?(?:es)?ta fechad[oa])'
+    r'|(?:voces )?(?:abrem?|funcionam?|fecham?) (hoje|amanha))'
+)
+PROXIMITY = re.compile(r'(?:fica |voces ficam )?perto (?:do|da|de) (?!.*\be\b)[a-z]+(?: [a-z]+){0,2}')
 UNKNOWN_POLICY_QUESTIONS = (
     (re.compile(r'(?:tem|ha|existe|voces cobram) (?:alguma )?(?:taxa|multa) '
                 r'(?:de cancelamento|se eu (?:cancelar|desmarcar)(?: em cima da hora)?)[.!? ]*'),
@@ -58,6 +82,10 @@ SERVICE_OFFERING_QUESTION = re.compile(
     r'(?:a lista d[eo]s? )?(?:os )?(?:servicos?|atendimentos?|procedimentos?)'
     r')[.!? ]*'
 )
+WHATSAPP_HELP_QUESTION = re.compile(
+    r'(?:(?:voce )?(?:pode|poderia) me explicar )?'
+    r'o que (?:da (?:pra|para)|posso) fazer por aqui[.!? ]*'
+)
 APPOINTMENT_LIST_QUERY = re.compile(
     r'(?:'
     r'(?:(?:quais (?:sao )?|(?:me )?(?:mostra|mostre|lista|liste|manda|envia|consulta|consulte) )?'
@@ -68,7 +96,7 @@ APPOINTMENT_LIST_QUERY = re.compile(
     r')[.!? ]*'
 )
 NEXT_APPOINTMENT_QUERY = re.compile(
-    r'(?:qual (?:e )?o meu proximo agendamento|quando (?:e )?o meu proximo agendamento)[.!? ]*'
+    r'(?:qual|quando) (?:e )?(?:o )?meu proximo agendamento[.!? ]*'
 )
 WHATSAPP_GREETING = 'Olá! Vou cuidar do seu atendimento. Como posso ajudar hoje?'
 DISPLAY_WEEKDAYS = ('segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado', 'domingo')
@@ -92,15 +120,24 @@ QUESTION_SPLIT = re.compile(
 )
 PRICE_QUESTION = re.compile(r'\b(?:preco|precos|quanto|qnt|valor|valores)\b')
 NAMED_PRICE_QUESTION = re.compile(
-    r'(?:quanto (?:e|custa|fica)|qual (?:e )?(?:o )?(?:preco|valor)|(?:preco|valor)) '
+    r'(?:(?:quanto|qnt) (?:e|custa|fica|ta)|qual (?:e )?(?:o )?(?:preco|valor)|(?:preco|valor)) '
     r'(?:(?:o|a|do|da|de) )?(.+)',
+)
+PRICE_AND_DURATION_QUESTION = re.compile(
+    r'(?:qual (?:e )?(?:o )?)?(?:preco|valor) e (?:a )?duracao (?:do|da|de) (.+)',
 )
 PRICE_REFERENCE = re.compile(
     r'(?:esse|essa|este|esta|aquele|aquela|ele|ela|isso|desse|dessa|deste|desta|'
     r'daquele|daquela|dele|dela|disso)(?: (?:servico|corte))?',
 )
+FOLLOW_UP_DURATION = re.compile(
+    r'(?:quanto tempo (?:dura|demora|leva)|(?:qual (?:e )?)?a duracao)(?: (.+))?',
+)
+NAMED_DURATION_QUESTION = re.compile(
+    r'(?:qual (?:e )?a duracao (?:de|do|da)|quanto tempo (?:dura|demora|leva)) (.+)',
+)
 DURATION_QUESTION = re.compile(r'\b(?:duracao|(?:quanto |qnt )?(?:tempo )?(?:dura|demora|leva))\b')
-BOOKING_CORRECTION = re.compile(r'\b(?:na (?:verdade|vdd)|prefiro|em vez de|esquece|trocar|mudar)\b')
+BOOKING_CORRECTION = re.compile(r'\b(?:na (?:verdade|vdd|realidade)|prefiro|em vez de|esquece|trocar|mudar)\b')
 NEW_BOOKING = re.compile(r'^(?:(?:eu )?(?:quero|queria|preciso|gostaria de|pode|poderia|vamos) )?'
                          r'(?:agendar|marcar|reservar|(?:fazer )?(?:um )?(?:novo|outro) agendamento)\b')
 MOVE_REQUEST = re.compile(r'^(?:(?:eu )?(?:quero|queria|preciso|gostaria de|pode|poderia|vamos) )?'
@@ -182,6 +219,47 @@ def _offered_slots(value: object) -> list[dict[str, str]]:
     return value
 
 
+def _professional_answer(text: str, state: dict | None, direct: dict, catalog: Catalog) -> dict | None:
+    """Narrow a displayed booking offer. Never infer confirmation or change an existing proposal."""
+    if (not state or state.get('service') not in catalog.services or not state.get('day')
+            or any(key in state for key in ('pending_book', 'pending_cancel', 'reschedule_id', 'original'))
+            or direct['intent'] not in {'book', 'unknown'} or set(direct) - {'intent', 'time', 'professional'}):
+        return None
+    offered = _offered_slots(state.get('offered_slots'))
+    hour = direct.get('time') or state.get('time')
+    names = {slot['professional'] for slot in offered if not hour or slot['time'] == hour}
+    if not names or (hour and not direct.get('time') and any(slot['time'] != hour for slot in offered)):
+        return None
+
+    answer = text.rstrip(' .!')
+    if state.get('professional'):
+        if (not state.get('time') and direct.get('time') and NUMERIC_TIME.fullmatch(answer)
+                and state['professional'] in names):
+            return {'intent': 'book', 'time': hour}
+        return None
+    if direct.get('time'):
+        clock = NUMERIC_TIME.match(answer)
+        if not clock:
+            return None
+        if clock.end() == len(answer):
+            return {'intent': 'book', 'time': hour}
+        answer = answer[clock.end():].strip()
+        if not answer.startswith('com '):
+            return None
+    elif hour and answer in {'tanto faz', 'qualquer um', 'qualquer uma'}:
+        return {'intent': 'book', 'follow_up': 'any_professional'}
+
+    label = re.sub(r'^(?:pode ser |prefiro )?(?:com )?(?:[ao] )?', '', answer)
+    if (name := catalog.professional(label)) in names:
+        if hour:
+            return {'intent': 'book', 'time': hour, 'professional': name}
+        return {'intent': 'book', 'professional': name}
+    if hour and (re.fullmatch(r'[^\W\d_]+', label)
+                 or (direct.get('professional') and re.search(r'\b(nao|ou|exceto|menos)\b', label))):
+        return {'intent': 'book', 'time': hour, 'professional_query': label}
+    return None
+
+
 def calendar_fields(message: str) -> dict[str, str | bool]:
     return parse_calendar_fields(message, now().date())
 
@@ -217,7 +295,7 @@ def parse_demo(message: str, catalog: Catalog = DEFAULT_CATALOG) -> dict:
     if CONFIRMATION.fullmatch(s): return {'intent':'confirm'}
     if follow_up := _booking_follow_up(s):
         return follow_up
-    if re.fullmatch(r'(nao|no|voltar|recomecar|reset|esquece)[.! ]*',s): return {'intent':'reset'}
+    if re.fullmatch(r'(nao|no|voltar|recomecar|reset|(?:nao quero mais,? )?esquece)[.! ]*',s): return {'intent':'reset'}
     if re.search(r'\bnao (?:(?:quero|vou|pode|preciso|e para) )?(?:cancel|desmarc)\w*\b', s):
         return {'intent': 'reset'}
     if re.search(r'\b(?:cancel|desmarc)\w*\b', s):
@@ -339,6 +417,17 @@ class ParsedIntent(IntentClassification):
         return value
 
 
+def _ollama_timeout_seconds() -> int:
+    error = 'OLLAMA_TIMEOUT_SECONDS deve ser um inteiro entre 1 e 120.'
+    try:
+        timeout = int(os.getenv('OLLAMA_TIMEOUT_SECONDS', '45'))
+    except ValueError:
+        raise RuntimeError(error) from None
+    if not 1 <= timeout <= 120:
+        raise RuntimeError(error)
+    return timeout
+
+
 def parse_ai(message: str, mode: str) -> dict[str, str | int]:
     # An LLM interprets language only. The booking state machine owns all writes.
     from openai import (
@@ -360,7 +449,7 @@ def parse_ai(message: str, mode: str) -> dict[str, str | int]:
         if mode == 'ollama':
             client = OpenAI(
                 base_url=os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1'),
-                api_key='ollama', timeout=45, max_retries=0,
+                api_key='ollama', timeout=_ollama_timeout_seconds(), max_retries=0,
             )
         elif mode == 'openai':
             key = os.getenv('OPENAI_API_KEY')
@@ -433,12 +522,24 @@ def fit_planner_history(
     """Fit recent turns around mandatory context and the current request."""
     history_window = [{key: str(item.get(key, ''))[:500] for key in ('message', 'reply')}
                       for item in (history or [])[-4:]]
-    while True:
-        context['historico'] = history_window
+
+    def fits(turns: list[dict[str, str]]) -> bool:
+        context['historico'] = turns
         compact = json.dumps(context, ensure_ascii=False, separators=(',', ':'))
         request['messages'][-1]['content'] = f'Contexto: {compact}\nPedido atual: {message[:2000]}'
-        if planner_input_bound(request) <= input_limit:
-            return
+        return planner_input_bound(request) <= input_limit
+
+    business = context.get('estabelecimento')
+    services = business.get('services') if isinstance(business, dict) else None
+    if services and all(isinstance(item, dict) and 'id' in item for item in services) and not fits([]):
+        # Only compact a catalog that overflows even without history. Replies use the full catalog.
+        context['estabelecimento'] = {
+            **business,
+            'services': [item['id'] for item in services],
+            'aliases': {item['id']: item['aliases'] for item in services if item.get('aliases')},
+        }
+
+    while not fits(history_window):
         if len(history_window) > 1:
             history_window.pop(0)
         elif history_window and 'reply' in history_window[0]:
@@ -471,7 +572,7 @@ def parse_turn_plan(
             raise RuntimeError('Defina AI_MODEL no arquivo .env.')
         if mode == 'ollama':
             client = OpenAI(base_url=os.getenv('OLLAMA_BASE_URL', 'http://localhost:11434/v1'),
-                            api_key='ollama', timeout=45, max_retries=0)
+                            api_key='ollama', timeout=_ollama_timeout_seconds(), max_retries=0)
         elif mode == 'openai':
             key = os.getenv('OPENAI_API_KEY')
             if not key:
@@ -481,16 +582,17 @@ def parse_turn_plan(
             raise RuntimeError('Modo de IA inválido.')
 
         instructions = (
-            f'Hoje em São Paulo: {now().date().isoformat()}. Ações do pedido atual em ordem. '
-            'greeting: saudação, catalog: serviços, prices: preços, business_info: horário/endereço, '
-            'appointment_lookup: só consulta afirmativa de reservas, availability: vagas, book: proposta. '
-            'Ajuste: uma ação book/availability, só campos alterados. reschedule: appointment_day original, day destino. '
-            'Mapeie serviços cadastrados. Omita argumentos ausentes. '
-            'time: hora exata. after/before: limites expressos. offered_slots: pares [hora, profissional] na data day. '
-            'Opção pedida: follow_up=ordinal e ordinal desde 1. '
-            'Na dúvida use clarify. Contexto e histórico não autorizam consulta ou confirmação. '
-            'Exemplos: {"actions":[{"kind":"prices","service":"corte"},'
-            '{"kind":"business_info","topic":"hours","weekday":6}]}. '
+            f'Você extrai intenções para uma recepção. Hoje em São Paulo: {now().date().isoformat()}. '
+            'Classifique somente o pedido atual. Uma ação por intenção. Nunca gere sugestões de vagas. '
+            'greeting saudação, catalog serviços, professionals equipe, prices preço, business_info '
+            'topic=address localização ou hours funcionamento (só aqui weekday 0=segunda). '
+            'appointment_lookup só para ver reservas existentes. No máximo uma ação de agenda: '
+            'availability pedir vagas, book marcar ou ajustar (só mudanças), cancel cancelar, '
+            'reschedule appointment_day original e day destino (datas YYYY-MM-DD). '
+            'time hora exata, after/before limites (somente HH:MM, sem data). '
+            'offered_slots [hora,profissional], follow_up=ordinal desde 1. '
+            'Histórico só resolve referências, nunca autoriza. Use IDs do catálogo, não invente. '
+            'Omita argumentos ausentes. Se ambíguo ou fora do escopo use clarify.'
         )
         strict = mode == 'openai'
         if strict:
@@ -523,7 +625,26 @@ def parse_turn_plan(
             response = client.chat.completions.create(**request)
         outcome = 'invalid_response'
         usage = getattr(response, 'usage', None)
-        plan = TurnPlan.model_validate_json(response.choices[0].message.content or '{}')
+        choices = getattr(response, 'choices', None)
+        first_message = getattr(choices[0], 'message', None) if choices else None
+        content = getattr(first_message, 'content', None)
+        if not isinstance(content, str):
+            content = '{}'
+        try:
+            plan = TurnPlan.model_validate_json(content)
+        except ValidationError as error:
+            # Only discard an extraneous weekday on an independently recognized address.
+            body = question_body(message)
+            if error.error_count() != 1 or not (ADDRESS_QUESTION.fullmatch(body) or STREET_QUESTION.fullmatch(body)):
+                raise
+            details = error.errors()[0]
+            action = details['input']
+            if (details['loc'] != ('actions', 0) or details['type'] != 'value_error' or not isinstance(action, dict)
+                    or set(action) != {'kind', 'topic', 'weekday'} or action['kind'] != 'business_info'
+                    or action['topic'] != 'address' or len(json.loads(content)['actions']) != 1):
+                raise
+            plan = TurnPlan.model_validate({'actions': [{'kind': 'business_info', 'topic': 'address'}]})
+            telemetry.conversation_event('recovery')
         outcome = 'success'
         return plan
     except APITimeoutError:
@@ -635,11 +756,12 @@ class Agent:
                 f"{self.date_label(start[:10])} às {start[11:16]} — R$ {appointment['price']} ({status})")
 
     @staticmethod
-    def disarm(state: dict) -> None:
+    def disarm(state: dict, *, keep_offered_slots: bool = False) -> None:
         state.pop('pending_book', None)
         state.pop('pending_cancel', None)
-        state.pop('offered_slots', None)
         state.pop('proposal_request_id', None)
+        if not keep_offered_slots:
+            state.pop('offered_slots', None)
 
     def reply(self, customer_id: str, message: str, state: dict) -> str:
         try:
@@ -649,10 +771,69 @@ class Agent:
             raise
         return self.apply(customer_id, parsed, state)
 
+    def _bundled_service_fact(self, clause: str) -> dict | None:
+        both = PRICE_AND_DURATION_QUESTION.fullmatch(clause)
+        question = both or NAMED_PRICE_QUESTION.fullmatch(clause)
+        if question is None or (not both and ' e ' not in question[1]):
+            return None
+        catalog = self.store.catalog
+        labels: dict[str, set[str]] = {}
+        for service_id, service in catalog.services.items():
+            for label in (service.name, *service.aliases):
+                labels.setdefault(catalog.service_key(label), set()).add(service_id)
+
+        subject = question[1]
+        # Recognize a configured package before treating the conjunction as a list.
+        parts = [subject] if catalog.service_key(subject) in labels else re.split(r'\s+e\s+', subject)
+        services = []
+        for part in parts:
+            label = re.sub(r'^(?:o|a|do|da|de) ', '', part)
+            matches = labels.get(catalog.service_key(part)) or labels.get(catalog.service_key(label))
+            if not matches or len(matches) != 1:
+                return None
+            services.append(next(iter(matches)))
+        if len(services) == 1:
+            return {'topic': 'prices', 'service': services[0]} if both else None
+        return {'topic': 'prices', 'services': list(dict.fromkeys(services))}
+
+    def _direct_fact(self, clause: str) -> dict | None:
+        catalog = self.store.catalog
+        body = question_body(clause)
+        address = ADDRESS_QUESTION.fullmatch(body) or STREET_QUESTION.fullmatch(body)
+        if address and (catalog.address or catalog is DEFAULT_CATALOG):
+            return {'topic': 'address'}
+        faq = catalog.find_faq(clause)
+        if faq and faq.source != 'hours':
+            return {'faq_answer': faq.answer, 'topic': faq.source, 'service': faq.service}
+        if not faq:
+            if address:
+                return {'topic': 'address'}
+            if TEAM_QUESTION.fullmatch(body):
+                return {'topic': 'professionals'}
+            if CONTACT_QUESTION.fullmatch(body):
+                return {'topic': 'contact'}
+            if PROXIMITY.fullmatch(body):
+                return {'topic': 'proximity'}
+            if opening := OPEN_DAY.fullmatch(body):
+                day = opening[1] or opening[2]
+                weekday = (WEEKDAYS.index(day) if day in WEEKDAYS
+                           else (now().weekday() + int(day == 'amanha')) % 7)
+                return {'topic': 'hours', 'weekday': weekday}
+            if not BUSINESS_INFO_QUESTION.fullmatch(body):
+                return None
+            if re.search(r'\b(?:barbeiros|profissionais)\b', body):
+                return {'topic': 'professionals'}
+            if 'servicos' in body:
+                return {'topic': 'services'}
+        match = re.search(r'\b(' + '|'.join(WEEKDAYS) + r')(?:-feira|s)?\b', body)
+        return {'topic': 'hours', **({'weekday': WEEKDAYS.index(match[1])} if match else {})}
+
     def _business_fact(self, clause: str) -> dict | None:
         catalog = self.store.catalog
-        if faq := catalog.find_faq(clause):
-            return {'faq_answer': faq.answer, 'topic': faq.source, 'service': faq.service}
+        if direct := self._direct_fact(clause):
+            return direct
+        if bundled := self._bundled_service_fact(clause):
+            return bundled
         for question, answer in UNKNOWN_POLICY_QUESTIONS:
             if question.fullmatch(clause):
                 return {'faq_answer': answer}
@@ -660,13 +841,6 @@ class Agent:
             service = catalog.explicit_service(clause)
             return ({'topic': 'duration', 'service': service} if service
                     else {'faq_answer': 'De qual serviço você quer saber a duração?'})
-        if BUSINESS_INFO_QUESTION.fullmatch(clause):
-            if re.search(r'\b(?:barbeiros|profissionais)\b', clause):
-                return {'topic': 'professionals'}
-            if 'servicos' in clause:
-                return {'topic': 'services'}
-            day = re.search(r'\b(' + '|'.join(WEEKDAYS) + r')(?:-feira|s)?\b', clause)
-            return {'topic': 'hours', **({'weekday': WEEKDAYS.index(day[1])} if day else {})}
         if PRICE_QUESTION.search(clause) and not NEW_BOOKING.match(clause) and not SLOT_QUESTION.match(clause):
             return {'topic': 'prices', 'service': catalog.explicit_service(clause)}
         return None
@@ -718,12 +892,84 @@ class Agent:
         self, message: str, *, history: list[dict[str, str]] | None = None, state: dict | None = None,
     ) -> dict:
         normalized = normalize(message)
+        catalog = self.store.catalog
+        if state and state.get('information_topic') == 'hours' and (day := HOURS_FOLLOW_UP.fullmatch(normalized)):
+            telemetry.bypass('deterministic')
+            telemetry.intent_result('info', 'deterministic')
+            return {'intent': 'info', 'topic': 'hours', 'weekday': WEEKDAYS.index(day[1])}
+        if state and state.get('information_topic') in {'prices', 'duration'} and normalized.startswith('e '):
+            label = re.sub(r'^[ao] ', '', normalized[2:].rstrip(' ?!.'))
+            if (service_id := catalog.explicit_service(label)) and catalog.service_key(label) in {
+                catalog.service_key(name) for name in (catalog.services[service_id].name, *catalog.services[service_id].aliases)
+            }:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', 'topic': state['information_topic'], 'service': service_id}
+        if self.whatsapp_format:
+            if WHATSAPP_HELP_QUESTION.fullmatch(normalized):
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', 'topic': 'whatsapp_help'}
+            question = normalized.rstrip(' ?!.')
+            question = question.removeprefix('e ')
+            price = NAMED_PRICE_QUESTION.fullmatch(question)
+            duration = FOLLOW_UP_DURATION.fullmatch(question)
+            reference_topic = None
+            reference = None
+            if duration and (not duration[1] or PRICE_REFERENCE.fullmatch(duration[1])):
+                reference_topic = 'duration'
+                reference = duration[1]
+            elif price and PRICE_REFERENCE.fullmatch(price[1]):
+                reference_topic = 'prices'
+                reference = price[1]
+            elif question in {'quanto custa', 'quanto fica', 'qual o valor'}:
+                reference_topic = 'prices'
+            if reference_topic:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', 'reference_topic': reference_topic,
+                        'reference_cut': bool(reference and reference.endswith(' corte'))}
+        if state:
+            state = {key: value for key, value in state.items() if key not in {'information_service', 'information_topic'}}
+        if ((self.whatsapp_format or self.store.catalog.voice.focused_information)
+                and (fact := self._bundled_service_fact(normalized.rstrip(' ?!.')))
+                and self.store.catalog.find_faq(message) is None):
+            telemetry.bypass('deterministic')
+            telemetry.intent_result('info', 'deterministic')
+            return {'intent': 'info', **fact}
+        if fact := self._direct_fact(normalized):
+            body = question_body(message)
+            operation = parse_demo(message, catalog)
+            policy = body.startswith(('como ', 'tem taxa ', 'tem multa ', 'com quanto tempo '))
+            protected = (operation['intent'] in {'confirm', 'reset', 'list', 'handoff'}
+                         or operation.get('follow_up') or NEW_BOOKING.match(body)
+                         or (operation['intent'] == 'cancel' and (not policy or operation.get('appointment_id')))
+                         or _reschedule_terms(normalized, catalog))
+            summary = (not self.whatsapp_format and not catalog.find_faq(message)
+                       and (fact.get('topic') == 'services' or
+                            (fact.get('topic') == 'hours' and not catalog.voice.focused_information
+                             and 'weekday' not in fact)))
+            if not protected and not summary:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', **fact}
+        named_duration = NAMED_DURATION_QUESTION.fullmatch(normalized.rstrip(' ?!.'))
+        if named_duration and catalog.find_faq(message) is None:
+            service_id = catalog.explicit_service(named_duration[1])
+            if service_id and catalog.service_key(named_duration[1]) in {
+                catalog.service_key(label)
+                for label in (catalog.services[service_id].name, *catalog.services[service_id].aliases)
+            }:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('info', 'deterministic')
+                return {'intent': 'info', 'topic': 'duration', 'service': service_id}
         if NEXT_APPOINTMENT_QUERY.fullmatch(normalized):
             telemetry.bypass('deterministic')
             telemetry.intent_result('list', 'deterministic')
             return {'intent': 'list', 'next_only': True}
         if self.mode in {'ollama', 'openai'}:
-            catalog = self.store.catalog
+            from openai import APIError
+
             direct = _reschedule_terms(normalized, catalog) or parse_demo(message, catalog)
             if (state and state.get('reschedule_id') is not None and normalized.startswith('para ')
                     and direct['intent'] == 'book'
@@ -754,6 +1000,11 @@ class Agent:
                 telemetry.bypass('deterministic')
                 telemetry.intent_result('greeting', 'deterministic')
                 return direct
+            selection = _professional_answer(normalized, state, direct, catalog)
+            if selection and 'professional_query' not in selection:
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('book', 'deterministic')
+                return selection
             combined = self._combined_questions(normalized)
             if combined:
                 if combined['intent'] == 'reschedule' or (
@@ -765,7 +1016,18 @@ class Agent:
             )
             if new_booking:
                 direct['new_booking'] = True
+            if (direct['intent'] == 'book' and direct.get('ambiguous_day') and direct.get('service')
+                    and not combined and not lookup_requested and not PRICE_QUESTION.search(normalized)):
+                telemetry.bypass('deterministic')
+                telemetry.intent_result('book', 'deterministic_guard')
+                return direct
             if direct.get('ambiguous_service') and (new_booking or not PRICE_QUESTION.search(normalized)):
+                if (self.whatsapp_format and direct['intent'] == 'book' and not new_booking
+                        and not direct.get('follow_up') and not lookup_requested
+                        and (faq := catalog.find_faq(message)) and faq.source is None and faq.answer):
+                    telemetry.bypass('deterministic')
+                    telemetry.intent_result('info', 'deterministic')
+                    return {'intent': 'info', 'faq_answer': faq.answer}
                 telemetry.bypass('deterministic')
                 telemetry.intent_result(direct['intent'], 'deterministic_guard')
                 return direct
@@ -825,6 +1087,8 @@ class Agent:
                         return recovery
                     contextual_price = bool(price_question and PRICE_REFERENCE.fullmatch(price_question[1]))
                     fully_grounded = service is None and not contextual_price
+            elif selection:
+                recovery = selection
             elif missing_change:
                 recovery = rejection
             elif explicit_lookup:
@@ -838,15 +1102,36 @@ class Agent:
             else:
                 recovery = rejection
             try:
-                business_context = planning_business_context(catalog, self.store.schedule)
+                business_context = planning_business_context(catalog, self.store.schedule, message=message)
                 plan = parse_turn_plan(message, self.mode, history=history, state=state,
                                        business_context=business_context)
             except ValidationError:
                 telemetry.intent_result('unknown', 'invalid_plan')
                 return recovery
+            except APIError:
+                # A spelling suggestion is optional. Preserve normal failure handling for other turns.
+                if not selection or fully_grounded:
+                    raise
+                telemetry.intent_result('book', 'deterministic_guard')
+                return selection
             if fully_grounded:
                 telemetry.intent_result('info', 'provider')
                 return recovery
+            if selection:
+                # A model correction can prompt a question, never select a professional.
+                if len(plan.actions) == 1 and plan.actions[0].kind in {'book', 'availability'}:
+                    candidate = plan.actions[0].professional
+                    if candidate:
+                        selection['suggested_professional'] = catalog.professional(candidate)
+                telemetry.intent_result('book', 'provider_guard')
+                return selection
+            if (not grounded_facts and not explicit_booking and not explicit_lookup and not combined
+                    and direct['intent'] not in {'cancel', 'reschedule'}
+                    and len({action.kind for action in plan.actions if action.kind != 'greeting'}) > 1
+                    and not re.search(r'\b(?:e|tambem|alem)\b|[,;]|[.?!] +\w', normalized)):
+                # A lone ungrounded question cannot justify an unrelated bundle of actions.
+                telemetry.intent_result('unknown', 'provider_guard')
+                return rejection
             if missing_change:
                 return rejection
             resolved = resolve_turn_plan(plan, catalog)
@@ -1012,6 +1297,15 @@ class Agent:
         if parsed.get('faq_answer'):
             return parsed['faq_answer']
         topic = parsed.get('topic')
+        if topic == 'contact':
+            return 'Não tenho um telefone de contato confirmado.'
+        if topic in {'address', 'proximity'}:
+            address = BUSINESS['address'] if catalog is DEFAULT_CATALOG else catalog.address
+            prefix = 'Não consigo confirmar a distância. ' if topic == 'proximity' else ''
+            return prefix + (f'Nosso endereço é {address}.' if address else 'Ainda não tenho o endereço confirmado.')
+        if topic == 'whatsapp_help':
+            return ('Posso te informar sobre serviços, preços e horários disponíveis. '
+                    'Também posso ajudar a agendar, reagendar ou cancelar um atendimento.')
         if topic == 'hours':
             schedule = self.store.schedule
             hours_reply = f'Atendemos {schedule.hours.lower()}.'
@@ -1031,6 +1325,11 @@ class Agent:
                 return f'{service.name} leva {service.minutes} min.'
             return f'{service.name}: {service.minutes} min.'
         if topic == 'prices':
+            if service_ids := parsed.get('services'):
+                return '\n'.join(
+                    self._information_reply({'topic': 'prices', 'service': service_id})
+                    for service_id in service_ids
+                )
             selected_service = catalog.services.get(parsed.get('service'))
             if self.whatsapp_format and selected_service is not None:
                 return (f'{selected_service.name} custa R$ {selected_service.price} '
@@ -1043,8 +1342,9 @@ class Agent:
         if topic == 'services':
             services = (f'{service.name}: R$ {service.price} ({service.minutes} min)'
                         for service in catalog.services.values())
-            listing = (whatsapp_list('Serviços', services) if self.whatsapp_format
-                       else 'Serviços: ' + '; '.join(services) + '.')
+            if self.whatsapp_format:
+                return whatsapp_list('Serviços', services) + '\n\n' + whatsapp_list('Profissionais', catalog.professionals)
+            listing = 'Serviços: ' + '; '.join(services) + '.'
             return listing + '\n' + 'Profissionais: ' + ', '.join(catalog.professionals) + '.'
         if topic == 'professionals':
             if self.whatsapp_format:
@@ -1055,6 +1355,36 @@ class Agent:
         return info(self.store.schedule.hours, catalog, name=self.business_name, whatsapp_format=self.whatsapp_format)
 
     def apply(self, customer_id: str, parsed: dict, state: dict, *, db: DatabaseConnection | None = None) -> str:
+        if (topic := parsed.get('reference_topic')) is not None:
+            # Resolve against the current transactional state before disarming any proposal.
+            service_id = state.get('information_service', state.get('service'))
+            catalog = self.store.catalog
+            service = catalog.services.get(service_id) if isinstance(service_id, str) else None
+            if service and (not parsed.get('reference_cut') or re.search(r'\bcorte\b', normalize(service.name))):
+                parsed = {'intent': 'info', 'topic': topic, 'service': service_id}
+            else:
+                question = ('De qual serviço você quer saber o valor?' if topic == 'prices'
+                            else 'De qual serviço você quer saber a duração?')
+                parsed = {'intent': 'info', 'faq_answer': question}
+        state.pop('information_topic', None)
+        if self.whatsapp_format and parsed['intent'] == 'info':
+            facts = parsed.get('actions') or parsed.get('facts') or [parsed]
+            if not parsed.get('lookup') and all(fact.get('intent', 'info') == 'info' for fact in facts):
+                if (len(facts) == 1 and facts[0].get('topic') in {'hours', 'prices', 'duration'}
+                        and (not parsed.get('actions') or facts[0].get('service'))
+                        and not state.get('service') and 'day' not in state):
+                    state['information_topic'] = facts[0]['topic']
+                services = set()
+                ambiguous = False
+                for fact in facts:
+                    named = fact.get('services') or [fact.get('service')]
+                    services.update(service for service in named if service in self.store.catalog.services)
+                    if fact.get('topic') in {'prices', 'services'} and not any(named):
+                        ambiguous = True
+                if ambiguous or len(services) > 1:
+                    state['information_service'] = False
+                elif services:
+                    state['information_service'] = next(iter(services))
         if actions := parsed.get('actions'):
             replies = []
             stateful = False
@@ -1065,7 +1395,7 @@ class Agent:
                     stateful = True
                     replies.append(self._apply(customer_id, action, state, db=db))
             if not stateful:
-                self.disarm(state)
+                self.disarm(state, keep_offered_slots=not parsed.get('clarify_remaining'))
                 if parsed.get('clarify_remaining'):
                     replies.append('Pode me explicar a outra parte do pedido?')
             return '\n\n'.join(dict.fromkeys(replies))
@@ -1076,7 +1406,7 @@ class Agent:
             if parsed['intent'] in {'book', 'reschedule'}:
                 answers.append(self._apply(customer_id, parsed, state, db=db))
             else:
-                self.disarm(state)
+                self.disarm(state, keep_offered_slots=not (parsed.get('lookup') or parsed.get('clarify_remaining')))
                 if parsed.get('clarify_remaining'):
                     telemetry.conversation_event('clarification')
                     answers.append('Pode me explicar a outra parte do pedido?')
@@ -1085,9 +1415,13 @@ class Agent:
 
     def _apply(self, customer_id: str, parsed: dict, state: dict, *, db: DatabaseConnection | None = None) -> str:
         intent = parsed.get('intent')
+        if intent not in {'info', 'greeting'}:
+            state.pop('information_service', None)
         catalog = self.store.catalog
         voice = catalog.voice
-        offered = _offered_slots(state.pop('offered_slots', None))
+        # Displayed rows can identify a slot, while only a pending proposal can authorize confirmation.
+        informational = intent == 'info'
+        offered = [] if informational else _offered_slots(state.pop('offered_slots', None))
         pending = state.get('pending_book')
         proposed_time = state.get('time') if pending else None
         restart_booking = parsed.get('new_booking') and (
@@ -1097,7 +1431,7 @@ class Agent:
                 and pending.get('operation') == 'reschedule' and state.get('reschedule_id') is None):
             return self._reject_proposal(state)
         if intent != 'confirm':
-            self.disarm(state)
+            self.disarm(state, keep_offered_slots=informational)
         if parsed.get('discard_draft') or restart_booking or intent == 'cancel':
             state.clear()
         if restart_booking:
@@ -1207,6 +1541,10 @@ class Agent:
             if not proposal:
                 telemetry.confirmation_result('no_proposal')
                 telemetry.conversation_event('clarification')
+                if (offered and state.get('time') and not state.get('professional')
+                        and all(slot['time'] == state['time'] for slot in offered)):
+                    state['offered_slots'] = offered
+                    return f"Ainda não há uma proposta. Para as {state['time']}, responda com o nome do profissional."
                 return 'Ainda não há um agendamento para confirmar. Qual serviço deseja?'
             moving_id = state.get('reschedule_id')
             operation = 'reschedule' if moving_id is not None else 'book'
@@ -1219,6 +1557,9 @@ class Agent:
             if operation == 'reschedule' and not parsed.get('move_confirmation'):
                 telemetry.conversation_event('clarification')
                 return 'Para alterar o agendamento, responda “sim” para confirmar.'
+            if (self.store.business_profile_revision
+                    and proposal.get('profile_revision', 0) != self.store.business_profile_revision):
+                return self._reject_proposal(state)
             state.pop('pending_book')
             try:
                 if operation == 'reschedule':
@@ -1325,7 +1666,11 @@ class Agent:
             return 'Você quer repetir o mesmo serviço ou marcar com o mesmo profissional?'
         if any(k in parsed for k in ('day', 'service', 'ambiguous_day', 'ambiguous_time', *TIME_PREFERENCES)):
             state.pop('time', None)
-        if parsed.get('time') or parsed.get('ambiguous_time'):
+        # A time within the requested window narrows the choice. Keep the window
+        # available for later service corrections or alternatives.
+        if parsed.get('ambiguous_time') or (
+            (exact_time := parsed.get('time')) and not within_time_preferences(exact_time, state)
+        ):
             for key in TIME_PREFERENCES:
                 state.pop(key, None)
         for k in ('service','day','professional','time'):
@@ -1393,22 +1738,31 @@ class Agent:
             choices = [slot for slot in slots if slot['time'] == state['time']]
             if selected is not None:
                 choices = [slot for slot in choices if normalize(slot['professional']) == normalize(selected['professional'])]
-            if len(choices) > 1 and follow_up != 'any_professional':
+            query = parsed.get('professional_query')
+            if choices and (query or (len(choices) > 1 and follow_up != 'any_professional')):
                 telemetry.conversation_event('clarification')
                 offered_choices = choices[:MAX_OFFERED_SLOTS]
                 state['offered_slots'] = offered_choices
-                context = f"{catalog.service_name(state['service'])} em {self.date_label(state['day'])}"
+                context = f"{catalog.service_name(state['service'])} em {self.date_label(state['day'])} às {state['time']}"
+                prompt = voice.ask_professional or 'Qual profissional prefere?'
+                if query and (suggestion := parsed.get('suggested_professional')):
+                    labels = [normalize(slot['professional']) for slot in choices]
+                    if (suggestion in {slot['professional'] for slot in offered_choices}
+                            and get_close_matches(query, labels, n=2, cutoff=0.8) == [normalize(suggestion)]):
+                        prompt = f'Você quis dizer {suggestion}? Responda com o nome do profissional que prefere.'
                 if self.whatsapp_format:
                     options = whatsapp_list('Profissionais disponíveis', (slot['professional'] for slot in offered_choices))
-                    return f'{context}. {voice.ask_professional or "Qual profissional prefere?"}\n{options}'
+                    return f'{context}. {prompt}\n{options}'
                 professionals = ' e '.join(slot['professional'] for slot in offered_choices)
-                if voice.ask_professional:
-                    return f'{context}. {voice.ask_professional}\nDisponíveis nesse horário: {professionals}.'
+                if voice.ask_professional or query:
+                    return f'{context}. {prompt}\nDisponíveis nesse horário: {professionals}.'
                 return f'{context}. Nesse horário temos {professionals}. Qual prefere?'
             if choices:
                 slot = choices[0]
                 state['professional'] = slot['professional']
                 proposal = {key: state[key] for key in PROPOSAL_SLOT_FIELDS}
+                if self.store.business_profile_revision:
+                    proposal['profile_revision'] = self.store.business_profile_revision
                 telemetry.confirmation_result('required')
                 if moving:
                     state['pending_book'] = {**proposal, 'operation': 'reschedule', 'original': state['original'].copy()}

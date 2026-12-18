@@ -10,14 +10,17 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, SecretStr, StrictInt
+from pydantic import BaseModel, Field, SecretStr, StrictInt, ValidationError
 from dotenv import load_dotenv
 from .admin_auth import (
     NO_STORE, bearer_token, customer_unauthorized, load_admin_token, load_supabase_admin_auth,
     load_supabase_customer_auth, require_admin_token,
 )
+from . import booking
 from .booking import BUSINESS
+from .business_profile import BusinessProfile, ProfileConflict, ProfileUpdate, read_profile, save_profile
 from .business_runtime import ROOT, create_conversations, load_business_profile
+from .development_database import DEV_DSN_SETTING
 from .catalog import DEFAULT_CATALOG, load_catalog
 from .conversation import ChatConflict
 from .database import POSTGRES_SCHEMA
@@ -66,7 +69,7 @@ def create_app(
     if tenant is None:
         supabase_auth = load_supabase_admin_auth()
         schedule, catalog = load_business_profile()
-        name = catalog.business_name or BUSINESS['name']
+        name = None
     else:
         supabase_auth = load_supabase_admin_auth(user_ids=tenant.admin_user_ids)
         if supabase_auth is None:
@@ -77,6 +80,9 @@ def create_app(
         postgres_dsn, postgres_schema = tenant.dsn, tenant.schema
 
     customer_auth = load_supabase_customer_auth(user_ids=tenant.customer_user_ids if tenant else None)
+    development = bool(os.getenv(DEV_DSN_SETTING)) and tenant is None and db_path is None and postgres_dsn is None
+    if development and supabase_auth is None:
+        raise ValueError(f'{DEV_DSN_SETTING} requires Supabase admin authentication.')
     admin_token = load_admin_token() if supabase_auth is None else None
     admin_mode = 'token' if admin_token is not None else 'none'
     if supabase_auth is not None:
@@ -84,11 +90,15 @@ def create_app(
     if customer_auth is not None and admin_mode == 'none':
         raise ValueError('BARBER_CUSTOMER_AUTH_MODE requires configured admin authentication.')
     conversations = create_conversations(db_path, mode, schedule=schedule, catalog=catalog, business_name=name,
-                                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema)
+                                         postgres_dsn=postgres_dsn, postgres_schema=postgres_schema,
+                                         use_saved_profile=tenant is None)
     store = conversations.store
+    schedule, catalog = store.schedule, store.catalog
+    name = conversations.agent.business_name
+    business_profile_editor = store.business_profile_revision is not None and admin_mode != 'none'
     whatsapp_phone = os.getenv('BARBER_WHATSAPP_PHONE_NUMBER_ID', '')
     whatsapp_operations = None
-    if tenant is None and admin_mode != 'none' and re.fullmatch(PHONE_NUMBER_ID_PATTERN, whatsapp_phone):
+    if not development and tenant is None and admin_mode != 'none' and re.fullmatch(PHONE_NUMBER_ID_PATTERN, whatsapp_phone):
         whatsapp_operations = WhatsAppOperations(store, whatsapp_phone)
     mode = conversations.agent.mode
     app=FastAPI(title='Barber AI MVP',version='0.1.0')
@@ -140,6 +150,40 @@ def create_app(
     def admin_access():
         return Response(status_code=204, headers={'Cache-Control': 'no-store'})
 
+    if business_profile_editor:
+        @app.get('/api/admin/business-profile', dependencies=[Depends(require_local_admin)], include_in_schema=False)
+        def get_business_profile(response: Response):
+            response.headers.update(NO_STORE)
+            with store.connect() as db:
+                revision, profile = read_profile(db, BusinessProfile(catalog=catalog, schedule=schedule))
+            return {'profile': profile, 'revision': revision, 'active_revision': store.business_profile_revision}
+
+        async def parse_profile_update(request: Request) -> ProfileUpdate:
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > 512 * 1024:
+                    raise HTTPException(413, 'O perfil excede o tamanho permitido.', headers=NO_STORE)
+                body.extend(chunk)
+            try:
+                return ProfileUpdate.model_validate_json(body)
+            except ValidationError as exc:
+                # Locations can contain caller-supplied object keys. Only report known sections.
+                locations = {'catalog': 'cadastro, serviços, equipe, perguntas ou mensagens',
+                             'schedule': 'dias, horários ou regras da agenda'}
+                field = next(iter(exc.errors(include_input=False)[0]['loc']), None)
+                section = locations.get(field, 'campos do perfil')
+                raise HTTPException(422, f'Revise os {section}. Confira limites e itens duplicados.',
+                                    headers=NO_STORE) from None
+
+        @app.put('/api/admin/business-profile', dependencies=[Depends(require_local_admin)], include_in_schema=False)
+        def put_business_profile(response: Response, update: Annotated[ProfileUpdate, Depends(parse_profile_update)]):
+            response.headers.update(NO_STORE)
+            try:
+                revision = save_profile(store, update, now_iso=booking.now().isoformat())
+            except ProfileConflict as exc:
+                raise HTTPException(409, str(exc), headers=NO_STORE) from None
+            return {'revision': revision, 'active_revision': store.business_profile_revision}
+
     @app.post('/api/admin/sign-in', dependencies=[Depends(require_local_browser)])
     def admin_sign_in(body: SignInRequest, response: Response):
         if supabase_auth is None:
@@ -164,6 +208,7 @@ def create_app(
             'services': {key: service.model_dump(exclude={'aliases'}) for key, service in catalog.services.items()},
         }, 'mode': mode, 'conversation_history_enabled': conversations.history_enabled,
             'admin_auth_required': admin_mode != 'none', 'admin_auth_mode': admin_mode,
+            'business_profile_editor': business_profile_editor,
             'whatsapp_operations': whatsapp_operations is not None,
             'customer_auth_required': customer_auth is not None, 'customer_greeting': catalog.voice.greeting}
     @app.get('/api/health')
@@ -278,6 +323,8 @@ def create_application() -> FastAPI:
     manifest = os.getenv('BARBER_TENANTS_PATH')
     if not manifest:
         return create_app()
+    if os.getenv(DEV_DSN_SETTING):
+        raise ValueError(f'{DEV_DSN_SETTING} and BARBER_TENANTS_PATH select different database scopes.')
     tenants = load_tenants(Path(manifest))
     if load_supabase_admin_auth(user_ids=tenants[0].admin_user_ids) is None:
         raise ValueError('Tenant mode requires Supabase admin authentication.')

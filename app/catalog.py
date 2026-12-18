@@ -1,5 +1,6 @@
 import re
 import unicodedata
+from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -11,6 +12,24 @@ def normalize(text: str) -> str:
         char for char in unicodedata.normalize('NFD', text.lower())
         if unicodedata.category(char) != 'Mn'
     ).strip()
+
+
+def question_body(text: str) -> str:
+    """Strip conversational framing only for whole informational questions."""
+    text = ' '.join(normalize(text).rstrip(' .!?').split())
+    text = re.sub(r'^(?:(?:oi|ola|opa|bom dia|boa tarde|boa noite|por favor)[,!.? ]+)+', '', text)
+    text = re.sub(r'[, ]+(?:por favor|pfv|por gentileza)$', '', text)
+    return re.sub(r'\bvcs?\b', 'voces', text).removeprefix('e ')
+
+
+def _faq_variant(question: str) -> str:
+    body = question_body(question).removeprefix('voces ')
+    body = re.sub(r'^(?:aceitam?|posso pagar (?:no|em|com)) ', 'aceita ', body)
+    if re.fullmatch(r'(?:que|quais)(?: sao as)? formas de pagamento(?: voces aceitam)?', body):
+        return 'formas de pagamento'
+    if method := re.fullmatch(r'(?:no |em )?(pix|cartao|dinheiro|credito|debito)(?: (?:voces )?aceitam?)?', body):
+        return 'aceita ' + method[1]
+    return body
 
 
 CatalogLabel = Annotated[str, Field(min_length=1, max_length=80)]
@@ -115,14 +134,24 @@ class Catalog(BaseModel):
     def question_key(text: str) -> str:
         return ' '.join(normalize(text).rstrip(' .!?').split())
 
+    @staticmethod
+    @lru_cache(maxsize=16)
+    def _faq_index(faqs: tuple[BusinessFAQ, ...]) -> tuple[dict[str, BusinessFAQ], dict[str, BusinessFAQ | None]]:
+        exact = {}
+        variants: dict[str, BusinessFAQ | None] = {}
+        for faq in faqs:
+            for question in faq.questions:
+                exact[Catalog.question_key(question)] = faq
+                key = _faq_variant(question)
+                if variants.setdefault(key, faq) is not faq:
+                    variants[key] = None
+        return exact, variants
+
     def find_faq(self, message: str) -> BusinessFAQ | None:
         if not self.faqs:
             return None
-        key = self.question_key(message)
-        for faq in self.faqs:
-            if any(self.question_key(question) == key for question in faq.questions):
-                return faq
-        return None
+        exact, variants = self._faq_index(self.faqs)
+        return exact.get(self.question_key(message)) or variants.get(_faq_variant(message))
 
     def faq_answer(self, message: str) -> str | None:
         faq = self.find_faq(message)

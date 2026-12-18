@@ -31,9 +31,11 @@ def test_turn_plan_bounds_actions_and_rejects_irrelevant_arguments():
 def test_planner_uses_provider_specific_schema_and_limits(monkeypatch, mode):
     monkeypatch.setenv('AI_MODEL', 'gpt-6.2-sol' if mode == 'openai' else 'qwen2.5:3b')
     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-key')
+    monkeypatch.setenv('OLLAMA_TIMEOUT_SECONDS', '100')
 
     def create(client, **request):
         assert client._client.max_retries == 0
+        assert client._client.timeout == (45 if mode == 'openai' else 100)
         schema = request['response_format']['json_schema']
         variants = schema['schema']['properties']['actions']['items']['anyOf']
         prices = next(variant for variant in variants if 'prices' in variant['properties']['kind']['enum'])
@@ -51,6 +53,32 @@ def test_planner_uses_provider_specific_schema_and_limits(monkeypatch, mode):
 
     monkeypatch.setattr(Completions, 'create', create)
     assert parse_turn_plan('Quanto custa?', mode).model_dump(exclude_none=True) == {'actions': [{'kind': 'prices'}]}
+
+
+@pytest.mark.parametrize('parse', [parse_ai, parse_turn_plan])
+@pytest.mark.parametrize(('setting', 'expected'), [(None, 45), ('100', 100), ('0', None),
+                                                  ('121', None), ('invalid', None)])
+def test_ollama_timeout_configuration(monkeypatch, parse, setting, expected):
+    monkeypatch.setenv('AI_MODEL', 'qwen2.5:3b')
+    if setting is None:
+        monkeypatch.delenv('OLLAMA_TIMEOUT_SECONDS', raising=False)
+    else:
+        monkeypatch.setenv('OLLAMA_TIMEOUT_SECONDS', setting)
+    timeouts = []
+
+    def create(client, **request):
+        timeouts.append(client._client.timeout)
+        content = '{"intent":"info"}' if parse is parse_ai else '{"actions":[{"kind":"prices"}]}'
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+    monkeypatch.setattr(Completions, 'create', create)
+    if expected is None:
+        with pytest.raises(RuntimeError, match='OLLAMA_TIMEOUT_SECONDS'):
+            parse('Quanto custa?', 'ollama')
+        assert not timeouts
+    else:
+        parse('Quanto custa?', 'ollama')
+        assert timeouts == [expected]
 
 
 def test_hosted_history_fits_guard_and_retains_operation_and_recent_correction(monkeypatch):
@@ -99,6 +127,39 @@ def test_hosted_history_fits_guard_and_retains_operation_and_recent_correction(m
         'Contexto: ' + json.dumps(context, ensure_ascii=False, separators=(',', ':')) + '\nPedido atual: ' + current
     )
     assert planner_input_bound(request) > PLANNER_INPUT_LIMIT
+
+
+def test_openai_studio_catalog_fits_with_service_alias_and_draft(monkeypatch):
+    from app.catalog import load_catalog
+    from app.schedule import load_schedule
+
+    monkeypatch.setenv('AI_MODEL', 'gpt-4.1-mini')
+    monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-key')
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    schedule = load_schedule('examples/barbershop_profile/schedule.json')
+    message = 'Queria cortar as pontinhas amanhã'
+    business = planning_business_context(catalog, schedule, message=message)
+    calls = []
+
+    def create(client, **request):
+        calls.append(request)
+        content = '{"actions":[{"kind":"book","service":"corte_feminino"}]}'
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+    monkeypatch.setattr(Completions, 'create', create)
+    history = [{'message': 'Oi', 'reply': 'Olá!'}]
+    parse_turn_plan(message, 'openai', business_context=business, state={'time': '14:00'}, history=history)
+    request, = calls
+    assert planner_input_bound(request) <= PLANNER_INPUT_LIMIT
+    raw, current = request['messages'][-1]['content'].split('\nPedido atual: ')
+    context = json.loads(raw.removeprefix('Contexto: '))
+    assert current == message and context['rascunho']['time'] == '14:00'
+    assert context['historico'] == history
+    compact = context['estabelecimento']
+    assert compact['services'] == list(catalog.services)
+    assert 'cortar as pontinhas' in compact['aliases']['corte_feminino']
+    assert compact['professionals'] == list(catalog.professionals)
+    assert business == planning_business_context(catalog, schedule, message=message)
 
 
 def test_mandatory_planner_context_budget_boundary():

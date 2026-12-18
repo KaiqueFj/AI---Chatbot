@@ -1,5 +1,6 @@
 """Launch the single-shop WhatsApp service on a private loopback listener."""
 
+import argparse
 import os
 import re
 from collections.abc import Callable, Iterator
@@ -14,6 +15,7 @@ from fastapi import FastAPI
 
 from .business_runtime import ROOT, create_conversations, load_business_profile
 from .conversation import ConversationStore
+from .development_database import DEV_DSN_SETTING
 from .whatsapp_audio import MetaVoiceTranscriber, local_voice_transcriber
 from .whatsapp_http import create_whatsapp_http_app
 from .whatsapp_outbox import Delivery
@@ -83,20 +85,39 @@ def create_whatsapp_service(
     return create_whatsapp_http_app(webhook, open_sender, poll_seconds=poll_seconds)
 
 
-def create_app(*, transport: httpx.BaseTransport | None = None) -> FastAPI:
-    load_dotenv(ROOT / '.env')
-    settings = WhatsAppSettings.from_environment()
+def create_app(
+    *, transport: httpx.BaseTransport | None = None, settings: WhatsAppSettings | None = None,
+    development_test_channel: bool = False,
+) -> FastAPI:
+    if not development_test_channel:
+        load_dotenv(ROOT / '.env')
+    development = bool(os.getenv(DEV_DSN_SETTING))
+    if development_test_channel:
+        if not development or os.getenv('BARBER_POSTGRES_DSN') or settings is not None:
+            raise ValueError(f'The test channel requires {DEV_DSN_SETTING} only and settings from the environment.')
+    elif development and (not isinstance(transport, httpx.MockTransport) or settings is None):
+        raise ValueError(f'{DEV_DSN_SETTING} requires synthetic WhatsApp settings and a mocked Meta transport.')
+    settings = settings or WhatsAppSettings.from_environment()
     if os.getenv('BARBER_TENANTS_PATH'):
         raise ValueError('The WhatsApp service requires a single-shop configuration.')
-    if bool(os.getenv('DB_PATH')) == bool(os.getenv('BARBER_POSTGRES_DSN')):
+    if bool(os.getenv('DB_PATH')) == (development or bool(os.getenv('BARBER_POSTGRES_DSN'))):
         raise ValueError('Set exactly one of DB_PATH or BARBER_POSTGRES_DSN for the WhatsApp service.')
     schedule, catalog = load_business_profile()
-    conversations = create_conversations(schedule=schedule, catalog=catalog, whatsapp_format=True)
+    # Only the synthetic development rehearsal forces deterministic replies.
+    mode = 'demo' if development and not development_test_channel else None
+    conversations = create_conversations(mode=mode, schedule=schedule, catalog=catalog,
+                                         whatsapp_format=True, use_saved_profile=True)
+    if development_test_channel and not conversations.store.business_profile_revision:
+        raise ValueError('Load the Studio John Moraes development profile before starting the test channel.')
     return create_whatsapp_service(settings, conversations, transport=transport)
 
 
 def main() -> None:
-    uvicorn.run(create_app(), host='127.0.0.1', port=8001, access_log=False, proxy_headers=False)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--development-test-channel', action='store_true')
+    args = parser.parse_args()
+    app = create_app(development_test_channel=args.development_test_channel)
+    uvicorn.run(app, host='127.0.0.1', port=8001, access_log=False, proxy_headers=False)
 
 
 if __name__ == '__main__':

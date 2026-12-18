@@ -101,6 +101,8 @@ class ConversationStore:
                                                if self.history_enabled else [])
                         if self.agent.mode in {'ollama', 'openai'}:
                             parsed = self.agent.interpret(message, history=planner_history, state=planner_state)
+                        elif planner_state.get('information_topic'):
+                            parsed = self.agent.interpret(message, state=planner_state)
                         else:
                             parsed = self.agent.interpret(message)
                 except Exception:
@@ -217,7 +219,7 @@ class ConversationStore:
             return 'pending_cancellation'
         if state.get('pending_book'):
             return 'pending_reschedule' if state.get('reschedule_id') is not None else 'pending_booking'
-        return 'collecting' if state else 'empty'
+        return 'collecting' if state.keys() - {'information_service'} else 'empty'
 
     @staticmethod
     def receipt(

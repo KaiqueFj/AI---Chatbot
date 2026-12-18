@@ -26,13 +26,16 @@ Today the database saves the service, professional, appointment date and time, q
 
 ## Run locally
 
-Use Python 3.11 or newer. The demo requires SQLite 3.35 or newer. Run these commands from a fresh checkout in Windows PowerShell.
+From the project root in Windows PowerShell, run **`npm run dev`** for FastAPI and the [Next.js dashboard](http://127.0.0.1:3000). Stop both with Ctrl+C. Use **`npm run dev -- --offline`** for a fresh fictional Studio agenda. **`npm run dev:whatsapp`** requires the Supabase development profile, shares its agenda, login and root `.env` setting `AI_MODE`, and can send real [test channel](docs/LOCAL_DEVELOPMENT.md#whatsapp-test-channel) replies after confirmation. Choose one command per session.
+
+First setup only, with Python 3.11+, SQLite 3.35+, Node.js 24 and npm 11:
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+npm ci --prefix frontend
+npm run dev
 ```
 
 Open [the local chat and agenda](http://127.0.0.1:8000) and ask `Quais são os preços?`. The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.

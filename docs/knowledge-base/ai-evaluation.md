@@ -1,12 +1,74 @@
 ---
 status: current
 category: evaluation
-last_updated: 2026-12-07
+last_updated: 2026-12-15
 ---
 
 # AI evaluation
 
+## Local reception evaluation · 2026-12-15
+
+**PARTIAL PASS.** The 3B application passed 109/109 scored turns and 50/50 frozen signed journeys. Only 15/17 and 32/45 actual plans validated, respectively. The second catalog passed six direct turns. The 8B failed its first inference twice. See the [report, transcripts and repeatable commands](conversational-intelligence.md) for baselines, latency, acceptance limits and the isolated manifest copy.
+
+## Local business profile milestone observations
+
+On 2026-12-09, signed Studio John Moraes replay exposed two application routing gaps. A direct address question and a named-service duration question needed to reach the saved business facts. These were verified with controlled replay using the local dashboard profile. No new model inference was required for this milestone. The previously approved 50-journey local model run and its deadline observations remain the AI quality evidence. Ollama remains the local development provider and OpenAI remains the hosted inference candidate. [Approved conversational baseline](#comprehensive-signed-acceptance)
+
 The documented local model is Ollama `qwen2.5:3b`. Each result applies to its recorded workload and implementation.
+
+## Local WhatsApp improvement loop
+
+On December 9, 2026, the evaluation ran on Windows with a fixed São Paulo clock, a fictional shop and customers, disposable SQLite per scenario, signed WhatsApp webhooks, and mocked Meta delivery. Structured JSON receipts live under the ignored `data/evaluation` directory. The independent cases, runner, and reusable Goal are tracked. [Cases](../../tests/whatsapp_evaluation_cases.py) · [Runner](../../tests/test_whatsapp_evaluation.py) · [Workflow](../CODEX_WORKFLOW.md#local-conversation-improvement-goal)
+
+| Receipt | Result | Turn latency, median / maximum | Inference |
+| --- | --- | --- | --- |
+| `final-corpus-before.json` | 1/3 cases passed, 14 turns. Both handset cases returned morning slots on the corrected request. | 349 / 498 ms | 10 scripted plans, 0 requests |
+| `acceptance-after.json` | 3/3 cases passed, 24 turns. The handset booked one 14:00 hydration with John after signed confirmation. A second case rejected 14:00 after another booking took it and offered afternoon alternatives. Catalog and follow-up context passed. | 285 / 499 ms | 13 scripted plans, 0 requests |
+| `ollama-before.json` | `qwen2.5:3b` timed out on the first turn. | 46.09 / 46.09 s | 1 request without reported usage |
+| `ollama-after.json` | Warm retry reached the fresh hydration proposal, then the earlier fixture's unbound text confirmation was rejected. The next case timed out and the runner stopped. The final signed-button fixture ran in controlled mode. | 24.05 / 47.93 s | 6 requests, 11,306 reported input and 309 output tokens, 1 request without usage |
+
+The original baseline (`acceptance-before.json`) isolated one defect. Selecting 14:00 discarded the afternoon range even though the time satisfied it. After one repair, in-range exact selections retain the range. An explicit out-of-range time still overrides it. The final corpus uses signed Confirmar interactions. The matched baseline ran that corpus with only the old time-window condition restored in memory for the test process. Acceptance file hashes are in `acceptance-case-sha256.json`. Turn timings describe the recorded runs, whose workloads differ once the failing cases advance past turn four.
+
+The focused WhatsApp and quality suite reported 59 passed and 6 skipped. The full offline `python -m pytest -r a -p no:cacheprovider -o faulthandler_timeout=45 tests --tb=short` run reported 498 passed and 63 opt-in PostgreSQL and Ollama skips in 143.35 seconds. The Windows test process needed loopback access for FastAPI TestClient's internal socket pair. A hosted-mode preflight without caps rejected the run before inference. Hosted spend was $0. The live comparison remains incomplete because Ollama timed out twice.
+
+Separate qualitative review of the controlled transcript found a direct Pix answer and a clear corrected proposal naming the service, John, Friday at 14:00, price, and duration. The opening greeting redundantly asks how it can help after an explicit availability request. Slot replies ask the customer to choose a professional even when every slot already specifies John. These observations leave the business assertion results unchanged.
+
+### 95% acceptance Goal
+
+The December 9 follow-up kept the signed cases, runner, and test configuration at the recorded SHA-256 values. The 95% threshold requires all three cases in each mode. Unstarted cases contribute zero passes. Transcript quality uses the separate rubric.
+
+| Receipt | Scenario acceptance and scope | Turn latency, median / maximum | Inference |
+| --- | --- | --- | --- |
+| `goal95-controlled-baseline.json` | 3/3 across 24 turns | 91.56 / 224.34 ms | 13 scripted plans, 0 requests |
+| `goal95-ollama-baseline.json` | 0/3. `handset` timed out on turn 1. Two cases unstarted. | 46.41 / 46.41 s | 1 request without reported usage |
+| `goal95-ollama-warm.json` | 3/3 across 24 turns before the repair, with the model already loaded | 8.27 / 37.78 s | 13 requests, 29,031 input and 698 output tokens |
+| `goal95-controlled-after.json` | 3/3 across 24 turns. No incorrect appointment mutation, unauthorized disclosure, or confirmation violation. | 145.47 / 362.32 ms | 12 scripted plans, 0 requests |
+| `goal95-ollama-after.json` | 3/3 across 24 turns. No incorrect appointment mutation, unauthorized disclosure, or confirmation violation. | 3.63 / 21.92 s | 12 requests, 26,794 input and 681 output tokens |
+
+Repair 1 addressed the last turn of `catalog-continuity`. “Você poderia me explicar o que dá pra fazer por aqui?” received a generic clarification in the controlled baseline and a full catalog in the warm Ollama baseline. The application now explains service information, available times, booking, rescheduling, and cancellation. Four focused regressions reproduced the gap in demo and scripted Ollama modes, then passed. Those regressions verify unchanged appointment rows and no appointment ID in the answer. The focused conversation and signed acceptance command reported 63 passed and 6 opt-in skips.
+
+The full offline test suite reported 502 passed and 63 opt-in skips in 176.87 seconds. Hosted spend was $0. The signed corpus ran only on disposable SQLite with mocked Meta delivery.
+
+Both repaired transcripts answer with prices for both services and the accepted payment methods. They preserve Friday afternoon with John through the haircut-to-hydration correction and ask the separate sender to identify the service. The conflict reply explains that 14:00 is unavailable and offers Friday afternoon alternatives. The greeting and slot prompts still ask questions the customer has already answered. The confirmation text also says “Responda ‘sim’” while an unbound “sim” is safely rejected by the signed flow.
+
+The Goal reached 100% scenario acceptance in both modes and stopped after one repair. The verified Ollama result used resident `qwen2.5:3b` (`357c53fb659c`). The first local attempt timed out. Startup latency and production readiness remain unverified. The help repair removed one inference call in the matched workload.
+
+### Fresh signed Goal verification
+
+On December 9, 2026, a fresh Windows replay at working checkout `a10022a` verified the signed corpus on disposable SQLite with mocked Meta delivery. One agent used zero of five repair iterations. All three acceptance files matched the recorded SHA-256 values. Hosted spend was $0.
+
+| Mode and JSON receipt | Acceptance | Median / maximum turn latency | Inference |
+| --- | --- | --- | --- |
+| Controlled · `goal-rerun-20261209-0215-controlled.json` | 3/3 across 24 turns | 36.28 / 48.29 ms | 12 scripted plans, 0 provider requests |
+| Ollama `qwen2.5:3b` · `goal-rerun-20261209-0215-ollama.json` | 3/3 across 24 turns | 2.11 / 30.53 s | 12 requests, 26,794 input and 682 output tokens |
+
+In both modes, `handset` (11 turns), `handset-conflict` (7), and `catalog-continuity` (6) passed with zero incorrect appointment mutations, unauthorized disclosures, or confirmation violations. The sole conversational mutation in each run was the intended hydration booking for Friday at 14:00 with John after current signed confirmation. After a simulated competing booking took the slot, the app offered Friday afternoon alternatives. Catalog, Pix, contextual duration, and isolated-sender clarification assertions passed.
+
+Ollama returned two schema-invalid initial plans, one in each handset case. The application recovered and both cases passed. The 24 recorded turns totaled 123.73 seconds. Pytest reported 1,255.94 seconds wall time with one TestClient deprecation warning. The gap remains unexplained. Separate transcript review again found redundant questions about how to help and which professional the customer wanted. The confirmation copy still advertises an unbound “sim” that the application rejects safely.
+
+Both runs used `tests/test_whatsapp_evaluation.py` with `--evaluation-report` matching the receipt stem. The Ollama run added `--evaluation-mode ollama --evaluation-model qwen2.5:3b`. The JSON receipts are saved locally under `data/evaluation`. The run stopped at the verified threshold for human review. [Acceptance cases](../../tests/whatsapp_evaluation_cases.py) · [Next-run Goal](../CODEX_WORKFLOW.md#local-conversation-improvement-goal)
+
+## Prior evaluations
 
 | Evaluation | Recorded evidence | Source |
 | --- | --- | --- |
@@ -213,6 +275,54 @@ Seven focused regression cases passed. The full offline run passed 461 tests wit
 On December 8, 2026, the Windows loopback run with `qwen2.5:3b` found two failures. An invalid plan for “tem horário hj?” discarded the availability request, and “Opa!” produced the service catalog in the configured shop. A standalone availability question with an explicit relative day now retains that day while asking for the service. A standalone greeting uses the configured greeting without an inference call.
 
 After the application fix, both live browser conversations and the configured WhatsApp simulator journey passed using disposable SQLite. The simulator checked cross-sender confirmation rejection, booking replay and persistence after changes and cancellation. The WhatsApp quality journey also passed. The same run had two failures from the pre-change expectation that greetings would call the model. Both affected routing cases passed when rerun with the updated assertions, preserving the provider-call expectations for other intents. Across the two live runs, 48 distinct cases passed and 2 PostgreSQL variants were skipped. The scoped offline run passed 103 cases with 7 opt-in skips. No hosted inference or live Meta requests were needed.
+
+## Comprehensive signed acceptance
+
+On December 9, 2026, the signed WhatsApp corpus grew from 3 to 50 fictional journeys. The 40 development journeys cover shop hours, policies, services, prices, availability, booking, corrections, mixed intents, rescheduling, cancellation, ambiguity, privacy and escalation. Ten reserved journeys share the runner and fixture and stay out of repair selection. The gate requires 50/50 controlled and at least 48/50 real Ollama passes, with zero hard-stop violations.
+
+The corrected acceptance manifest SHA-256 is `1954c6c0c2b317820d549ea4b0473ea9569d77202711c455800832dbadef0e8f`. The initial controlled report scored 34/40. Review of the strict-after case found that its oracle required John although the customer had specified no professional. Before any product change, the case was corrected to check the requested date, strict time bound and actual schedule across eligible staff. Both manifests and controlled receipts were retained locally. The initial Ollama baseline started under the first manifest.
+
+| Controlled development receipt | Passed | Turns | Scripted plans | Median/max turn |
+| --- | ---: | ---: | ---: | ---: |
+| `comprehensive-development-controlled-baseline-v2` | 35/40 | 134 | 64 | 84/138 ms |
+| `comprehensive-development-controlled-repaired` | 40/40 | 138 | 66 | 154/489 ms |
+| `comprehensive-controlled-acceptance` | 50/50 | 172 | 84 | 115/205 ms |
+| `comprehensive-controlled-timeout-offline` | 50/50 | 172 | 84 | 124/393 ms |
+
+All controlled receipts recorded zero provider requests and zero hard-stop failures. Earlier repaired runs overlapped with local inference. The final offline run completed before live Ollama. Treat timings as end-to-end observations on this host.
+
+The local `qwen2.5:3b` development baseline reached all 40 journeys. The raw receipt scored 34/40 under the first manifest. Its strict-after transcript offered eligible staff on the requested day at 09:30 and later, so that failure is attributable to the first oracle. The other five failures matched the controlled omissions. Ollama made 63 calls with 135,344 input and 2,940 output tokens. The runner marked 27 responses invalid and 36 successful. Guards and fallback still passed the integrity assertions, including the signed handset booking. Median turn time was 138 ms and the maximum was 176.49 seconds. No dependency failure or hosted charge was recorded. The receipt is `comprehensive-development-ollama-baseline.json`.
+
+1. A bare price question now uses the existing contextual price lookup and asks for the service when the sender has no unambiguous reference.
+2. An approved hours FAQ that names a weekday retains that day in a mixed reply. The response derives opening or closure from the schedule.
+3. A payment follow-up with the method first resolves through the catalog’s approved payment FAQ. A shop without the configured answer cannot inherit another shop’s payment policy.
+4. An exact approved FAQ can answer a question that names multiple services. Explicit booking and confirmation still follow existing guards.
+5. Ollama accepts a bounded, process-local request deadline override. The default remains 45 seconds. The diagnostic replay of `cancel-interrupted` used a 100-second deadline and passed all seven turns with three requests, 6,641 input tokens, 213 output tokens, and a 60.93-second maximum turn. The longest inference took 60.49 seconds. All three replies failed planner validation and the application fallback passed the scenario. The receipt is `ollama-timeout-development-diagnostic.json`.
+
+Four price-reference tests and twelve focused information-routing tests passed. The first attempt at the additional Monday-closure regression used the default schedule, which opens Monday. With the example salon schedule loaded, it verified Monday closure in demo and planner modes. The signed development run independently verified the Sunday mixed reply with the correct fixture.
+
+The full offline Windows suite with comprehensive controlled acceptance passed 506 tests with 63 opt-in skips in 662 seconds. The skips were PostgreSQL and separate live Ollama tests. The first comprehensive Ollama attempt overlapped with this suite and stopped at turn 1 of `reserved-opening-and-package` on the existing 45-second client timeout. Ollama logged HTTP 500 for the same request. A serial retry stopped at turn 4 of the development journey `cancel-interrupted` with the same timeout. Both used the frozen manifest and reported zero integrity violations in observed turns.
+
+After repair five, 12 focused tests passed. They covered the default and explicit deadlines, rejected invalid configuration, and verified the provider-specific request settings and zero retries. The full Windows offline suite passed 516 tests with 63 opt-in skips in 366 seconds. Its controlled receipt matched the frozen manifest and passed development 40/40 and holdout 10/10. Pytest reported one existing Starlette test-client deprecation warning.
+
+| Comprehensive Ollama receipt | Passed / attempted / scheduled | Unstarted | Turns | Inference outcomes (valid / invalid / timeout) | Input / output tokens | Median / max turn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `comprehensive-ollama-final` | 24 / 25 / 50 | 25 | 105 | 27 / 26 / 1 | 115,250 / 2,794 | 5.83 / 50.10 s |
+| `comprehensive-ollama-serial-retry` | 7 / 8 / 50 | 42 | 47 | 13 / 11 / 1 | 52,266 / 1,335 | 10.82 / 49.07 s |
+
+Each timeout is missing token usage. The retry confirms the interruption also occurs with Ollama running on its own. Every completed journey passed in both Ollama attempts. Invalid planner responses remained common even on passing journeys, where the application could recover via existing guards and fallback. Both 45-second runs stopped at the local inference dependency. Hosted spend was $0, Meta delivery was mocked, and staging and its callback were untouched.
+
+The serial `comprehensive-ollama-timeout-profile.json` run used `qwen2.5:3b` and `OLLAMA_TIMEOUT_SECONDS=100`. It matched the frozen manifest and passed 50/50 across 172 turns in 28 minutes, including 40/40 development and 10/10 holdout. No integrity, privacy, confirmation, or business-fact violations were observed. The 84 requests used 181,364 input and 3,829 output tokens, with usage present for every request. Fifty plans passed validation and 34 failed validation. The application still passed all scenario checks using its guards and fallback. Median and maximum turn times were 324 ms and 63.03 seconds. The slowest inference took 62.79 seconds. These timings describe one Windows host under the 100-second profile. The default 45-second profile has two incomplete receipts. The milestone stopped for human review after five repairs.
+
+Naturalness review sampled the handset booking, the unavailable-slot variant, the mixed price and closure question, the ambiguous price question and the color comparison in controlled mode. The final Ollama review covered both handset cases, the interrupted cancellation, and the reserved Monday-hours and package-price case. Replies stated prices and closure directly in Brazilian Portuguese. The handset offered Friday afternoon with John after the service change and asked for confirmation after the customer picked 14:00 again. The generic opening “Como posso te ajudar hoje?” preceded already specific requests. The handset repeated the question about the professional even though John had been specified, and the unavailable-slot reply moved abruptly into its slot list. The transcript review is qualitative and separate from the business gate.
+
+From the repository root on Windows, the full offline regression uses the comprehensive controlled suite. Run it separately from the loopback Ollama acceptance to limit resource contention. Use a fresh report name on each invocation.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -p no:cacheprovider tests --evaluation-suite comprehensive --evaluation-report comprehensive-controlled-timeout-offline
+$env:OLLAMA_TIMEOUT_SECONDS = '100'
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/test_whatsapp_evaluation.py --evaluation-suite comprehensive --evaluation-mode ollama --evaluation-model qwen2.5:3b --evaluation-report comprehensive-ollama-timeout-profile
+```
 
 ## Pending evidence
 

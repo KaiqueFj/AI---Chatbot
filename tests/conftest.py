@@ -23,6 +23,15 @@ def local_client():
 def pytest_addoption(parser):
     parser.addoption('--live-ollama', action='store_true', help='Run the local Ollama conversation test')
     parser.addoption('--postgres', action='store_true', help='Run tests against local PostgreSQL')
+    group = parser.getgroup('whatsapp evaluation')
+    group.addoption('--evaluation-mode', choices=('controlled', 'ollama', 'hosted'), default='controlled')
+    group.addoption('--evaluation-model', default='qwen2.5:3b')
+    group.addoption('--evaluation-case', default=None)
+    group.addoption('--evaluation-suite', choices=('original', 'development', 'holdout', 'comprehensive'),
+                    default='original')
+    group.addoption('--evaluation-report', default=None, help='Write JSON to a new file under data/evaluation')
+    group.addoption('--evaluation-hosted-usd', default=None, help='Explicit authorized hosted spend ceiling')
+    group.addoption('--evaluation-hosted-requests', type=int, default=None)
 
 
 def pytest_configure(config):
@@ -32,6 +41,7 @@ def pytest_configure(config):
     env = pytest.MonkeyPatch()
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
     env.setenv('BARBER_POSTGRES_DSN', '')
+    env.setenv('BARBER_POSTGRES_DEV_DSN', '')
     env.setenv('BARBER_ADMIN_TOKEN', '')
     env.setenv('BARBER_ADMIN_AUTH_MODE', '')
     env.setenv('BARBER_CUSTOMER_AUTH_MODE', '')

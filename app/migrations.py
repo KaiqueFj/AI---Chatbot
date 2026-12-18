@@ -148,6 +148,11 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
     whatsapp_delivery_migration('INTEGER PRIMARY KEY'),
     WHATSAPP_BUTTON_MIGRATION,
     ('ALTER TABLE handoff_requests ADD COLUMN taken_over_at BIGINT',),
+    ("""CREATE TABLE business_profile (
+        id INTEGER PRIMARY KEY CHECK (id=1),
+        revision INTEGER NOT NULL CHECK (revision>0),
+        profile TEXT NOT NULL
+    )""",),
 )
 
 

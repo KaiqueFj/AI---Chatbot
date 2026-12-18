@@ -1,7 +1,7 @@
 ---
 status: current
 category: index
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 ---
 
 # AtendeFlow engineering knowledge base
@@ -12,6 +12,7 @@ Open the repository as an Obsidian vault or browse these notes in GitHub. Use th
 | --- | --- |
 | Product overview and delivery status | [Product status](product-status.md) |
 | Runtime components, data flow, and trust boundaries | [System architecture](architecture.md) |
+| Independent local dashboard and acceptance | [Dashboard migration](next-dashboard.md) · [Dashboard API](dashboard-api.md) |
 | Design rationale and consequences | [Architecture decision records](decisions/index.md) |
 | Model benchmarks, semantic evaluation, and evidence limits | [AI evaluation](ai-evaluation.md) |
 | Known issues and production gates | [Known issues and pilot blockers](pilot-blockers.md) |

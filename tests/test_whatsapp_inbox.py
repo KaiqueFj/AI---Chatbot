@@ -1,6 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from hashlib import sha256
 from threading import Barrier, Event
 
 import httpx
@@ -12,6 +13,7 @@ from app.booking import BookingStore
 from app.conversation import ConversationStore
 from app.main import create_app
 from app.telemetry import Telemetry, whatsapp_inbound_health
+from app.turn_plan import TurnPlan
 from app.whatsapp_http import create_whatsapp_rehearsal_app
 from app.whatsapp_inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
 from app.whatsapp_outbox import WhatsAppOutbox
@@ -328,6 +330,152 @@ def test_two_workers_protect_claim_and_order_while_other_conversation_progresses
 
 class Interrupted(BaseException):
     """Simulate the worker exiting without running its error handler."""
+
+
+@pytest.mark.parametrize('same_slot', [True, False], ids=['contested-slot', 'independent-with-restart'])
+def test_postgres_concurrent_customer_acceptance(postgres_runtime, monkeypatch, same_slot):
+    _, schema, dsn = postgres_runtime
+    for module in ('app.agent', 'app.booking'):
+        monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
+    customers = {'BR.customer-a': '15550100001', 'BR.customer-b': '15550100002'}
+    times = dict(zip(customers, ('10:00', '10:00' if same_slot else '11:00')))
+    proposals = {customer: f'Quero agendar corte amanhã às {time} com Pedro'
+                 for customer, time in times.items()}
+    plans = {text: TurnPlan.model_validate({'actions': [{
+        'kind': 'book', 'service': 'corte', 'professional': 'Pedro', 'day': '2030-06-04', 'time': times[customer],
+    }]}) for customer, text in proposals.items()}
+    lookup = 'Qual é o meu próximo agendamento?'
+    plans[lookup] = TurnPlan.model_validate({'actions': [{'kind': 'appointment_lookup'}]})
+    monkeypatch.setattr('app.agent.parse_turn_plan', lambda message, *args, **kwargs: plans[message])
+
+    def start():
+        webhook = open_channel(postgres_dsn=dsn, postgres_schema=schema)
+        webhook.inbox.conversations.agent.mode = 'ollama'
+        return webhook
+
+    webhook, second_worker = start(), start()
+    store = webhook.inbox.store
+    outbound = {}
+    sent = {}
+
+    def meta(request):
+        payload = json.loads(request.content)
+        provider_id = f'wamid.synthetic-out-{len(outbound) + 1}'
+        outbound[provider_id] = payload
+        return httpx.Response(200, json={'messages': [{'id': provider_id}]})
+
+    def deliver(customer, turn, message, **metadata):
+        message_id = f'wamid.{customer}.{turn}'
+        result = accept(webhook, message_id, message, customer, phone=customers[customer], **metadata)
+        sent[message_id] = customer, message
+        return result
+
+    with httpx.Client(transport=httpx.MockTransport(meta)) as client:
+        sender = MetaWhatsAppSender(client, api_version='v27.0', phone_number_id=PHONE_NUMBER_ID,
+                                    access_token='synthetic-test-token')
+        provider_ids = {}
+        for customer in customers:
+            assert deliver(customer, 'proposal', proposals[customer]).accepted == 1
+            assert webhook.inbox.process_one() == 'completed'
+            assert webhook.outbox.dispatch_one(sender.send) == 'accepted'
+            provider_ids[customer] = next(reversed(outbound))
+        assert store.list() == []
+
+        for customer in customers:
+            assert deliver(customer, 'confirm', 'sim', reply_to=provider_ids[customer]).accepted == 1
+            assert deliver(customer, 'lookup', lookup).accepted == 1
+
+        both_claimed = Barrier(2, timeout=10)
+        claims = {}
+
+        def synchronize(worker, interrupt):
+            conversations = worker.inbox.conversations
+            process_turn = conversations.process_turn
+
+            def confirm(session_id, message, request_id, *, persist_reply, **kwargs):
+                assert message == 'sim'
+                with worker.inbox.store.connect() as db:
+                    claims[session_id] = db.execute('SELECT pg_backend_pid() AS pid').fetchone()['pid']
+                    # Keep both independent connections open until both workers have claimed a turn.
+                    both_claimed.wait()
+
+                def persist(db, text, is_proposal):
+                    persist_reply(db, text, is_proposal)
+                    if interrupt:
+                        raise Interrupted
+
+                return process_turn(session_id, message, request_id, persist_reply=persist, **kwargs)
+
+            monkeypatch.setattr(conversations, 'process_turn', confirm)
+
+        synchronize(webhook, interrupt=False)
+        synchronize(second_worker, interrupt=not same_slot)
+        with ThreadPoolExecutor(max_workers=2) as threads:
+            first = threads.submit(webhook.inbox.process_one, 0)
+            second = threads.submit(second_worker.inbox.process_one, 1)
+            assert first.result(timeout=15) == 'completed'
+            if same_slot:
+                assert second.result(timeout=15) == 'completed'
+            else:
+                with pytest.raises(Interrupted):
+                    second.result(timeout=15)
+        assert len(set(claims.values())) == 2
+        assert len(store.list()) == 1
+        assert turn_counts(webhook) == ((1, 4, 4) if same_slot else (1, 3, 3))
+        rows = inbox_rows(webhook)
+        confirmations = [row for row in rows if row['message_id'].endswith('.confirm')]
+        assert {row['session_id'] for row in confirmations} == claims.keys()
+        assert sorted(row['status'] for row in confirmations) == (
+            ['completed', 'completed'] if same_slot else ['completed', 'processing']
+        )
+        assert all(row['status'] == 'pending' for row in rows if row['message_id'].endswith('.lookup'))
+
+        webhook = start()
+        for customer in customers:
+            assert deliver(customer, 'confirm', 'sim', reply_to=provider_ids[customer]).duplicates == 1
+            assert deliver(customer, 'lookup', lookup).duplicates == 1
+        for _ in range(2 if same_slot else 3):
+            assert webhook.inbox.process_one(1) == 'completed'
+        assert webhook.inbox.process_one() == 'empty'
+        for _ in range(4):
+            assert webhook.outbox.dispatch_one(sender.send) == 'accepted'
+        assert webhook.outbox.dispatch_one(sender.send) == 'empty'
+
+    bookings = {booking['customer_id']: booking for booking in store.list()}
+    assert len(bookings) == (1 if same_slot else 2)
+    assert turn_counts(webhook) == (len(bookings), 6, 6)
+    rows = inbox_rows(webhook)
+    assert all(row['status'] == 'completed' for row in rows)
+    assert sorted(row['attempts'] for row in rows) == ([1] * 6 if same_slot else [1] * 5 + [2])
+    with store.connect() as db:
+        replies = {row['request_id']: row for row in db.execute('''
+            SELECT r.request_id, r.session_id, r.message_hash, r.reply,
+                   o.reply AS queued_reply, o.recipient, o.delivery_state, a.meta_message_id
+            FROM chat_receipts r JOIN whatsapp_outbox o USING (session_id, request_id)
+            JOIN whatsapp_delivery_attempts a ON a.outbox_id = o.id
+        ''')}
+    for row in rows:
+        customer, message = sent[row['message_id']]
+        reply = replies[row['request_id']]
+        assert reply['session_id'] == row['session_id']
+        assert reply['message_hash'] == sha256(message.encode()).hexdigest()
+        assert reply['delivery_state'] == 'accepted'
+        assert reply['queued_reply'] == reply['recipient'] == ''
+        payload = outbound[reply['meta_message_id']]
+        assert payload['to'] == '+' + customers[customer]
+        body = payload['interactive']['body']['text'] if payload['type'] == 'interactive' else payload['text']['body']
+        assert body == reply['reply']
+        booking = bookings.get(row['session_id'])
+        if booking:
+            assert booking['status'] == 'confirmed' and booking['professional'] == 'Pedro'
+            assert booking['start_at'] == f'2030-06-04T{times[customer]}:00'
+            if row['message_id'].endswith('.lookup'):
+                assert f"#{booking['id']}" in reply['reply']
+                assert all(f"#{other['id']}" not in reply['reply'] for other in bookings.values() if other != booking)
+        elif row['message_id'].endswith('.confirm'):
+            assert 'Informe outro horário' in reply['reply']
+        elif row['message_id'].endswith('.lookup'):
+            assert 'não tem agendamentos futuros' in reply['reply']
 
 
 @pytest.mark.parametrize('commit_before_exit', [False, True])

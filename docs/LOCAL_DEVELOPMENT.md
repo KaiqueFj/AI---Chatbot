@@ -4,16 +4,51 @@ Run Barber AI on loopback, try the demo, and run the test suites. See [configura
 
 ## Run on Windows (PowerShell)
 
-Requires Python 3.11+, SQLite 3.35+ when using SQLite, and pip. Open the extracted project folder in your terminal.
+Both online commands read `AI_MODE` from the root `.env` on startup. Set it to `demo`, `ollama` or `openai`. Set `AI_MODEL` for either LLM and `OPENAI_API_KEY` for OpenAI. Ollama accepts optional `OLLAMA_BASE_URL` and `OLLAMA_TIMEOUT_SECONDS`. Restart after edits and check the printed mode. Missing required settings stop startup. OpenAI can bill for processing messages, including pending WhatsApp replies.
+
+Run from the **repository root**. One command owns the processes in the current terminal. Stop with Ctrl+C before switching modes. A busy port cancels startup without stopping other processes.
+
+| Command | What starts |
+| --- | --- |
+| `npm run dev` | FastAPI on 8000 and [Next.js on 3000](http://127.0.0.1:3000). Both online commands require `BARBER_POSTGRES_DEV_DSN` in the root `.env`. The launcher ignores inherited database and login settings. Use literal values without variable expansion. |
+| `npm run dev -- --offline` | Same UI and API, fresh local SQLite, fictional Studio John Moraes, deterministic demo mode. The local demo has no admin login. Use fictional data only. |
+| `npm run dev:whatsapp` | Same Supabase development agenda and admin login as `npm run dev` with the development profile. Adds the WhatsApp listener and workers on 8001 and a temporary public tunnel to 8001 only. The API and worker use the same root `.env` AI settings. Real test replies require typing `SIM`. |
+
+Install once with Python 3.11+, SQLite 3.35+, pip, Node.js 24 and npm 11. The root scripts use the existing virtual environment and frontend dependencies.
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+npm ci --prefix frontend
+npm run dev
 ```
 
-Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
+For isolated PostgreSQL, expect `Perfil: PostgreSQL de desenvolvimento`. The launcher stops if the profile exists but the effective `BARBER_POSTGRES_DEV_DSN` is empty. Use `npm run dev -- --check` to check profile selection and ports without connecting to the database.
+
+Open http://127.0.0.1:8000 for the original chat and agenda or http://127.0.0.1:8000/docs for Swagger. Stop with Ctrl+C.
+
+## WhatsApp test channel
+
+Use a dedicated authorized Meta test number and verified recipient. Install `cloudflared` on PATH or at `.venv\cloudflared.exe`. First confirm `npm run dev` shows `Perfil: PostgreSQL de desenvolvimento` and the [isolated development database](CONFIGURATION.md#isolated-supabase-development-database) has the saved Studio profile. Stop it with Ctrl+C. Keep the restricted DSN and Supabase Auth settings together in the root `.env`.
+
+In private `.env.whatsapp-test`, set `BARBER_WHATSAPP_ENABLED=1` and the six required WhatsApp settings from `.env.example` (phone number ID, API version, app secret, access token, verify token and identity key). Keep the identity key stable across restarts. The launcher ignores old `DB_PATH` and `BARBER_ADMIN_TOKEN` entries. No SQLite records are imported. Keep credentials out of the terminal, Git and screen shares.
+
+1. Optionally run `npm run dev:whatsapp -- --check` for local configuration and free ports. It does not call Meta or start services.
+2. Run `npm run dev:whatsapp`. Type `SIM` only when ready for real replies, including retries for this test number that may resume before the tunnel starts. Sign in at http://127.0.0.1:3000 with your development Supabase account. Both Python processes use the restricted development schema. Appointments, inbound events, delivery records and pending replies persist across restarts. Use fictional bookings only.
+3. Paste the printed callback URL into Meta. Set the verify token to `BARBER_WHATSAPP_VERIFY_TOKEN`, verify and save, then check the `messages` subscription. Each Quick Tunnel can change the URL. If you already have HTTPS forwarding exclusively to 8001, use `npm run dev:whatsapp -- --no-tunnel`.
+4. Talk from the authorized phone. Use the confirmation button or reply directly to the latest proposal with `sim`. Refresh Agenda for the booked date. The browser chat has its own session. After Ctrl+C, `npm run dev` with the same development profile shows the same appointment. If the tunnel fails or hits HTTP 429, the local UI stays available. Never tunnel 3000 or 8000.
+
+## Run the independent dashboard
+
+For separate logs, start FastAPI with `.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log`. In a second PowerShell terminal at the repository root, run:
+
+```powershell
+Set-Location frontend
+npm run dev
+```
+
+Open http://127.0.0.1:3000 and sign in with the same admin configuration. The local production preview, Chrome acceptance suite and rollback steps are in the [frontend guide](../frontend/README.md). Keep the existing WhatsApp callback and tunnel on the WhatsApp listener. The two dashboard listeners stay private.
 
 ## Modes
 
@@ -22,6 +57,8 @@ Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swag
 - **openai**: optional cloud LLM. Set `AI_MODE=openai`, `AI_MODEL=gpt-4.1-mini` (or a compatible model available to your account), and `OPENAI_API_KEY` in `.env`, then restart. Separate API billing applies; Plus does not include API credits. Messages are sent to the selected provider. Use only fictional customer data for now.
 
 AI modes request a validated TurnPlan through a Chat Completions endpoint. Each action exposes its applicable arguments. A booking adjustment carries only the changed fields. The application recognizes explicit booking terms from the current turn and uses the catalog and booking store to render the reply. An unresolved correction invalidates the affected draft and its confirmation. The domain state machine validates and confirms every booking. The offline suite uses scripted provider replies. The live Ollama check runs separately.
+
+`OLLAMA_TIMEOUT_SECONDS` sets the Ollama client deadline. It defaults to 45 seconds and accepts whole seconds from 1 through 120. Requests make a single attempt. Record the deadline when comparing live runs on the same machine.
 
 ## Demo scenario
 
@@ -40,11 +77,11 @@ Open **Meus horários** in the chat to view appointments linked to the signed-in
 
 The history reads from the configured appointment store. In demo mode, changing browser profiles or clearing site data loses access to the original browser session. Continue to use only fictional customer data.
 
-### Weekly agenda summary
+### Weekly overview
 
-The local agenda shows confirmed and canceled appointments and **Valor agendado** for the selected Monday–Sunday week in São Paulo. The totals use each appointment's scheduled start and current status. Scheduled value adds the stored prices of confirmed appointments in that week. Payment collection is outside this summary.
+**Visão geral** shows the current Monday–Sunday week in São Paulo. It counts appointments by their scheduled start and current status. **Valor agendado** adds the stored prices of confirmed appointments in that week. The charts show confirmed and cancelled appointments per day and confirmed appointments by professional. Payment collection is outside this overview.
 
-Navigate between weeks to compare totals. A reschedule moves the appointment to its new week, and a cancellation removes its price from the scheduled value.
+A reschedule moves the appointment to its new week, and a cancellation removes its price from the scheduled value. Use **Abrir agenda** to browse other dates or refresh the data.
 
 ### Optional conversation history
 
@@ -74,6 +111,14 @@ These standalone phrases are handled locally.
 `com o mesmo da última vez` looks up the professional from the current session's most recent confirmed appointment whose scheduled end has passed. The elapsed appointment indicates its scheduled time only. The application keeps any service, date, and time already specified in the draft. It checks availability again and asks for confirmation if it can offer a new proposal. When no usable prior professional is available, the assistant asks you to choose a professional or time. The assistant asks for clarification if you say `o mesmo da última vez` without specifying what to repeat, or `com o mesmo barbeiro?` without saying whether you mean the current draft or the previous appointment.
 
 The application reads appointment history for the current browser session or verified account from the configured store.
+
+## Edit the local business profile
+
+Open the dashboard on loopback and sign in with the existing admin credentials under **Acesso administrativo**. With a single-shop SQLite database, **Gestão do negócio** opens the editors for shop details and shared hours, services and prices, and professionals. **Personalização da IA** opens the FAQ, policy replies and assistant messages. Add customer wording and approved replies for topics such as deposits, late arrivals or cancellation. Use dynamic answers when a reply should follow the configured hours or service duration. Edit greetings, confirmations and success messages under **Assistente e mensagens**.
+
+Save the profile, then restart the dashboard and the local WhatsApp service with the same SQLite file. SQLite schema version 7 adds the profile snapshot. The configured JSON files supply the starting profile and should remain available at startup. After the first saved change, the SQLite profile takes precedence. Reopening the editor before restart shows the saved draft and the restart message. Keep the SQLite file in the regular local backup so the profile and appointments can be recovered together.
+
+The schedule applies to the shop as a whole. FAQ policies are customer-facing replies. Existing bookings retain their terms, and a service or professional with active bookings cannot be removed. When a profile change is saved, booking and rescheduling wait for the new runtime configuration and customers must review a fresh proposal if they had one open. Reopen the editor if another owner session saved a newer revision.
 
 ## Simulate WhatsApp messages locally
 
@@ -177,7 +222,7 @@ These checks exercise real database transactions and mocked WhatsApp delivery. U
 
 ### Review and recover WhatsApp messages
 
-Sign in to the private dashboard and open **Mensagens do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
+Sign in to the private dashboard and open **Administração** → **Mensagens do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
 
 After fixing a recoverable cause, choose **Reenfileirar** and confirm. The action keeps the original message and position and starts a fresh attempt budget. The running service picks it up without a pause. An action from a stale view returns a conflict. Refresh to see the current state.
 
@@ -186,7 +231,7 @@ After fixing a recoverable cause, choose **Reenfileirar** and confirm. The actio
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 6 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 7 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -307,13 +352,13 @@ Choose a new day and time. You can also name a different professional. Review th
 
 ## Browse the appointment calendar
 
-**Agenda** opens on today in São Paulo. Use the arrows to move a week, select a day to see its confirmed and cancelled appointments, and use **Hoje** to return to the current date. The totals above the calendar still cover all confirmed appointments. Booking, rescheduling, and cancellation refresh the calendar without changing the selected day.
+**Agenda** opens on the current week in São Paulo. Switch between **Dia**, **Semana** and **Mês**. The arrows move by the selected period, **Hoje** returns to the current date, and **Profissional** filters the calendar and its selected-day list. Open an appointment to see its service, professional, times, recorded price and status. Use **Atualizar agenda** for changes made in another session or by WhatsApp. Changes made through the test chat refresh the calendar without moving the selected date. On a narrow screen, use **Menu** to open navigation. The theme control remembers your choice in the current browser.
 
 ## Request human assistance
 
 Send `quero falar com um atendente` or use **Falar com atendente**. The chat returns a ticket number once it has saved the request. The same session gets one open ticket at a time. A new ticket can be opened after the previous one is closed.
 
-In the private dashboard, open **Fila de atendimento**. With admin authentication and the same WhatsApp phone number ID as the runtime, use **Assumir atendimento** to pause the ticket's conversation. If a send is in progress, wait for it to finish and retry. Communicate with the customer outside the dashboard. Choose **Retomar automação** when the operator finishes. Messages received during takeover are deduplicated and their content is discarded. A subsequent booking requires a fresh proposal and confirmation. Use **Encerrar** to dismiss an unclaimed request. Keep the queue on loopback with synthetic data.
+In the private dashboard, open **Conversas** → **Fila de atendimento**. With admin authentication and the same WhatsApp phone number ID as the runtime, use **Assumir atendimento** to pause the ticket's conversation. If a send is in progress, wait for it to finish and retry. Communicate with the customer outside the dashboard. Choose **Retomar automação** when the operator finishes. Messages received during takeover are deduplicated and their content is discarded. A subsequent booking requires a fresh proposal and confirmation. Use **Encerrar** to dismiss an unclaimed request. Keep the queue on loopback with synthetic data.
 
 ## Conversation state and retries
 

@@ -4,11 +4,12 @@ from time import perf_counter
 
 import pytest
 
-from app.agent import Agent
+from app.agent import Agent, parse_turn_plan
 from app import agent
 from app.booking import BookingStore
 from app.catalog import load_catalog, normalize
 from app.conversation import ConversationStore
+from app.schedule import load_schedule
 from app.turn_plan import TurnPlan
 from test_whatsapp_inbox import accept, channel, turn_counts
 from test_whatsapp_webhook import acknowledge_proposal, encode, notification, signed
@@ -25,6 +26,343 @@ def conversation(tmp_path, monkeypatch):
 
 def slot_times(reply):
     return re.findall(r'(?m)^- (\d{2}:\d{2}) com ', reply)
+
+
+@pytest.fixture
+def salon_selection(tmp_path, monkeypatch):
+    for module in ('app.agent', 'app.booking'):
+        monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
+    store = BookingStore(tmp_path / 'selection.db', catalog=load_catalog('examples/barbershop_profile/catalog.json'),
+                         schedule=load_schedule('examples/barbershop_profile/schedule.json'))
+    chat = ConversationStore(store, Agent(store, 'openai', whatsapp_format=True))
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'book'}]))
+    offers = chat.reply('fictional', 'Quero marcar corte feminino amanhã', 'start')
+    assert '09:30 com Camila' in offers
+    return chat
+
+
+@pytest.mark.parametrize('plan', [
+    {'kind': 'book', 'time': '09:30', 'professional': 'Camila'},
+    {'kind': 'clarify'},
+    {'kind': 'book', 'professional': 'Inexistente'},
+    {'kind': 'book', 'professional': 'John', 'time': '11:30'},
+])
+def test_salon_uncertain_name_retains_time_until_explicit_selection(salon_selection, monkeypatch, plan):
+    chat = salon_selection
+    calls = []
+
+    def interpret(message, mode, **kwargs):
+        calls.append(message)
+        return TurnPlan(actions=[plan])
+
+    monkeypatch.setattr(agent, 'parse_turn_plan', interpret)
+    reply = chat.reply('fictional', '09:30 com a Camilla', 'typo')
+    assert calls == ['09:30 com a Camilla']
+    assert '09:30' in reply and 'Camila' in reply and 'Inexistente' not in reply
+    assert ('Você quis dizer Camila' in reply) == (plan.get('professional') == 'Camila')
+    assert 'Você quis dizer John' not in reply
+    with chat.store.connect() as db:
+        draft = chat.load(db, 'fictional')
+    assert (draft['service'], draft['day'], draft['time']) == ('corte_feminino', '2030-06-04', '09:30')
+    assert 'pending_book' not in draft and 'professional' not in draft
+    assert all(slot['time'] == '09:30' for slot in draft['offered_slots'])
+    assert chat.store.list() == []
+
+    restarted = ConversationStore(chat.store, Agent(chat.store, 'openai', whatsapp_format=True))
+    proposal = restarted.process_turn('fictional', 'Camila', 'selection', confirmation_guard=lambda *_: False)
+    assert 'Camila' in proposal.text and '09:30' in proposal.text and 'Responda “sim”' in proposal.text
+    assert calls == ['09:30 com a Camilla'] and chat.store.list() == []
+    restarted.process_turn('fictional', 'sim', 'wrong', confirmation_guard=lambda db, ref: ref == 'typo')
+    assert chat.store.list() == []
+    guard = lambda db, ref: ref == 'selection'
+    restarted.process_turn('fictional', 'sim', 'ok', confirmation_guard=guard)
+    assert restarted.process_turn('fictional', 'sim', 'ok', confirmation_guard=guard).replayed
+    appointment, = chat.store.list()
+    assert (appointment['professional'], appointment['start_at']) == ('Camila', '2030-06-04T09:30:00')
+
+
+@pytest.mark.parametrize('answer', ['com a Camila', 'Tanto faz', 'Qualquer uma'])
+def test_salon_direct_professional_answer_needs_no_planner(salon_selection, monkeypatch, answer):
+    chat = salon_selection
+    chat.reply('fictional', '09:30', 'time')
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: pytest.fail('unnecessary inference'))
+    proposal = chat.reply('fictional', answer, 'selection')
+    assert '09:30' in proposal and 'Responda “sim”' in proposal
+    assert chat.store.list() == []
+
+
+@pytest.mark.parametrize('answer', ['Camilla', 'Não quero Camila', 'Camila ou Bruna'])
+def test_salon_uncertain_professional_cannot_authorize_booking(salon_selection, monkeypatch, answer):
+    chat = salon_selection
+    chat.reply('fictional', '09:30', 'time')
+    plan = TurnPlan(actions=[{'kind': 'book', 'professional': 'Camila'}])
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: plan)
+    reply = chat.reply('fictional', answer, 'uncertain')
+    assert 'Profissionais disponíveis' in reply and 'Responda “sim”' not in reply
+    assert ('Você quis dizer' in reply) == (answer == 'Camilla')
+    assert 'nome do profissional' in chat.reply('fictional', 'sim', 'premature')
+    assert chat.store.list() == []
+    with chat.store.connect() as db:
+        state = chat.load(db, 'fictional')
+    assert state['time'] == '09:30' and 'pending_book' not in state and 'professional' not in state
+    proposal = chat.reply('fictional', 'Bruna', 'selection')
+    assert 'Bruna' in proposal and '09:30' in proposal and 'Responda “sim”' in proposal
+    assert chat.store.list() == []
+
+
+def test_salon_name_before_time_narrows_offers_without_inference(salon_selection, monkeypatch):
+    chat = salon_selection
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: pytest.fail('unnecessary inference'))
+    reply = chat.reply('fictional', 'Camila', 'name')
+    assert '09:30 com Camila' in reply and 'John' not in reply
+    with chat.store.connect() as db:
+        draft = chat.load(db, 'fictional')
+    assert (draft['service'], draft['day'], draft['professional']) == ('corte_feminino', '2030-06-04', 'Camila')
+    assert 'pending_book' not in draft and 'time' not in draft
+    assert {slot['professional'] for slot in draft['offered_slots']} == {'Camila'}
+    proposal = chat.reply('fictional', '09:30', 'time')
+    assert 'Camila' in proposal and '09:30' in proposal and 'Responda “sim”' in proposal
+    assert chat.store.list() == []
+
+
+@pytest.mark.parametrize('failure', ['timeout', 'empty', 'invalid'])
+def test_salon_optional_suggestion_failure_keeps_booking_flow(salon_selection, monkeypatch, failure):
+    from types import SimpleNamespace
+
+    import httpx
+    from openai import APITimeoutError
+    from openai.resources.chat.completions import Completions
+
+    calls = []
+
+    def create(self, **request):
+        calls.append(request['model'])
+        if failure == 'timeout':
+            raise APITimeoutError(request=httpx.Request('POST', 'https://fictional.invalid'))
+        if failure == 'empty':
+            return SimpleNamespace(choices=[])
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='invalid'))])
+
+    monkeypatch.setenv('AI_MODEL', 'gpt-4.1-mini')
+    monkeypatch.setenv('OPENAI_API_KEY', 'fictional')
+    monkeypatch.setattr(Completions, 'create', create)
+    monkeypatch.setattr(agent, 'parse_turn_plan', parse_turn_plan)
+    chat = salon_selection
+    reply = chat.reply('fictional', '09:30 com a Camilla', 'typo')
+    assert 'Profissionais disponíveis' in reply and '09:30' in reply and 'Você quis dizer' not in reply
+    with chat.store.connect() as db:
+        draft = chat.load(db, 'fictional')
+    assert 'pending_book' not in draft and 'professional' not in draft
+    proposal = chat.reply('fictional', 'Camila', 'name')
+    assert 'Camila' in proposal and '09:30' in proposal and 'Responda “sim”' in proposal
+    assert calls == ['gpt-4.1-mini'] and chat.store.list() == []
+
+
+def test_salon_uncertain_name_does_not_select_last_available_professional(salon_selection, monkeypatch):
+    chat = salon_selection
+    for name in ('Camila', 'Bruna', 'Mariana'):
+        chat.store.book('other-' + name, 'corte_feminino', '2030-06-04', name, '09:30')
+    plan = TurnPlan(actions=[{'kind': 'book', 'professional': 'Camila'}])
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: plan)
+    reply = chat.reply('fictional', '09:30 com a Camilla', 'typo')
+    assert '09:30' in reply and 'John' in reply and 'Camila' not in reply
+    with chat.store.connect() as db:
+        assert 'pending_book' not in chat.load(db, 'fictional')
+    assert chat.store.list('fictional') == []
+
+
+def test_salon_exact_selection_rechecks_availability(salon_selection, monkeypatch):
+    chat = salon_selection
+    chat.reply('fictional', '09:30', 'time')
+    chat.store.book('other', 'corte_feminino', '2030-06-04', 'Camila', '09:30')
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: pytest.fail('unnecessary inference'))
+    reply = chat.reply('fictional', 'Camila', 'selection')
+    assert 'não está disponível' in reply and 'Responda “sim”' not in reply
+    with chat.store.connect() as db:
+        assert 'pending_book' not in chat.load(db, 'fictional')
+    assert chat.store.list('fictional') == []
+
+
+@pytest.mark.parametrize('mode', ['demo', 'ollama'])
+def test_salon_follow_up_uses_persisted_topic_without_selecting_it(tmp_path, monkeypatch, mode):
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    store = BookingStore(tmp_path / 'salon-context.db', catalog=catalog)
+    customer = 'fictional-context'
+    with store.connect(write=True) as db:
+        ConversationStore.save(db, customer, {
+            'service': 'corte_feminino', 'day': '2030-06-07', 'time': '14:00', 'professional': 'John',
+            'pending_book': {'operation': 'book'},
+        })
+
+    def misleading_plan(*args, **kwargs):
+        return TurnPlan.model_validate({'actions': [{'kind': 'prices', 'service': 'corte_feminino'}]})
+
+    monkeypatch.setattr(agent, 'parse_turn_plan', misleading_plan)
+    chat = ConversationStore(store, Agent(store, mode, whatsapp_format=True))
+    assert 'Hidratação capilar custa R$ 100' in chat.reply(customer, 'Quanto custa hidratação capilar?', None)
+    restarted = ConversationStore(store, Agent(store, mode, whatsapp_format=True))
+    assert 'Hidratação capilar custa R$ 100' in restarted.reply(customer, 'Quanto custa esse serviço?', None)
+    assert 'De qual serviço' in restarted.reply(customer, 'Quanto custa esse corte?', None)
+    assert 'Hidratação capilar leva 75 min.' in restarted.reply(customer, 'E quanto tempo leva?', None)
+    with store.connect() as db:
+        draft = ConversationStore.load(db, customer)
+    assert {key: draft[key] for key in ('service', 'day', 'time', 'professional')} == {
+        'service': 'corte_feminino', 'day': '2030-06-07', 'time': '14:00', 'professional': 'John',
+    }
+    assert 'pending_book' not in draft
+    assert 'confirmado' not in restarted.reply(customer, 'sim', None).lower()
+    assert store.list(customer) == []
+
+
+@pytest.mark.parametrize('mode', ['demo', 'ollama'])
+def test_salon_follow_up_clarifies_after_comparison_and_across_senders(tmp_path, monkeypatch, mode):
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    store = BookingStore(tmp_path / 'salon-ambiguous.db', catalog=catalog)
+    chat = ConversationStore(store, Agent(store, mode, whatsapp_format=True))
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan.model_validate({
+        'actions': [{'kind': 'prices', 'service': 'corte_feminino'}],
+    }))
+    chat.reply('fictional-first', 'Quanto custa o corte feminino e a hidratação capilar?', None)
+    for customer in ('fictional-first', 'fictional-other'):
+        for message in ('Quanto custa?', 'Quanto custa esse serviço?'):
+            reply = chat.reply(customer, message, None)
+            assert 'De qual serviço' in reply
+            assert 'R$' not in reply
+        assert store.list(customer) == []
+
+
+def test_an_approved_faq_can_name_multiple_services(tmp_path, monkeypatch):
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    store = BookingStore(tmp_path / 'salon-faq.db', catalog=catalog)
+    receptionist = Agent(store, 'ollama', whatsapp_format=True)
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: pytest.fail('FAQ needs no plan'))
+    message = 'Qual a diferença entre coloração e tonalização?'
+    draft = {}
+
+    assert receptionist.reply('fictional-faq', message, draft) == catalog.find_faq(message).answer
+    assert 'pending_book' not in draft
+    assert store.list('fictional-faq') == []
+
+
+def test_payment_follow_up_requires_an_approved_faq(tmp_path, monkeypatch):
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan.model_validate({
+        'actions': [{'kind': 'clarify'}],
+    }))
+    for name, current in [('configured', catalog), ('unconfigured', catalog.model_copy(update={'faqs': ()}))]:
+        store = BookingStore(tmp_path / f'{name}.db', catalog=current)
+        receptionist = Agent(store, 'ollama', whatsapp_format=True)
+        reply = receptionist.reply('fictional-payment', 'E cartão vocês aceitam?', {})
+        assert ('Aceitamos Pix, dinheiro e cartões' in reply) == (name == 'configured')
+        assert store.list('fictional-payment') == []
+
+
+@pytest.mark.parametrize('correct_service', [False, True])
+def test_salon_slot_references_across_information_and_service_corrections(tmp_path, monkeypatch, correct_service):
+    for module in ('app.agent', 'app.booking'):
+        monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    store = BookingStore(tmp_path / 'salon-ordinal.db', catalog=catalog)
+    chat = ConversationStore(store, Agent(store, 'ollama', whatsapp_format=True))
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan.model_validate({
+        'actions': [{'kind': 'book'}],
+    }))
+    customer = 'fictional-ordinal'
+    offers = chat.reply(customer, 'Quero agendar corte feminino sexta à tarde com John', None)
+    _, second, *_ = slot_times(offers)
+    information = chat.reply(customer, 'Quanto custa corte feminino? Aceita Pix?', None)
+    assert 'Corte feminino custa R$ 95' in information
+    assert 'Aceitamos Pix' in information
+    chat = ConversationStore(store, Agent(store, 'ollama', whatsapp_format=True))
+    assert 'leva 60 min.' in chat.reply(customer, 'E quanto tempo leva?', None)
+    assert 'Não encontrei essa opção' in chat.reply('fictional-other', 'Pode ser a segunda opção', None)
+    with store.connect() as db:
+        assert 'pending_book' not in ConversationStore.load(db, customer)
+
+    if not correct_service:
+        proposal = chat.reply(customer, 'Pode ser a segunda opção', None)
+        assert 'Responda “sim”' in proposal
+        with store.connect() as db:
+            pending = ConversationStore.load(db, customer)['pending_book']
+        assert (pending['service'], pending['day'], pending['time'], pending['professional']) == (
+            'corte_feminino', '2030-06-07', second, 'John',
+        )
+        assert store.list() == []
+        return
+
+    comparison = chat.reply(customer, 'Quero agendar corte feminino e hidratação capilar', None)
+    assert 'Qual serviço ou pacote você prefere?' in comparison
+    assert 'Não encontrei essa opção' in chat.reply(customer, 'Pode ser a segunda opção', None)
+    corrected = chat.reply(customer, 'Na verdade, quero só hidratação capilar', None)
+    assert 'Hidratação capilar' in corrected
+    with store.connect() as db:
+        draft = ConversationStore.load(db, customer)
+    assert draft['service'] == 'hidratacao'
+    assert draft['day'] == '2030-06-07'
+    assert draft['professional'] == 'John'
+    assert store.list(customer) == []
+
+
+@pytest.mark.parametrize('exact_time, first_offer', [('14h', '12:00'), ('11h', '09:00')])
+def test_salon_service_correction_after_payment_question(tmp_path, monkeypatch, exact_time, first_offer):
+    for module in ('app.agent', 'app.booking'):
+        monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
+    store = BookingStore(tmp_path / 'salon-correction.db',
+                         catalog=load_catalog('examples/barbershop_profile/catalog.json'))
+    chat = ConversationStore(store, Agent(store, 'ollama', whatsapp_format=True))
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan(
+        actions=[{'kind': 'clarify'}],
+    ))
+    customer = 'fictional-correction'
+    chat.reply(customer, 'Quero agendar corte feminino sexta à tarde com John', None)
+    assert 'Responda “sim”' in chat.reply(customer, f'Pode ser às {exact_time} com John', None)
+    assert 'Aceitamos Pix' in chat.reply(customer, 'Aceita pix ?', None)
+    corrected = chat.reply(customer, 'Na realidade eu quero hidratação capilar', None)
+    assert 'Hidratação capilar' in corrected
+    assert slot_times(corrected)[0] == first_offer
+    with store.connect() as db:
+        draft = ConversationStore.load(db, customer)
+    assert (draft['service'], draft['day'], draft['professional']) == ('hidratacao', '2030-06-07', 'John')
+    assert 'time' not in draft and 'pending_book' not in draft
+    chat.reply(customer, 'sim', None)
+    assert store.list() == []
+
+
+@pytest.mark.parametrize('mode', ['demo', 'ollama'])
+@pytest.mark.parametrize(('message', 'expected_prices', 'expected'), [
+    ('Quanto custa o corte feminino e a hidratação capilar?', 2,
+     ('Corte feminino custa R$ 95', 'Hidratação capilar custa R$ 100')),
+    ('Qual o valor e a duração do corte feminino?', 1, ('Corte feminino custa R$ 95 e leva 60 min.',)),
+    ('Quanto custa corte feminino e escova?', 1, ('Corte feminino e escova custa R$',)),
+    ('Quanto custa o corte feminino e a hidratação capilar? Aceita Pix?', 2,
+     ('Corte feminino custa R$ 95', 'Hidratação capilar custa R$ 100', 'Aceitamos Pix')),
+    ('Quanto custa hidratação capilar? Abre segunda?', 1,
+     ('Hidratação capilar custa R$ 100', 'Estamos fechados na segunda')),
+])
+def test_salon_named_service_information_is_focused(
+    tmp_path, monkeypatch, mode, message, expected_prices, expected,
+):
+    catalog = load_catalog('examples/barbershop_profile/catalog.json')
+    store = BookingStore(tmp_path / 'salon.db', catalog=catalog,
+                         schedule=load_schedule('examples/barbershop_profile/schedule.json'))
+    receptionist = Agent(store, mode, whatsapp_format=True)
+    draft = {'service': 'corte_feminino', 'day': '2030-06-07', 'pending_book': {'operation': 'book'}}
+
+    calls = []
+
+    def incorrect_plan(current_message, *args, **kwargs):
+        calls.append(current_message)
+        return TurnPlan.model_validate({'actions': [{'kind': 'list'}]})
+
+    monkeypatch.setattr(agent, 'parse_turn_plan', incorrect_plan)
+    reply = receptionist.reply('fictional-customer', message, draft)
+
+    assert calls == ([message] if mode == 'ollama' and ('Pix' in message or 'Abre' in message) else [])
+    assert reply.count(' custa R$ ') == expected_prices
+    assert all(fragment in reply for fragment in expected), reply
+    assert draft['service'] == 'corte_feminino' and draft['day'] == '2030-06-07'
+    assert 'pending_book' not in draft
+    assert store.list('fictional-customer') == []
 
 
 INTENT_CASES = [
@@ -80,6 +418,23 @@ def test_explicit_current_intent_is_deterministic_and_does_not_mutate_appointmen
         assert f'#{past["id"]}' not in reply
     else:
         assert 'agendamentos futuros confirmados' in reply
+
+
+@pytest.mark.parametrize('mode', ['demo', 'ollama'])
+@pytest.mark.parametrize('message', ['Você poderia me explicar o que dá pra fazer por aqui?',
+                                     'O que posso fazer por aqui?'])
+def test_whatsapp_explains_how_it_can_help(conversation, monkeypatch, mode, message):
+    conversation = ConversationStore(conversation.store, Agent(conversation.store, mode, whatsapp_format=True))
+    monkeypatch.setattr(agent, 'parse_turn_plan', lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
+    _, future = seed_past_and_future(conversation, monkeypatch)
+    customer = 'intent-customer'
+    before = conversation.store.list(customer)
+
+    reply = conversation.reply(customer, message, None)
+
+    assert all(term in normalize(reply) for term in ('servicos', 'precos', 'horarios', 'agendar', 'reagendar', 'cancelar'))
+    assert f'#{future["id"]}' not in reply
+    assert conversation.store.list(customer) == before
 
 
 def test_provider_cannot_list_appointments_without_a_current_list_request(conversation, monkeypatch):
@@ -349,6 +704,18 @@ def mark_delivered(webhook, provider_id, provider_at):
     }]
     body = encode(notification_body)
     assert webhook.receive(body, signed(body)).delivery_states == ('delivered',)
+
+
+def test_information_disarms_delivered_proposal(channel):
+    webhook = channel()
+    accept(webhook, 'wamid.old-request', 'Quero corte amanhã às 10h com Pedro')
+    assert webhook.inbox.process_one() == 'completed'
+    old = acknowledge_proposal(webhook, 'wamid.old-proposal')
+    accept(webhook, 'wamid-price-check', 'Qual o preço do corte?')
+    assert webhook.inbox.process_one() == 'completed'
+    accept(webhook, 'wamid-confirm-after-price', 'sim', reply_to=old)
+    assert webhook.inbox.process_one() == 'completed'
+    assert webhook.inbox.store.list() == []
 
 
 def test_confirmation_needs_current_proposal_and_unambiguous_evidence(channel):
