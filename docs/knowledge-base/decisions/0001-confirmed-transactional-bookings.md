@@ -1,7 +1,7 @@
 ---
 status: accepted
 category: architecture-decision
-last_updated: 2026-12-07
+last_updated: 2026-12-23
 ---
 
 # ADR 0001 — Confirmed transactional bookings
@@ -20,4 +20,4 @@ A failed reschedule preserves the original appointment. Retrying the same keyed 
 
 ## Evidence
 
-[BookingStore](../../../app/booking/store.py) · [Conversation transaction](../../../app/dialogue/conversation.py) · [Durable chat tests](../../../tests/test_durable_chat.py) · [Reschedule tests](../../../tests/test_reschedule.py)
+[BookingStore](../../../app/booking/store.py) · [Conversation transaction](../../../app/dialogue/conversation.py) · [Durable chat tests](../../../tests/conversation/test_durable_chat.py) · [Reschedule tests](../../../tests/booking/test_reschedule.py)

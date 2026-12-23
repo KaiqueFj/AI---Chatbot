@@ -22,7 +22,7 @@ The operator verified the next-appointment lookup on the test handset. Fixed two
 
 The initial next-appointment question received a clarification. The exact standalone query now uses the existing sender-scoped lookup and returns only the earliest future confirmed appointment. Four focused lookup and disclosure regressions passed before the handset verification above.
 
-December 8, 2026. The PC WhatsApp worker now uses local Ollama with `qwen2.5:3b`. The existing callback and staging database were kept. The planner allows 12,000 request bytes for Ollama and retains the 6,000-byte hosted limit. The worker startup and local listener were verified. `tests/test_turn_plan.py` passed 42 tests with one skip.
+December 8, 2026. The PC WhatsApp worker now uses local Ollama with `qwen2.5:3b`. The existing callback and staging database were kept. The planner allows 12,000 request bytes for Ollama and retains the 6,000-byte hosted limit. The worker startup and local listener were verified. `tests/conversation/test_turn_plan.py` passed 42 tests with one skip.
 
 A disposable SQLite replay with the salon catalog initially returned morning slots for an afternoon request. The booking parser now applies morning, afternoon and evening bounds to requests without explicit clock times. The focused regression passed and a fresh Ollama replay offered only 12:00, 12:30 and 13:00 for the reported Friday request. Reloaded the PC WhatsApp worker on port 8001. Live delivery of the corrected answer awaits a fresh test message.
 

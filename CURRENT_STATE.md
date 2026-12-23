@@ -1,5 +1,11 @@
 # Current state
 
+**2026-12-23** Windows, `refactor/repository-cleanup`. Benchmark entry points now use `python -m scripts.benchmarks.local`, `python -m scripts.benchmarks.conversation` and `python -m scripts.benchmarks.turn_plan`. See [examples](examples/README.md) and the [task registry](docs/workspace/TASKS.md).
+
+Offline validation with Windows virtualenv Python in UTF-8 mode and `pytest.main -xq --tb=short --show-capture=no -p no:cacheprovider --basetemp <temporary-directory>/suite tests` passed 501 and skipped 62. Starlette emitted one httpx deprecation warning. All three benchmark help commands, `pip check` and local file links in 36 Markdown files passed. PostgreSQL, live providers and the frontend were outside this run.
+
+## Previous checkpoints
+
 **2026-12-22** Windows, `refactor/repository-cleanup`. Completed the seven-phase package cleanup. Four Python files remain directly under `app/` and nine packages hold the domain code. Dashboard and WhatsApp entry points are unchanged. Update external utility callers to use `scripts.simulations.*`, `scripts.database.*` and `app.persistence.postgres_migrations`. See [architecture](docs/knowledge-base/architecture.md).
 
 Focused offline runs passed for WhatsApp (131), utilities (29), business/AI/dialogue (178), booking/persistence/access (153), telemetry (19) and cleanup (69). These runs overlap. Final Windows virtualenv Python with UTF-8 and `pytest.main` using `-xq --tb=short --show-capture=no -p no:cacheprovider --basetemp <temporary-directory>/suite tests` passed 497, skipped 62 and emitted one Starlette/httpx deprecation warning. The configured PostgreSQL startup check failed with an OperationalError. Isolated startup with temporary SQLite passed. PostgreSQL and live integrations remain unverified.
@@ -18,7 +24,7 @@ The [Next.js dashboard](frontend/README.md) is the sole web client for single-sh
 
 Local verification on Windows passed 547 Python tests with `pytest --postgres` against disposable PostgreSQL and SQLite. Eight live Ollama tests were skipped. Frontend lint, type checking and production build passed. Playwright with Chrome and separately started production Next.js and FastAPI fixture servers passed 21 cases with three desktop-only cases skipped on mobile. Hosted Supabase authentication, live Meta delivery and deployment remain unverified.
 
-[Completed milestone and next objective](ACTIVE_TASK.md) - [Previous cleanup and offline baseline](docs/workspace/00/HANDOFF.md#repository-cleanup)
+[Previous cleanup and offline baseline](docs/workspace/00/HANDOFF.md#repository-cleanup)
 
 [Intended-shop sign-off](docs/PILOT_ONBOARDING.md#intended-shop-sign-off) remains the next product gate. Hosted approval from earlier evaluations was exhausted. Cloud deployment and broader SaaS work remain deferred.
 

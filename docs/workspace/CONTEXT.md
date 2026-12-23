@@ -9,7 +9,7 @@ Read your workstream brief and the assigned task's contract. Resume the same con
 | Product outcomes and deferred scope | [Roadmap](../../ROADMAP.md#current-priorities) |
 | Engineering priority, assignments, dependencies and status | [Task registry](TASKS.md) |
 | Execution and escalation rules | [Project Control brief](00/WORKSTREAM.md#execution) |
-| Current milestone contract and evidence | [Active task](../../ACTIVE_TASK.md) · [Current state](../../CURRENT_STATE.md) |
+| Latest verification and blockers | [Current state](../../CURRENT_STATE.md) |
 | System boundaries and rationale | [Architecture](../knowledge-base/architecture.md) · [Decision records](../knowledge-base/index.md#architecture-decision-records) |
 | Topic-specific procedures and evidence | [Knowledge base](../knowledge-base/index.md) |
 

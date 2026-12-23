@@ -2,7 +2,7 @@
 
 Own milestone selection, dependency coordination, integration evidence and architecture decisions. Maintain task priority and status in the [registry](../TASKS.md). Keep the roadmap aligned with product outcomes and link each active task to its execution contract.
 
-[Roadmap](../../../ROADMAP.md#current-priorities) · [Active task](../../../ACTIVE_TASK.md) · [Decision records](../../knowledge-base/index.md#architecture-decision-records)
+[Roadmap](../../../ROADMAP.md#current-priorities) · [Task registry](../TASKS.md) · [Decision records](../../knowledge-base/index.md#architecture-decision-records)
 
 ## Execution
 

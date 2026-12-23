@@ -5,7 +5,7 @@ AtendeFlow is a Brazilian Portuguese appointment receptionist with a private das
 ## Start and resume
 
 - Check Git status and branch first. Preserve local changes and stashes. Explicit user tasks take precedence over the backlog.
-- For a continuation, read [CURRENT_STATE.md](CURRENT_STATE.md) for the checkpoint and [ACTIVE_TASK.md](ACTIVE_TASK.md) for scope, limits, and acceptance. Resume that milestone or, if none is active, select the highest-priority actionable item in [ROADMAP.md](ROADMAP.md) and establish its contract. Use the [knowledge base index](docs/knowledge-base/index.md) to find specific evidence and procedures. Inspect code and Git before relying on older notes.
+- For a continuation, read [CURRENT_STATE.md](CURRENT_STATE.md) for the checkpoint. Resume that milestone or, if none is active, select the highest-priority actionable item in [ROADMAP.md](ROADMAP.md) and establish its contract. Use the [knowledge base index](docs/knowledge-base/index.md) to find specific evidence and procedures. Inspect code and Git before relying on older notes.
 - Implement the smallest justified change. Use a bounded plan for complex work and reproduce documented defects before changing behavior. Use one primary agent by default. Delegate bounded, independent work only when it materially helps and is authorized, with at most two specialists and no recursive delegation.
 - Use targeted searches and bounded output. Reuse evidence when its revision, scope, and environment still apply. Diagnose failures before retrying. Use moderate reasoning by default and keep progress updates concise. Codex usage and AtendeFlow provider spend are separate budgets. See the [workflow guide](docs/CODEX_WORKFLOW.md).
 

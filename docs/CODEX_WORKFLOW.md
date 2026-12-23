@@ -41,13 +41,7 @@ Run the copy only if `docs/workspace` is absent in the target worktree. Use the 
 
 ## Continue a milestone
 
-Follow the startup sequence in [AGENTS.md](../AGENTS.md) and the [Project Control execution rules](workspace/00/WORKSTREAM.md#execution). The [knowledge base index](knowledge-base/index.md) routes to evidence and procedures.
-
-- `Continue AtendeFlow development.`
-- `Run $atendeflow-milestone for the active task.`
-- `Use $atendeflow-ai-evaluation for the active task. Run offline replay only.`
-
-The [milestone skill](../.agents/skills/atendeflow-milestone/SKILL.md) covers execution and verification. The [AI evaluation skill](../.agents/skills/atendeflow-ai-evaluation/SKILL.md) covers model semantics, replay, and controlled comparisons. For independent work, use a fresh session in the intended checkout. Uncommitted files must be present there.
+Start with the [workspace context](workspace/CONTEXT.md) for the roadmap, assignments and workstream handoffs. Follow [repository instructions](../AGENTS.md) for scope and approvals. For model comparisons, use the [AI evaluation guide](knowledge-base/ai-evaluation.md).
 
 On checkpoint or completion, replace stale entries in the current state and refresh the active contract. Keep the contract marked complete until the next continuation selects a new item. Keep detailed results in the relevant topic note. Keep dated evidence with its [subject](knowledge-base/index.md). Preserve scope, checks, and blockers before compaction.
 
@@ -55,7 +49,7 @@ On checkpoint or completion, replace stale entries in the current state and refr
 
 Client profiles are optional. Current Codex CLI uses `<name>.config.toml` in Codex home and selects it with `codex --profile <name>`. Set `model` and `model_reasoning_effort` locally. A read-only profile can be useful for review. Use the effective client and managed settings to verify permissions and feature behavior. [Profile layering](https://developers.openai.com/codex/config-advanced)
 
-Trusted project configuration belongs in [`.codex/config.toml`](../.codex/config.toml). The documented `agents.max_concurrent_threads_per_session` key limits concurrent child threads. The [project roles](../.codex/agents/) are available for authorized specialist work where the client supports them. The repository instructions prohibit recursive delegation independently of client settings. [Config reference](https://developers.openai.com/codex/config-reference)
+The repository instructions prohibit recursive delegation independently of client settings. [Config reference](https://developers.openai.com/codex/config-reference)
 
 Keep sandboxing active. Request scoped escalation for the affected operation when a protected path or network access requires it. If a Git index write fails, locate the lock path with `git rev-parse --git-path index.lock` and investigate before acting. Leave Windows ownership and ACLs intact. For authorized publication, stage only task files, review the staged diff, use Conventional Commits, push to the active feature branch, and verify the remote commit. [Approval and security controls](https://learn.chatgpt.com/docs/agent-approvals-security)
 

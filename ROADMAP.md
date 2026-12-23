@@ -2,7 +2,7 @@
 
 This roadmap tracks what works in the local MVP and what remains before a production pilot. Check an item after the behavior has been implemented and verified. Setup and test commands are in the [local development guide](docs/LOCAL_DEVELOPMENT.md).
 
-See [current state](CURRENT_STATE.md) and the [active task](ACTIVE_TASK.md) to resume the current milestone. The [engineering task registry](docs/workspace/TASKS.md) owns execution priority, dependencies and assignment status.
+See [current state](CURRENT_STATE.md) to resume the current milestone. The [engineering task registry](docs/workspace/TASKS.md) owns execution priority, dependencies and assignment status.
 
 ## Current priorities
 

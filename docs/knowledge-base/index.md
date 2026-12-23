@@ -1,7 +1,7 @@
 ---
 status: current
 category: index
-last_updated: 2026-12-18
+last_updated: 2026-12-23
 ---
 
 # AtendeFlow engineering knowledge base
@@ -19,7 +19,7 @@ Open the repository as an Obsidian vault or browse these notes in GitHub. Use th
 | Test selection and acceptance criteria | [Testing and acceptance](testing.md) |
 | Local operations, incident recovery, and pilot rehearsal | [Operational runbooks](runbooks.md) |
 | Priorities and feature checklist | [Product roadmap and backlog](../../ROADMAP.md) |
-| Current engineering checkpoint and execution contract | [Current state](../../CURRENT_STATE.md) · [Active task](../../ACTIVE_TASK.md) |
+| Current engineering checkpoint and execution contract | [Current state](../../CURRENT_STATE.md) · [Task registry](../workspace/TASKS.md) |
 | Web client and API | [Next.js migration](next-dashboard.md) and [API contract](dashboard-api.md) |
 
 The [README](../../README.md) covers product orientation and quick start. The [local development guide](../LOCAL_DEVELOPMENT.md) owns commands and API examples, the [configuration guide](../CONFIGURATION.md) owns settings, and the [observability guide](../OBSERVABILITY.md) owns telemetry and historical measurements.
