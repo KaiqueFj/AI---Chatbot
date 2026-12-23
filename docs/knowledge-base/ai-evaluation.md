@@ -230,6 +230,6 @@ For a scoped rerun of the comparison, use PowerShell at the repository root with
 
 ## December 7 TurnPlan checkpoints
 
-At `bca8242` plus local changes on `feature/conversation-reliability`, the first review checked documentation against the recorded `qwen2.5:3b` planner and classifier corpus without rerunning tests. The subsequent integrity pass covered grounded corrections, invalidated drafts, model-only times, affirmative appointment queries, stale receipts and preservation of original bookings. See [decision 0003](decisions/0003-bounded-turn-planning.md) and [regressions](../../tests/conversation/test_turn_plan.py).
+At `bca8242` plus local changes on `feature/conversation-reliability`, the first review checked documentation against the recorded `qwen2.5:3b` planner and classifier corpus without rerunning tests. The subsequent integrity pass covered grounded corrections, invalidated drafts, model-only times, affirmative appointment queries, stale receipts and preservation of original bookings. See [decision 0003](architecture.md#adr-0003) and [regressions](../../tests/conversation/test_turn_plan.py).
 
 Disposable SQLite verification recorded 429 passes and 55 skips. Focused checks recorded 33 passes and one live skip. Application replay used all 20 captured outcomes including four bare confirmations. The live model fell below acceptance in the benchmark and seven-test rehearsal. Qualifying a model and verifying corrections, booking, cancellation and disclosures remained prerequisites for grounded response generation at that checkpoint.

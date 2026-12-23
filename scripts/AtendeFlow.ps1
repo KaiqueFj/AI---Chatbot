@@ -41,9 +41,9 @@ if ($LASTEXITCODE -ne 0 -or $gitPaths.Count -ne 2) {
     throw 'Select an AtendeFlow Git checkout.'
 }
 $root = [IO.Path]::GetFullPath($gitPaths[0])
-$context = 'docs/workspace/CONTEXT.md'
+$context = 'AGENTS.md'
 if (-not (Test-Path -LiteralPath (Join-Path $root $context) -PathType Leaf)) {
-    throw "Workspace docs are missing in $root. See docs/CODEX_WORKFLOW.md for worktree setup."
+    throw "Workspace docs are missing in $root. See docs/LOCAL_DEVELOPMENT.md for worktree setup."
 }
 
 if ($Action -eq 'Open') {
@@ -66,8 +66,8 @@ if ($Action -eq 'Open') {
     return
 }
 
-$brief = "docs/workspace/$Workstream/WORKSTREAM.md"
-$handoff = "docs/workspace/$Workstream/HANDOFF.md"
+$brief = 'docs/workspace/WORKSTREAMS.md'
+$handoff = 'docs/workspace/HANDOFF.md'
 foreach ($file in @($brief, $handoff)) {
     if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) {
         throw "Missing workspace file $file in $root."
@@ -89,7 +89,7 @@ if ($Action -eq 'Resume') { $cliArguments += @('resume', $Session) }
 $cliArguments += @('--cd', $root)
 if ($Model) { $cliArguments += @('--model', $Model) }
 if ($Effort) { $cliArguments += @('--config', "model_reasoning_effort=$($Effort.ToLowerInvariant())") }
-$bootstrap = "Read $context and $brief. For a handoff, read $handoff. My task is ..."
+$bootstrap = "Read $context and section $Workstream of $brief. For a handoff, read section $Workstream of $handoff. My task is ..."
 
 if ($Preview) {
     [pscustomobject]@{ Executable = 'codex'; Arguments = $cliArguments; Bootstrap = $bootstrap }
