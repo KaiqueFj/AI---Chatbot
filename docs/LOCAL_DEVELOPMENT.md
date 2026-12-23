@@ -68,6 +68,20 @@ These standalone phrases are handled locally.
 
 The application reads appointment history for the current browser session or verified account from the configured store.
 
+## Business examples
+
+Use UTF-8 for all files. Set `BUSINESS_CATALOG_PATH` to a catalog and, when supplied, `BUSINESS_SCHEDULE_PATH` to the schedule in the same directory.
+
+| Directory | Purpose | Files |
+| --- | --- | --- |
+| barbershop_profile | Profile editor and booking rehearsal | [Catalog](../examples/barbershop_profile/catalog.json), [schedule](../examples/barbershop_profile/schedule.json), [policy review checklist](../examples/barbershop_profile/policies_to_review.json) |
+| barbershop_voice | Conversation rehearsal with the default schedule | [Catalog](../examples/barbershop_voice/catalog.json), [messages](../examples/barbershop_voice/messages.jsonl) |
+| martial_arts_gym | Exercise another business type | [Catalog](../examples/martial_arts_gym/catalog.json), [schedule](../examples/martial_arts_gym/schedule.json), [messages](../examples/martial_arts_gym/messages.jsonl) |
+
+The checklist records questions for an operator. Only confirmed policies belong in a deployed catalog. Keep the [test catalog](../tests/fixtures/barbershop_catalog.json) independent so example edits do not change test expectations.
+
+Each simulator line contains one fictional event with `sender`, `message_id` and `text`. Reuse an ID for the same sender only to replay identical text.
+
 ## Simulate WhatsApp messages locally
 
 The simulator runs the same conversation engine as the web chat. The default catalog is a fictional barbershop. It uses a temporary SQLite database per run and uses demo mode by default. Each fictional sender has a separate conversation and appointment scope.
@@ -353,3 +367,27 @@ For a weekday such as **sexta**, the assistant selects the next matching calenda
 The assistant uses heuristics for ambiguous language. Reminders and external handoff routing are planned in the [roadmap](../ROADMAP.md).
 
 The initial traced Ollama run used the former classifier flow and is retained as historical data, not a latency baseline for the planner. The bounded planner comparison was later exercised against local `qwen2.5:3b`; planner and legacy calls together took 81.61 seconds for the 11-case test corpus. This is total test duration, not per-call inference latency. Collect fresh per-call latency samples before using them for capacity planning.
+
+## Windows Terminal workspace
+
+From a standalone PowerShell prompt at the repository root, run the launcher with the installed Codex CLI and Windows Terminal on PATH.
+
+```powershell
+.\scripts\AtendeFlow.ps1 Open -Preview
+.\scripts\AtendeFlow.ps1 Open
+```
+
+Each open creates a dedicated window with six idle tabs for Project Control, WhatsApp Integration, Conversation Reliability, Testing and Quality, Security, and Deployment Readiness. Select a tab and run one of the commands it prints. These examples target the WhatsApp workstream from the primary checkout.
+
+```powershell
+.\scripts\AtendeFlow.ps1 Start -Workstream 01 -Effort low
+.\scripts\AtendeFlow.ps1 Resume -Workstream 01 -Session 'YOUR_SESSION_ID' -Effort medium
+# Optional model override using an ID supported by your account
+.\scripts\AtendeFlow.ps1 Start -Workstream 01 -Model 'YOUR_MODEL_ID' -Effort high
+```
+
+Omit model and effort flags to use normal Codex settings. Use a lightweight available model and low effort for routine work. Choose a stronger model and more effort for complex reliability or security work. Add `-Preview` to inspect the arguments for either action without starting Codex.
+
+Use the [workstream list](workspace/WORKSTREAMS.md) to choose a number. For a fresh session, adapt the suggested first message. Resume with the same checkout, workstream and exact saved session ID or unique name. The launcher locks each checkout for one session at a time. Close other writers first.
+
+For authorized parallel work, give each writer a separate Git worktree and file scope. Pass its path with -Checkout to Open, Start or Resume. The target checkout must contain the shared workspace files and repository instructions. Use -Preview to inspect commands without opening a terminal or starting Codex.

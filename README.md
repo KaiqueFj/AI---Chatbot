@@ -1,6 +1,6 @@
 # AtendeFlow
 
-[Business examples and simulator inputs](examples/README.md)
+[Business examples and simulator inputs](docs/LOCAL_DEVELOPMENT.md#business-examples)
 
 **A WhatsApp receptionist platform for service businesses.** The goal is to let barbershops, salons, gyms, and other appointment-based businesses set up an assistant using their own services, hours, prices, and policies. Customers can ask questions in Brazilian Portuguese and book through chat. The business keeps the appointment records and can see what was booked, when, and for how much.
 
