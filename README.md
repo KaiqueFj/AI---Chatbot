@@ -1,8 +1,8 @@
 # AtendeFlow
 
-[Business examples and simulator inputs](docs/LOCAL_DEVELOPMENT.md#business-examples)
+**AtendeFlow is a Brazilian Portuguese receptionist for appointment-based businesses.** Customers can ask questions and manage bookings through web chat or WhatsApp. Staff use a private dashboard to manage the agenda, handle conversations and update the business profile.
 
-**A WhatsApp receptionist platform for service businesses.** The goal is to let barbershops, salons, gyms, and other appointment-based businesses set up an assistant using their own services, hours, prices, and policies. Customers can ask questions in Brazilian Portuguese and book through chat. The business keeps the appointment records and can see what was booked, when, and for how much.
+[Run locally](#run-locally) · [Configure a business](#configure-a-business) · [Run checks](#run-checks) · [Repository map](#repository-map) · [Current state](CURRENT_STATE.md)
 
 AtendeFlow started with barbershops. The same engine already runs a [martial arts gym demo](docs/LOCAL_DEVELOPMENT.md#try-a-fictional-martial-arts-gym) that answers questions about memberships and group class times and books private lessons. A salon can use the same configuration model for treatments, stylists, and appointment lengths.
 
@@ -16,9 +16,17 @@ The browser MVP is usable locally. The Windows staging rehearsal verified delive
 
 ## Configure a business
 
-1. Edit `catalog.json` to set the business name, services, prices, durations, staff, frequently asked questions, and the assistant’s wording.
-2. Edit `schedule.json` to set opening days, hours, and the booking interval.
-3. Set `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` in `.env`, then restart the app. Test with fictional bookings in the browser before connecting a WhatsApp number.
+### Existing shop on Supabase
+
+For a single shop with a saved profile, point FastAPI and WhatsApp at the same PostgreSQL database and shop schema using `BARBER_POSTGRES_DSN` and `BARBER_POSTGRES_SCHEMA` in the root `.env`. Follow the [saved profile guide](docs/CONFIGURATION.md#single-shop-saved-profile-2026-12-21) to verify the shop before connecting WhatsApp. Keep credentials out of the frontend.
+
+The saved profile takes precedence over the example files. After editing it in the dashboard, restart both Python services and verify the active revision. Keep any configured catalog and schedule files available because startup still validates them.
+
+### Local demo or first setup
+
+1. Copy a [business example](docs/LOCAL_DEVELOPMENT.md#business-examples) and edit `catalog.json` to set services, prices, durations, staff, FAQs and the assistant’s wording.
+2. Edit `schedule.json` to set opening days, hours and the booking interval.
+3. Set `BUSINESS_CATALOG_PATH` and `BUSINESS_SCHEDULE_PATH` in the root `.env`, then restart the app. Use a disposable database for fictional bookings.
 
 Start from the [Studio John Moraes salon catalog](examples/barbershop_profile/catalog.json) or the [Academia Horizonte gym catalog](examples/martial_arts_gym/catalog.json). The [configuration guide](docs/CONFIGURATION.md) explains schedules, database options, and administrative access.
 
@@ -38,7 +46,7 @@ npm ci
 npm --prefix frontend ci
 ```
 
-Start FastAPI and the [Next.js frontend](frontend/README.md) together from the repository root.
+The setup preserves an existing `.env`. If yours points to a real shop, use the [isolated dashboard preview](frontend/README.md#preview-with-fictional-data) for experiments. Otherwise, start FastAPI and the [Next.js frontend](frontend/README.md) together from the repository root.
 
 ```powershell
 npm run dev
@@ -48,12 +56,28 @@ For separate terminals, run `npm run backend` in one and `npm run frontend` in t
 
 Open [the local chat and agenda](http://127.0.0.1:3000/) and ask `Quais são os preços?`. Use [PostgreSQL for the shared deployment](docs/CONFIGURATION.md#private-web-deployment). The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
 
-Run the offline tests with `.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider`. The [local development guide](docs/LOCAL_DEVELOPMENT.md) has example conversations. The [roadmap](ROADMAP.md) tracks development and release checks.
+## Run checks
+
+Run these commands from the repository root. Stop the Next.js development server before building. The browser suite requires installed Chrome and free ports 3100 and 8765. It starts the production build and a local FastAPI fixture with disposable SQLite data.
+
+```powershell
+# Offline Python tests
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+
+# Dashboard checks, in order
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+npm --prefix frontend test
+```
+
+See the [test guide](docs/knowledge-base/testing.md) for PostgreSQL coverage and [local development](docs/LOCAL_DEVELOPMENT.md) for example conversations and WhatsApp simulations.
 
 ## Repository map
 
-- [Next.js and TypeScript](frontend/) serve chat and administration through the [FastAPI backend](app/main.py). See the [tenant routing and migration checklist](docs/knowledge-base/next-dashboard.md). The [WhatsApp service](app/whatsapp_runtime.py) runs separately. Both use the same [conversation store](app/dialogue/conversation.py) and [booking rules](app/booking/store.py).
-- [Examples](examples/) hold business profiles. [Scripts](scripts/) contain benchmarks and the development workspace launcher.
-- [Tests](tests/) cover the shared engine and browser, with dedicated WhatsApp and PostgreSQL suites. See the [test guide](docs/knowledge-base/testing.md) for coverage and the [architecture guide](docs/knowledge-base/architecture.md) for module responsibilities.
+- **Backend** — [FastAPI](app/main.py) and the separate [WhatsApp runtime](app/whatsapp_runtime.py) share [conversation logic](app/dialogue/), [booking rules](app/booking/) and [persistence](app/persistence/).
+- **Dashboard** — [Next.js features](frontend/src/features/) include the [agenda and calendar](frontend/src/features/agenda/) and [business profile settings](frontend/src/features/settings/).
+- **Tests** — [Python tests](tests/) are grouped by domain. [Playwright tests](frontend/tests/) cover access, calendar behavior, dashboard views, staff operations and booking transactions.
+- **Examples and tools** — [Business profiles](examples/) supply sample catalogs and schedules. [Scripts](scripts/) include benchmarks and the development workspace launcher.
 
-The [engineering knowledge base](docs/knowledge-base/index.md) links architecture, decisions, evaluation evidence, runbooks, and dashboard migration status.
+The [engineering knowledge base](docs/knowledge-base/index.md) links architecture, decisions, evaluation evidence and runbooks. The [roadmap](ROADMAP.md) tracks development and release checks.
