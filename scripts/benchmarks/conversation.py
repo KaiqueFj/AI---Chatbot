@@ -213,7 +213,7 @@ def measure(path, rounds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--rounds', type=int, default=2, help='Repeat the same eight measured turns')
-    parser.add_argument('--workspace', type=Path, default=Path(__file__).resolve().parents[1],
+    parser.add_argument('--workspace', type=Path, default=Path(__file__).resolve().parents[2],
                         help='Run against another checkout for a before/after comparison')
     args = parser.parse_args()
     if args.rounds < 1:

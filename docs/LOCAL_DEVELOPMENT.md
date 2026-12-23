@@ -117,7 +117,7 @@ You should see the shop greeting, only the requested haircut price, a direct ans
 Run the configured voice through booking, a day correction, rescheduling, and cancellation. The transcript uses fictional customers, a fixed São Paulo date, and a temporary database. The test checks the saved record before and after each confirmation.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/test_pilot_rehearsal.py -k demo
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/integration/test_pilot_rehearsal.py -k demo
 ```
 
 With Ollama running and `qwen2.5:3b` available, replace `-k demo` with `--live-ollama -k ollama` to repeat the flow through local inference. The test traces the provider calls.
@@ -209,10 +209,10 @@ A standalone `sim` requires a signed delivery or read timestamp strictly earlier
 
 ### WhatsApp voice notes
 
-To enable local Brazilian Portuguese transcription, install the optional dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
+To enable local Brazilian Portuguese transcription, install the project dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-whatsapp-audio.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-base', local_dir='data/whisper-base', token=False)"
 $env:BARBER_WHATSAPP_WHISPER_MODEL_PATH = (Resolve-Path 'data/whisper-base').Path
 ```
@@ -266,15 +266,15 @@ Set-Location ..
 To run the live conversation evaluation, start Ollama locally and make sure `qwen2.5:3b` is installed.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_live_ollama.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/ai/test_live_ollama.py
 ```
 
-The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
+The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/conversation/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
 
 Run the provider benchmark from the repository root. It uses fictional messages, a fixed São Paulo clock and disposable SQLite databases.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmark_turn_plan --mode ollama --model qwen2.5:3b
+.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmarks.turn_plan --mode ollama --model qwen2.5:3b
 ```
 
 Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenAI model, supply `--mode openai` and its model ID. The command emits one JSON line per request and a final summary. Model scores come from the raw validated actions. The application then replays those actions against seeded appointments, checks mutations and disclosures, and records the reply. Offline regression tests exercise confirmation and persistence with controlled provider outputs.

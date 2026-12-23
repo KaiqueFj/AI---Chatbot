@@ -304,7 +304,7 @@ def main() -> None:
             parser.error('--hosted-validation requires the full corpus and GPT-6.2 Sol in OpenAI mode')
         from dotenv import load_dotenv
 
-        load_dotenv(Path(__file__).resolve().parents[1] / '.env')
+        load_dotenv(Path(__file__).resolve().parents[2] / '.env')
         os.environ['OPENAI_BASE_URL'] = 'https://api.openai.com/v1'
     os.environ['AI_MODEL'] = args.model
     cases = CORPUS if args.corpus_only else CASES

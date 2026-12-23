@@ -49,7 +49,7 @@ def measure_ollama():
 
     Completions.create = measure
     try:
-        result = pytest.main(['-q', '-p', 'no:cacheprovider', '--live-ollama', 'tests/test_live_ollama.py'])
+        result = pytest.main(['-q', '-p', 'no:cacheprovider', '--live-ollama', 'tests/ai/test_live_ollama.py'])
     finally:
         Completions.create = original
     report('ollama_sdk', measurements)

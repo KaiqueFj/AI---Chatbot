@@ -74,8 +74,8 @@ Find the HTTP attempt's `X-Request-ID` in the JSON log field `correlation_id`. L
 The results below record historical routing and classifier behavior. See the [AI evaluation note](knowledge-base/ai-evaluation.md) for the TurnPlan comparison and its validation scope. Use the recorded revisions and workloads when reproducing routing-sensitive benchmarks.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/benchmark_local.py
-.\.venv\Scripts\python.exe scripts/benchmark_local.py --live-ollama
+.\.venv\Scripts\python.exe scripts/benchmarks/local.py
+.\.venv\Scripts\python.exe scripts/benchmarks/local.py --live-ollama
 ```
 
 Run from the repository root. The benchmark uses a temporary SQLite database and times 60 Demo chat requests through FastAPI’s TestClient after five warm-up requests. The optional live run requires local Ollama with `qwen2.5:3b` and times only the SDK calls made by the live test. Use the same machine and model for comparisons. Model load and warm state can change the result, so treat these small samples as a local baseline.
@@ -94,8 +94,8 @@ The model, prompts and inference settings were unchanged. These sequential runs 
 Run from the repository root with `qwen2.5:3b` installed in Ollama at `http://127.0.0.1:11434`. Wait until the chat and any other clients are idle before running this benchmark. It unloads the target model before each measurement pair if the model is already loaded. [Ollama Local FAQ](https://docs.ollama.com/faq#how-do-i-keep-a-model-loaded-in-memory-or-make-it-unload-immediately)
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/benchmark_local.py --cold-warm
-.\.venv\Scripts\python.exe scripts/benchmark_local.py --cold-warm --rounds 3
+.\.venv\Scripts\python.exe scripts/benchmarks/local.py --cold-warm
+.\.venv\Scripts\python.exe scripts/benchmarks/local.py --cold-warm --rounds 3
 ```
 
 The default is one round over three classifier cases. Before each sample, the script checks model residency through `/api/ps`. The cold call starts with the model absent from Ollama's running list. OS caches remain uncontrolled. The warm call repeats the same prompt while the model is resident, so Ollama may reuse the prompt prefix. [Ollama running models API](https://docs.ollama.com/api/ps)
@@ -116,7 +116,7 @@ The shorter prompt also passed the live booking and cancellation flow. It used f
 ### Measure standalone business questions
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/benchmark_local.py --business-info
+.\.venv\Scripts\python.exe scripts/benchmarks/local.py --business-info
 ```
 
 This sends three synthetic questions to the FastAPI chat route in Ollama mode and reports elapsed time, actual SDK call count, and whether the reply matches the business catalog. It uses a temporary SQLite database. Before the bypass, all three questions made one Ollama call and returned a different reply from the expected catalog response. After the bypass, all three returned the catalog response with zero calls.
@@ -134,7 +134,7 @@ This is a single observation per question. The routing rule applies to standalon
 Use the warm conversation benchmark from the repository root with local Ollama and `qwen2.5:3b`.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/benchmark_conversation.py --rounds 2
+.\.venv\Scripts\python.exe scripts/benchmarks/conversation.py --rounds 2
 ```
 
 Use `--workspace` to point the same script at an existing baseline checkout. Each round sends the same eight messages through FastAPI's TestClient using temporary SQLite, a fixed São Paulo clock, and synthetic drafts and history. The script preloads the local model when needed, checks residency before each turn, and verifies the provider endpoint and model on every SDK call.

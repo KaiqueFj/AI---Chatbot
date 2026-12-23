@@ -1,7 +1,7 @@
 ---
 status: historical
 category: stabilization
-last_updated: 2026-12-09
+last_updated: 2026-12-23
 ---
 
 # WhatsApp technical stabilization
@@ -22,14 +22,14 @@ The bootstrap has a demo default and a local Ollama override for `qwen2.5:3b`. T
 
 ## Repository health
 
-Largest tracked application and test files by bytes include `app/agent.py` (84,319 bytes, 1,585 lines), `tests/test_turn_plan.py` (33,871 bytes, 662 lines), `app/static/app.js` (28,110 bytes, 697 lines) and `tests/whatsapp/test_whatsapp_inbox.py` (25,316 bytes, 532 lines). The local development guide is 40,346 bytes and the AI evaluation record 33,037 bytes. The 31,282-byte salon catalog is active configuration. Source figures use the baseline Git blobs and count blank lines.
+Largest tracked application and test files by bytes include `app/agent.py` (84,319 bytes, 1,585 lines), `tests/conversation/test_turn_plan.py` (33,871 bytes, 662 lines), `app/static/app.js` (28,110 bytes, 697 lines) and `tests/whatsapp/test_whatsapp_inbox.py` (25,316 bytes, 532 lines). The local development guide is 40,346 bytes and the AI evaluation record 33,037 bytes. The 31,282-byte salon catalog is active configuration. Source figures use the baseline Git blobs and count blank lines.
 
 | Candidate | Evidence, benefit and risk |
 | --- | --- |
 | Split temporal parsing and planner transport out of `app/agent.py` | The module contains normalization, temporal parsing, SDK transport, interpretation, draft and confirmation handling, and rendering. Extract pure parsing first behind existing entry points. Booking and rescheduling share these functions, so use the time, continuity and confirmation tests before moving code. |
 | Review `parse_ai` and the legacy filter after `Agent.interpret` | Supported Ollama/OpenAI modes branch into TurnPlan and demo has its own return. The trailing classifier route is still reachable for unsupported direct modes, and the local comparison test explicitly calls `parse_ai`. Removal requires validating supported callers and replacing or preserving the benchmark comparator. |
 | Consolidate deterministic recognition after parity tests | Demo and planner paths each recognize FAQs, service and time constraints, and confirmation. Their precedence differs. Share proven rules incrementally with tests for mixed intent, negation and pending proposals. |
-| Review overlapping benchmark runners and move test dependencies only after CI audit | `benchmark_local.py`, `benchmark_conversation.py` and `benchmark_turn_plan.py` serve documented timing, conversation and semantic checks. Removing them would break documented workflows. Core and optional dependencies have identifiable app, test, timezone, PostgreSQL or audio roles. No dependency removal is supported by this pass. |
+| Review overlapping benchmark runners and move test dependencies only after CI audit | `scripts/benchmarks/local.py`, `scripts/benchmarks/conversation.py` and `scripts/benchmarks/turn_plan.py` serve documented timing, conversation and semantic checks. Removing them would break documented workflows. Core and optional dependencies have identifiable app, test, timezone, PostgreSQL or audio roles. No dependency removal is supported by this pass. |
 | Archive old ignored logs after runtime ownership and retention review | Legacy `runtime.err` (251,888 bytes) and `tunnel.err` (123,724 bytes) are local ignored files. The tracked file scan found no logs, staging databases or `data/` output. Preserve current logs, lock files, models, databases and migrations. |
 
 ## Context and cleanup

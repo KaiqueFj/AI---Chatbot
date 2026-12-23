@@ -54,7 +54,7 @@ def test_planner_uses_provider_specific_schema_and_limits(monkeypatch, mode):
 
 
 def test_hosted_history_fits_guard_and_retains_operation_and_recent_correction(monkeypatch):
-    from scripts.benchmark_turn_plan import HostedBudget
+    from scripts.benchmarks.turn_plan import HostedBudget
 
     monkeypatch.setenv('AI_MODEL', 'gpt-6.2-sol')
     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-key')
@@ -644,7 +644,7 @@ def test_empty_model_booking_cannot_rearm_proposal_from_an_unresolved_reply(inte
 
 
 def test_benchmark_separates_wrong_model_constraints_from_application_reply(tmp_path, monkeypatch):
-    from scripts.benchmark_turn_plan import CLOCK, CORPUS, measure, replay, summarize
+    from scripts.benchmarks.turn_plan import CLOCK, CORPUS, measure, replay, summarize
 
     monkeypatch.setattr('app.agent.now', lambda: CLOCK)
     monkeypatch.setattr('app.booking.store.now', lambda: CLOCK)
@@ -669,7 +669,7 @@ def test_benchmark_separates_wrong_model_constraints_from_application_reply(tmp_
 def test_local_ollama_turn_plan_comparison(pytestconfig, monkeypatch, record_property):
     if not pytestconfig.getoption('--live-ollama'):
         pytest.skip('Pass --live-ollama to evaluate actual local Ollama inference')
-    from scripts.benchmark_turn_plan import CLOCK, CORPUS, action_kind, measure, summarize
+    from scripts.benchmarks.turn_plan import CLOCK, CORPUS, action_kind, measure, summarize
 
     monkeypatch.setenv('OLLAMA_BASE_URL', 'http://127.0.0.1:11434/v1')
     monkeypatch.setenv('AI_MODEL', 'qwen2.5:3b')
