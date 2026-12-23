@@ -4,9 +4,9 @@ from uuid import uuid4
 import httpx
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
-from app.whatsapp_outbox import HELD_READY_AT, HELD_REVIEW_LIMIT, PermanentDeliveryError, WhatsAppOutbox
+from app.whatsapp.outbox import HELD_READY_AT, HELD_REVIEW_LIMIT, PermanentDeliveryError, WhatsAppOutbox
 
 
 ENDPOINT = '/api/admin/whatsapp-held'
@@ -101,7 +101,7 @@ def test_supabase_held_review_requires_an_admin_allowlist_entry(tmp_path, monkey
         user_ids = {'synthetic.admin.signature': admin_id, 'synthetic.customer.signature': customer_id}
         return httpx.Response(200, json={'id': user_ids[token], 'email_confirmed_at': '2030-01-01T00:00:00Z'})
 
-    monkeypatch.setattr('app.admin_auth.supabase_client',
+    monkeypatch.setattr('app.auth.admin.supabase_client',
                         lambda: httpx.Client(transport=httpx.MockTransport(auth)))
     app = create_app(tmp_path / 'supabase.db', 'demo')
     with local_client(app) as client:

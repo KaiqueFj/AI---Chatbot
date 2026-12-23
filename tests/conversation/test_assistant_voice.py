@@ -4,9 +4,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.catalog import AssistantVoice, Catalog, DEFAULT_CATALOG
-from app.schedule import ScheduleSettings
+from app.booking.store import BookingStore
+from app.business.catalog import AssistantVoice, Catalog, DEFAULT_CATALOG
+from app.business.schedule import ScheduleSettings
 
 
 def catalog_with_voice(**voice_values):
@@ -51,7 +51,7 @@ def test_configured_greeting_uses_voice_without_ollama(tmp_path, monkeypatch):
     )
     assert catalog.voice.greeting == 'Oi, que bom ter você por aqui!'
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'greeting'}]))
     assert agent.reply('synthetic-customer', 'Opa!', {}) == 'Oi, que bom ter você por aqui!'
@@ -63,7 +63,7 @@ def test_focused_price_and_hours_use_catalog_and_schedule_without_ollama(tmp_pat
         tmp_path / 'focused-info.db', mode='ollama', schedule=schedule, focused_information=True,
     )
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     prices = agent.reply('synthetic-customer', 'Quanto custa Corte de cabelo?', {})
@@ -79,7 +79,7 @@ def test_custom_booking_copy_keeps_backend_quote_confirmation_and_persisted_resu
     tmp_path, monkeypatch,
 ):
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     agent, store, _ = agent_with_voice(
         tmp_path / 'booking-voice.db',
         booking_proposal='Posso reservar esse horário para você?',
@@ -109,7 +109,7 @@ def test_custom_cancellation_proposal_and_success_still_require_confirmation(
     tmp_path, monkeypatch,
 ):
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     agent, store, _ = agent_with_voice(
         tmp_path / 'cancellation-voice.db',
         cancellation_proposal='Quer cancelar este horário?',
@@ -133,7 +133,7 @@ def test_custom_reschedule_proposal_and_success_still_preserve_atomic_booking(
     tmp_path, monkeypatch,
 ):
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     agent, store, _ = agent_with_voice(
         tmp_path / 'reschedule-voice.db',
         reschedule_proposal='Prefere confirmar a troca deste horário?',
@@ -160,7 +160,7 @@ def test_custom_reschedule_proposal_and_success_still_preserve_atomic_booking(
 
 def test_custom_fallback_collection_prompts_and_no_availability(tmp_path, monkeypatch):
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     agent, _, _ = agent_with_voice(
         tmp_path / 'collection-voice.db',
         fallback='Posso ajudar com seu próximo horário?',

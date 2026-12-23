@@ -12,13 +12,13 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
-from .business_runtime import ROOT, create_conversations, load_business_profile
-from .conversation import ConversationStore
-from .whatsapp_audio import MetaVoiceTranscriber, local_voice_transcriber
-from .whatsapp_http import create_whatsapp_http_app
-from .whatsapp_outbox import Delivery
-from .whatsapp_sender import MetaWhatsAppSender
-from .whatsapp_webhook import WhatsAppWebhook
+from app.business.runtime import ROOT, create_conversations, load_business_profile
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.audio import MetaVoiceTranscriber, local_voice_transcriber
+from app.whatsapp.http import create_whatsapp_http_app
+from app.whatsapp.outbox import Delivery
+from app.whatsapp.sender import MetaWhatsAppSender
+from app.whatsapp.webhook import WhatsAppWebhook
 
 
 @dataclass(frozen=True)

@@ -5,8 +5,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import admin_auth
-from app.booking import BookingStore
+from app.auth import admin as admin_auth
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -130,7 +130,7 @@ def test_chat_booking_and_customer_history_use_verified_identity_not_submitted_s
     customer_provider(monkeypatch)
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     database = tmp_path / 'customer-booking.db'
     app = create_app(database, 'demo')
     submitted_session = str(uuid4())

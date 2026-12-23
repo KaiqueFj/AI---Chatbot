@@ -7,11 +7,11 @@ import pytest
 from pydantic import ValidationError
 
 from app.agent import Agent
-from app.booking import BookingConflict, BookingError, BookingStore
-from app.catalog import Catalog, load_catalog
-from app.conversation import ConversationStore
-from app.schedule import load_schedule
-from app.tenants import load_tenants
+from app.booking.store import BookingConflict, BookingError, BookingStore
+from app.business.catalog import Catalog, load_catalog
+from app.dialogue.conversation import ConversationStore
+from app.business.schedule import load_schedule
+from app.auth.tenants import load_tenants
 
 
 PROFILE = Path('examples/barbershop_profile')
@@ -25,7 +25,7 @@ def rehearsal(tmp_path, monkeypatch):
         return datetime(2030, 6, 3, 8)
 
     monkeypatch.setattr('app.agent.now', monday)
-    monkeypatch.setattr('app.booking.now', monday)
+    monkeypatch.setattr('app.booking.store.now', monday)
     catalog = load_catalog(str(CATALOG))
     schedule = load_schedule(str(PROFILE / 'schedule.json'))
     store = BookingStore(tmp_path / 'profile.db', catalog=catalog, schedule=schedule)
@@ -62,7 +62,7 @@ def test_alternative_services_disarm_existing_confirmation(rehearsal, monkeypatc
     assert 'Corte de cabelo e barba' in proposal and 'R$ 70 (60 min)' in proposal
     chat.agent.mode = 'ollama'
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     clarification = chat.reply(SENDER, 'Na verdade quero corte ou barba', str(uuid4()))
@@ -110,7 +110,7 @@ def test_unknown_policies_get_direct_answers_in_ollama_mode(rehearsal, monkeypat
     store, chat = rehearsal
     chat.agent.mode = 'ollama'
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     assert chat.reply(SENDER, 'Tem taxa se eu cancelar em cima da hora?', None).startswith(

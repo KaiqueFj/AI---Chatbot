@@ -5,8 +5,9 @@ import pytest
 from fastapi.testclient import TestClient
 from openai.resources.chat.completions import Completions
 
-from app import agent, booking
-from app.booking import BookingStore
+from app import agent
+from app.booking import store as booking
+from app.booking.store import BookingStore
 from app.main import create_app
 
 MODEL = 'qwen2.5:3b'

@@ -2,7 +2,7 @@ from datetime import timedelta
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
 import pytest
-from app.booking import BookingStore, BookingError, now
+from app.booking.store import BookingStore, BookingError, now
 from app.main import create_app
 from app.agent import Agent
 
@@ -118,7 +118,7 @@ def test_invalid_provider_payload(payload):
 
 
 def test_explicit_price_uses_catalog_in_ollama_mode(store, monkeypatch):
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
     reply = Agent(store, 'ollama').reply('synthetic', 'qnt fica cabelo e barba?', {})
@@ -126,7 +126,7 @@ def test_explicit_price_uses_catalog_in_ollama_mode(store, monkeypatch):
 
 
 def test_ollama_partial_turn_preserves_earlier_booking_details(store, day, monkeypatch):
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan', lambda *args, **kwargs: TurnPlan(actions=[
         {'kind': 'book', 'service': 'corte', 'day': '2099-01-01', 'time': '17:00'},
     ]))

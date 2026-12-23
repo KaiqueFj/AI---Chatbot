@@ -6,9 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.catalog import Catalog, DEFAULT_CATALOG, load_catalog
-from app.schedule import load_schedule
+from app.booking.store import BookingStore
+from app.business.catalog import Catalog, DEFAULT_CATALOG, load_catalog
+from app.business.schedule import load_schedule
 
 
 GYM_CATALOG = 'examples/martial_arts_gym/catalog.json'
@@ -21,7 +21,7 @@ def test_gym_cli_answers_with_its_own_business_hours_and_faqs():
         [
             sys.executable,
             '-m',
-            'app.whatsapp_simulator',
+            'scripts.simulations.whatsapp_simulator',
             '--catalog',
             GYM_CATALOG,
             '--schedule',
@@ -76,7 +76,7 @@ def test_faq_match_in_ollama_mode_uses_grounded_answer(tmp_path, monkeypatch):
     store = BookingStore(tmp_path / 'gym-faq.db', catalog=catalog, schedule=schedule)
     agent = Agent(store, 'ollama')
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda *args, **kwargs: TurnPlan(actions=[{'kind': 'clarify'}]))
 

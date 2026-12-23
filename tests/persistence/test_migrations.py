@@ -7,9 +7,9 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
-from app.migrations import MIGRATIONS
+from app.persistence.migrations import MIGRATIONS
 
 
 FEATURE_TABLES = {
@@ -80,7 +80,7 @@ def test_unversioned_database_keeps_appointments_and_receipts(tmp_path):
 def test_failed_migration_rolls_back_schema_and_version(tmp_path, monkeypatch):
     path = tmp_path / 'failed.db'
     BookingStore(path)
-    monkeypatch.setattr('app.migrations.MIGRATIONS', (*MIGRATIONS, (
+    monkeypatch.setattr('app.persistence.migrations.MIGRATIONS', (*MIGRATIONS, (
         'CREATE TABLE synthetic_probe (id INTEGER PRIMARY KEY)',
         'CREATE INDEX invalid_probe ON synthetic_probe(missing_column)',
     )))

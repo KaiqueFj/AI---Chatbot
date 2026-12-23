@@ -6,10 +6,10 @@ import pytest
 
 from app.agent import Agent
 from app import agent
-from app.booking import BookingStore
-from app.catalog import load_catalog, normalize
-from app.conversation import ConversationStore
-from app.turn_plan import TurnPlan
+from app.booking.store import BookingStore
+from app.business.catalog import load_catalog, normalize
+from app.dialogue.conversation import ConversationStore
+from app.ai.turn_plan import TurnPlan
 from .support import (
     accept, acknowledge_proposal, encode, notification, signed, turn_counts,
 )
@@ -17,7 +17,7 @@ from .support import (
 
 @pytest.fixture
 def conversation(tmp_path, monkeypatch):
-    for module in ('app.agent', 'app.booking'):
+    for module in ('app.agent', 'app.booking.store'):
         monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
     catalog = load_catalog('examples/barbershop_voice/catalog.json')
     store = BookingStore(tmp_path / 'quality.db', catalog=catalog)
@@ -43,10 +43,10 @@ INTENT_CASES = [
 
 def seed_past_and_future(conversation, monkeypatch, customer='intent-customer'):
     with monkeypatch.context() as past_time:
-        past_time.setattr('app.booking.now', lambda: datetime(2030, 6, 2, 8))
+        past_time.setattr('app.booking.store.now', lambda: datetime(2030, 6, 2, 8))
         past_time.setattr('app.agent.now', lambda: datetime(2030, 6, 2, 8))
         past = conversation.store.book(customer, 'barba', '2030-06-03', 'Pedro', '10:00')
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 11))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 11))
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 11))
     future = conversation.store.book(customer, 'corte', '2030-06-04', 'Lucas', '10:00')
     return past, future
@@ -276,7 +276,7 @@ def test_time_bounds_and_exclusions_apply_to_available_slot_starts(conversation,
 
 
 def test_mixed_business_and_booking_clauses_share_only_validated_context(conversation, monkeypatch):
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     def plan(message, mode, **kwargs):
         if message.startswith('qnt custa'):
             return TurnPlan(actions=[

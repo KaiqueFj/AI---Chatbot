@@ -9,7 +9,7 @@ import pytest
 def transfer_schemas(postgres):
     from psycopg import sql
 
-    from app.postgres_migrations import migrate
+    from app.persistence.postgres_migrations import migrate
 
     connect, _, _ = postgres
     schemas = ('barber_transfer_' + uuid4().hex, 'barber_transfer_' + uuid4().hex)
@@ -81,7 +81,7 @@ def seed_transfer_data(connect, schema):
 def test_copy_preserves_all_application_rows_types_and_identity_sequences(transfer_schemas):
     from psycopg import sql
 
-    from app.postgres_transfer import copy_schema_rows
+    from scripts.database.postgres_transfer import copy_schema_rows
 
     connect, source_schema, target_schema = transfer_schemas
     seed_transfer_data(connect, source_schema)
@@ -161,7 +161,7 @@ def test_copy_preserves_all_application_rows_types_and_identity_sequences(transf
 def test_transfer_refuses_nonempty_target_without_changing_it(transfer_schemas):
     from psycopg import sql
 
-    from app.postgres_transfer import TransferRejected, copy_schema_rows
+    from scripts.database.postgres_transfer import TransferRejected, copy_schema_rows
 
     connect, source_schema, target_schema = transfer_schemas
     seed_transfer_data(connect, source_schema)
@@ -186,7 +186,7 @@ def test_transfer_failure_rolls_back_rows_already_copied(transfer_schemas):
     from psycopg import sql
     from psycopg.errors import CheckViolation
 
-    from app.postgres_transfer import copy_schema_rows
+    from scripts.database.postgres_transfer import copy_schema_rows
 
     connect, source_schema, target_schema = transfer_schemas
     seed_transfer_data(connect, source_schema)
@@ -209,7 +209,7 @@ def test_transfer_failure_rolls_back_rows_already_copied(transfer_schemas):
 def test_invalid_schema_names_and_same_connection_are_rejected_before_queries():
     from psycopg.pq import TransactionStatus
 
-    from app.postgres_transfer import TransferRejected, copy_schema_rows
+    from scripts.database.postgres_transfer import TransferRejected, copy_schema_rows
 
     source, target = Mock(), Mock()
     source.info.transaction_status = TransactionStatus.IDLE
@@ -231,8 +231,8 @@ def test_invalid_schema_names_and_same_connection_are_rejected_before_queries():
 def test_copy_accepts_v1_source_with_empty_outbox(transfer_schemas, monkeypatch):
     from psycopg import sql
 
-    from app import postgres_migrations
-    from app.postgres_transfer import copy_schema_rows
+    from app.persistence import postgres_migrations
+    from scripts.database.postgres_transfer import copy_schema_rows
 
     connect, _, target_schema = transfer_schemas
     source_schema = 'barber_transfer_' + uuid4().hex

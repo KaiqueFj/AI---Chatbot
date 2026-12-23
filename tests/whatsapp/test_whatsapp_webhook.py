@@ -3,9 +3,9 @@ import sqlite3
 import pytest
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
-from app.whatsapp_webhook import (
+from app.booking.store import BookingStore
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.webhook import (
     WebhookAuthenticationError,
     WebhookPayloadError,
     WhatsAppWebhook,

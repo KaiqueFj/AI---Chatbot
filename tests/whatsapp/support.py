@@ -9,9 +9,9 @@ from time import monotonic, sleep
 import pytest
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
-from app.whatsapp_webhook import WhatsAppWebhook
+from app.booking.store import BookingStore
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.webhook import WhatsAppWebhook
 
 
 APP_SECRET = b'synthetic-meta-app-secret-not-real'
@@ -31,7 +31,7 @@ def open_channel(**database):
 def make_webhook(path, monkeypatch=None):
     if monkeypatch is not None:
         monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-        monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+        monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     webhook = open_channel(path=path)
     return webhook, webhook.inbox.store
 

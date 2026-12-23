@@ -2,7 +2,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import admin_auth
+from app.auth import admin as admin_auth
 from app.main import create_app
 
 

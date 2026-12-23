@@ -4,9 +4,9 @@ from threading import Barrier
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.whatsapp_http import create_whatsapp_rehearsal_app
-from app.whatsapp_operations import WhatsAppOperations
-from app.whatsapp_outbox import (
+from app.whatsapp.http import create_whatsapp_rehearsal_app
+from app.whatsapp.operations import WhatsAppOperations
+from app.whatsapp.outbox import (
     MAX_DELIVERY_ATTEMPTS,
     SERVICE_WINDOW_SECONDS,
     PermanentDeliveryError,

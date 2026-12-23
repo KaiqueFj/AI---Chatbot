@@ -125,8 +125,9 @@ def optional_sum(values):
 
 
 def measure(path, rounds):
-    from app import agent, booking
-    from app.conversation import ConversationStore
+    from app import agent
+    from app.booking import store as booking
+    from app.dialogue.conversation import ConversationStore
     from app.main import create_app
 
     original = Completions.create

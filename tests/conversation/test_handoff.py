@@ -2,7 +2,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -48,7 +48,7 @@ def test_model_cannot_queue_and_explicit_request_skips_provider(tmp_path, monkey
         calls.append(message)
         return {'intent': 'handoff'}
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
     monkeypatch.setattr('app.agent.parse_turn_plan',
                         lambda message, mode, **context: TurnPlan(actions=[{'kind': 'clarify'}]))
     customer = str(uuid4())
@@ -66,7 +66,7 @@ def test_handoff_clears_booking_proposal_and_rolls_back_with_receipt(tmp_path, m
     from datetime import datetime
 
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 5, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 5, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 5, 8))
     path = tmp_path / 'rollback.db'
     store = BookingStore(path)
     customer, key = str(uuid4()), str(uuid4())

@@ -5,8 +5,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingConflict, BookingStore
-from app.catalog import load_catalog
+from app.booking.store import BookingConflict, BookingStore
+from app.business.catalog import load_catalog
 from app.main import create_app
 
 
@@ -18,7 +18,7 @@ SERVICE = {'name': 'Hidratação capilar', 'aliases': ['hidratar o cabelo'], 'pr
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     clock = datetime(2030, 6, 3, 8)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setattr('app.agent.now', lambda: clock)
     path = tmp_path / 'catalog.json'
     monkeypatch.setenv('BUSINESS_CATALOG_PATH', str(path))
@@ -49,7 +49,7 @@ def test_custom_catalog_and_quote_survive_restart_with_new_terms(setup, monkeypa
     path, configure = setup
     customer, new_customer, confirmation = (str(uuid4()) for _ in range(3))
 
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
 
     def planner(message, mode, **context):
         kind = 'catalog' if 'servi' in message.casefold() else 'book'

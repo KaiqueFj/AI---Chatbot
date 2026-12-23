@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -14,7 +14,7 @@ PATH = '/api/customer/appointments'
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     clock = datetime(2030, 6, 3, 8)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     path = tmp_path / 'history.db'
     return create_app(path, 'demo'), BookingStore(path)
 

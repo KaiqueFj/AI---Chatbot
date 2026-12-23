@@ -6,12 +6,12 @@ import httpx
 import pytest
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
-from app.whatsapp_outbox import RETRY_SECONDS, Delivery, WhatsAppOutbox
-from app.whatsapp_sender import MetaSendError, MetaWhatsAppSender
-from app.whatsapp_webhook import WhatsAppWebhook
-from app.whatsapp_webhook_rehearsal import signed_message
+from app.booking.store import BookingStore
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.outbox import RETRY_SECONDS, Delivery, WhatsAppOutbox
+from app.whatsapp.sender import MetaSendError, MetaWhatsAppSender
+from app.whatsapp.webhook import WhatsAppWebhook
+from scripts.simulations.whatsapp_webhook_rehearsal import signed_message
 
 
 PHONE_ID = '990000000000001'
@@ -118,7 +118,7 @@ def test_rate_limit_keeps_booking_confirmation_queued_until_meta_accepts(tmp_pat
         return datetime(2030, 6, 3, 8)
 
     monkeypatch.setattr('app.agent.now', monday)
-    monkeypatch.setattr('app.booking.now', monday)
+    monkeypatch.setattr('app.booking.store.now', monday)
     store = BookingStore(tmp_path / 'sender.db')
     secret = b'local-test-only'
     webhook = WhatsAppWebhook(

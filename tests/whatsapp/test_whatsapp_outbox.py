@@ -5,8 +5,8 @@ from threading import Event
 
 import pytest
 
-from app.whatsapp_inbox import RETRY_SECONDS as INBOUND_RETRY_SECONDS
-from app.whatsapp_outbox import HELD_READY_AT, LEASE_SECONDS, RETRY_SECONDS, PermanentDeliveryError, WhatsAppOutbox
+from app.whatsapp.inbox import RETRY_SECONDS as INBOUND_RETRY_SECONDS
+from app.whatsapp.outbox import HELD_READY_AT, LEASE_SECONDS, RETRY_SECONDS, PermanentDeliveryError, WhatsAppOutbox
 from .support import (
     PHONE_NUMBER_ID, encode, make_webhook, notification, open_channel, process_message, signed, text_message,
 )
@@ -213,7 +213,7 @@ def test_expired_lease_waits_for_active_send_lock_before_reclaim(tmp_path):
 def test_postgres_runtime_role_can_retry_and_ack_outbox_delivery(postgres_runtime, monkeypatch):
     _, schema, runtime_dsn = postgres_runtime
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     webhook = open_channel(postgres_dsn=runtime_dsn, postgres_schema=schema)
     store = webhook.inbox.store
     clock = [3000.0]

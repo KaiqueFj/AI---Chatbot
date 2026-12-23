@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -22,12 +22,12 @@ def local_client(app):
 
 
 def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path, monkeypatch):
-    from app.import_sqlite import ImportRejected, import_sqlite, verify_sqlite
+    from scripts.database.import_sqlite import ImportRejected, import_sqlite, verify_sqlite
 
     _, schema, dsn = postgres
     clock = datetime(2030, 6, 3, 8)
     monkeypatch.setattr('app.agent.now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     source = tmp_path / 'SQLite snapshot.db'
     confirmed, pending, handoff, request_id = (str(uuid4()) for _ in range(4))
@@ -98,10 +98,10 @@ def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path
 
 
 def test_import_failure_leaves_all_destination_tables_empty(postgres, tmp_path, monkeypatch):
-    from app.import_sqlite import ImportRejected, import_sqlite
+    from scripts.database.import_sqlite import ImportRejected, import_sqlite
 
     connect, schema, dsn = postgres
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     source = tmp_path / 'invalid.db'
     store = BookingStore(source)
     store.book('synthetic', 'corte', '2030-06-04', 'Lucas', '10:00')
@@ -124,7 +124,7 @@ def test_import_failure_leaves_all_destination_tables_empty(postgres, tmp_path, 
 def test_import_reads_legacy_appointments_only_database(postgres, tmp_path):
     from contextlib import closing
 
-    from app.import_sqlite import import_sqlite
+    from scripts.database.import_sqlite import import_sqlite
 
     _, schema, dsn = postgres
     source = tmp_path / 'legacy.db'
@@ -154,10 +154,10 @@ def test_verification_detects_content_changes_even_when_counts_match(postgres, t
 
     from psycopg import sql
 
-    from app import import_sqlite as importer
+    from scripts.database import import_sqlite as importer
 
     connect, schema, dsn = postgres
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     source = tmp_path / 'comparison.db'
     store = BookingStore(source)
     store.book('synthetic-owner', 'corte', '2030-06-04', 'Lucas', '10:00')
@@ -196,8 +196,8 @@ def test_verification_detects_content_changes_even_when_counts_match(postgres, t
 def test_import_accepts_v1_source_with_empty_outbox(postgres, tmp_path):
     from contextlib import closing
 
-    from app.import_sqlite import import_sqlite, verify_sqlite
-    from app.migrations import MIGRATIONS
+    from scripts.database.import_sqlite import import_sqlite, verify_sqlite
+    from app.persistence.migrations import MIGRATIONS
 
     _, schema, dsn = postgres
     source = tmp_path / 'v1.db'
@@ -211,8 +211,8 @@ def test_import_accepts_v1_source_with_empty_outbox(postgres, tmp_path):
 
 
 def test_import_preserves_saved_business_profile(postgres, tmp_path):
-    from app.business_profile import BusinessProfile, read_profile
-    from app.import_sqlite import import_sqlite, verify_sqlite
+    from app.business.profile import BusinessProfile, read_profile
+    from scripts.database.import_sqlite import import_sqlite, verify_sqlite
 
     _, schema, dsn = postgres
     source = tmp_path / 'profile.db'

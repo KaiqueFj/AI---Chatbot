@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
-from app.turn_plan import TurnPlan
+from app.booking.store import BookingStore
+from app.ai.turn_plan import TurnPlan
 from app.main import create_app
 
 TODAY = '2026-11-26'
@@ -55,7 +55,7 @@ def scenario(tmp_path, monkeypatch):
     path = tmp_path / 'recovery.db'
     clock = datetime(2026, 11, 26, 8, 30)
     monkeypatch.setattr('app.agent.now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     provider_calls = []
 
     def classify(message, mode, **context):

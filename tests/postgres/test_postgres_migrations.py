@@ -15,7 +15,7 @@ def versions(db):
 
 
 def test_concurrent_migrations_initialize_one_version_and_preserve_records(postgres):
-    from app.postgres_migrations import migrate
+    from app.persistence.postgres_migrations import migrate
 
     connect, schema, _ = postgres
 
@@ -55,7 +55,7 @@ def test_concurrent_migrations_initialize_one_version_and_preserve_records(postg
 def test_failed_migration_rolls_back_ddl_and_version(postgres, monkeypatch):
     from psycopg.errors import UndefinedColumn
 
-    from app import postgres_migrations
+    from app.persistence import postgres_migrations
 
     connect, schema, _ = postgres
     with connect() as db:
@@ -75,7 +75,7 @@ def test_failed_migration_rolls_back_ddl_and_version(postgres, monkeypatch):
 
 @pytest.mark.parametrize('previous_version', [2, 3, 4, 5, 6])
 def test_upgrade_preserves_receipt_and_outbox(postgres, monkeypatch, previous_version):
-    from app import postgres_migrations
+    from app.persistence import postgres_migrations
 
     connect, schema, _ = postgres
     with connect() as db:
@@ -107,7 +107,7 @@ def test_upgrade_preserves_receipt_and_outbox(postgres, monkeypatch, previous_ve
 def test_schema_rejects_duplicate_receipts_and_open_handoffs(postgres):
     from psycopg.errors import UniqueViolation
 
-    from app.postgres_migrations import migrate
+    from app.persistence.postgres_migrations import migrate
 
     connect, schema, _ = postgres
     with connect() as db:
@@ -129,7 +129,7 @@ def test_schema_rejects_duplicate_receipts_and_open_handoffs(postgres):
 
 
 def test_newer_schema_version_is_rejected(postgres):
-    from app.postgres_migrations import migrate
+    from app.persistence.postgres_migrations import migrate
 
     connect, schema, _ = postgres
     with connect() as db:

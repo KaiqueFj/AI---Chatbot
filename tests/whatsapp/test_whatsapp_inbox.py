@@ -8,11 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.telemetry import Telemetry, whatsapp_inbound_health
-from app.whatsapp_http import create_whatsapp_rehearsal_app
-from app.whatsapp_inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
-from app.whatsapp_outbox import WhatsAppOutbox
-from app.whatsapp_sender import MetaWhatsAppSender
+from app.observability.metrics import Telemetry
+from app.observability.events import whatsapp_inbound_health
+from app.whatsapp.http import create_whatsapp_rehearsal_app
+from app.whatsapp.inbox import MAX_ATTEMPTS, RETRY_SECONDS, InboxQueueStats
+from app.whatsapp.outbox import WhatsAppOutbox
+from app.whatsapp.sender import MetaWhatsAppSender
 from .support import (
     PHONE_NUMBER_ID, accept, acknowledge_proposal, encode, inbox_rows, notification,
     open_channel, signed, text_message, turn_counts,
@@ -314,7 +315,7 @@ def test_worker_restart_recovers_without_repeating_booking_or_reply(channel, mon
 
 def test_postgres_superseded_attempt_cannot_commit_after_lock_session_dies(postgres_runtime, monkeypatch):
     connect, schema, runtime = postgres_runtime
-    for module in ('app.agent', 'app.booking'):
+    for module in ('app.agent', 'app.booking.store'):
         monkeypatch.setattr(f'{module}.now', lambda: datetime(2030, 6, 3, 8))
 
     stale = open_channel(postgres_dsn=runtime, postgres_schema=schema)
@@ -371,7 +372,7 @@ def test_postgres_inbox_insert_failure_returns_503(postgres_runtime, caplog):
     from psycopg import sql
     from psycopg.conninfo import conninfo_to_dict
 
-    from app.postgres_roles import refresh_runtime_grants
+    from scripts.database.postgres_roles import refresh_runtime_grants
 
     connect, schema, runtime = postgres_runtime
     role = conninfo_to_dict(runtime)['user']

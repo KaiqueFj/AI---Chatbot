@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.main import create_application
-from app.tenants import load_tenants
+from app.auth.tenants import load_tenants
 
 
 CUSTOMER_ONE = '62db9823-64fc-4e18-90d6-298d66d038a1'
@@ -65,7 +65,7 @@ def membership_provider(monkeypatch):
         })
 
     monkeypatch.setattr(
-        'app.admin_auth.supabase_client',
+        'app.auth.admin.supabase_client',
         lambda: httpx.Client(transport=httpx.MockTransport(handler)),
     )
 
@@ -146,13 +146,13 @@ def test_tenant_customer_membership_isolated_and_removed_membership_revokes_old_
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
 
-    from app.postgres_migrations import migrate
-    from app.postgres_roles import provision_runtime_role
+    from app.persistence.postgres_migrations import migrate
+    from scripts.database.postgres_roles import provision_runtime_role
 
     monkeypatch.setenv('AI_MODE', 'demo')
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     configure_supabase(monkeypatch)
     membership_provider(monkeypatch)
 

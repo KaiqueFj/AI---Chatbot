@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingConflict, BookingStore
+from app.booking.store import BookingConflict, BookingStore
 from app.main import create_app
 
 
@@ -19,7 +19,7 @@ def backend(postgres_runtime, monkeypatch):
     _, schema, dsn = postgres_runtime
     clock = datetime(2030, 6, 3, 8)
     monkeypatch.setattr('app.agent.now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     monkeypatch.setenv('BARBER_POSTGRES_DSN', dsn)
 
@@ -134,7 +134,7 @@ def test_postgres_failed_turn_rolls_back_booking_and_receipt(backend, monkeypatc
     with client_for(app) as client:
         assert '“sim”' in send(client, session, 'Quero corte amanhã às 10h com Pedro')
         with monkeypatch.context() as fault:
-            fault.setattr('app.history.ConversationHistory.record', fail)
+            fault.setattr('app.dialogue.history.ConversationHistory.record', fail)
             assert post(client, session, 'sim', request_id).status_code == 502
         assert store().list() == []
         assert 'Agendamento confirmado' in send(client, session, 'sim', request_id)

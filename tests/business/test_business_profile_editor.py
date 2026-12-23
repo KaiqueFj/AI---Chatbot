@@ -4,8 +4,8 @@ from datetime import datetime
 from fastapi.testclient import TestClient
 import pytest
 
-from app.booking import BookingError, BookingStore
-from app.business_runtime import create_conversations, load_business_profile
+from app.booking.store import BookingError, BookingStore
+from app.business.runtime import create_conversations, load_business_profile
 from app.main import create_app
 
 
@@ -19,7 +19,7 @@ def profile_app(tmp_path, monkeypatch):
     monkeypatch.setenv('BARBER_ADMIN_TOKEN', TOKEN)
     monkeypatch.setenv('BUSINESS_CATALOG_PATH', 'examples/barbershop_profile/catalog.json')
     monkeypatch.setenv('BUSINESS_SCHEDULE_PATH', 'examples/barbershop_profile/schedule.json')
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     return tmp_path / 'studio.db'
 
 

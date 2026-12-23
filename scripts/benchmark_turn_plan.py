@@ -19,14 +19,15 @@ from openai import APIError
 from openai.resources.chat.completions import Completions
 from pydantic import ValidationError
 
-from app import agent, booking
+from app import agent
+from app.booking import store as booking
 from app.agent import Agent, PLANNER_INPUT_LIMIT, planner_input_bound
-from app.booking import BookingStore
-from app.business_tools import planning_business_context
-from app.catalog import DEFAULT_CATALOG
-from app.conversation import ConversationStore
-from app.schedule import ScheduleSettings
-from app.turn_plan import TurnPlan
+from app.booking.store import BookingStore
+from app.business.tools import planning_business_context
+from app.business.catalog import DEFAULT_CATALOG
+from app.dialogue.conversation import ConversationStore
+from app.business.schedule import ScheduleSettings
+from app.ai.turn_plan import TurnPlan
 
 
 CLOCK = datetime(2030, 6, 3, 8)

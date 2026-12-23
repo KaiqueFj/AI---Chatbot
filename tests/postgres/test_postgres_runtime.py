@@ -1,10 +1,10 @@
 import pytest
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 
 
 def test_startup_requires_explicit_migrations_and_leaves_schema_uncreated(postgres):
-    from app.postgres_migrations import SchemaNotReady, migrate
+    from app.persistence.postgres_migrations import SchemaNotReady, migrate
 
     connect, schema, dsn = postgres
     with pytest.raises(SchemaNotReady, match='Run the PostgreSQL migration command'):
@@ -40,7 +40,7 @@ def test_runtime_role_cannot_change_schema_versions_or_delete_receipts(postgres_
 def test_runtime_startup_rejects_incompatible_schema(postgres_runtime):
     from psycopg import sql
 
-    from app.postgres_migrations import MIGRATIONS, SchemaNotReady
+    from app.persistence.postgres_migrations import MIGRATIONS, SchemaNotReady
 
     connect, schema, runtime = postgres_runtime
     table = sql.Identifier(schema, 'schema_migrations')
@@ -61,7 +61,7 @@ def test_role_setup_cli_explains_known_rejections(monkeypatch, password, message
     from unittest.mock import MagicMock
 
     pytest.importorskip('psycopg')
-    from app import postgres_roles
+    from scripts.database import postgres_roles
 
     db = MagicMock()
     db.__enter__.return_value = db
@@ -81,8 +81,8 @@ def test_refresh_grants_selects_tenant_runtime_login_without_password(monkeypatc
     from unittest.mock import MagicMock
 
     pytest.importorskip('psycopg')
-    from app import postgres_roles
-    from app.tenants import tenant_schema
+    from scripts.database import postgres_roles
+    from app.auth.tenants import tenant_schema
 
     db = MagicMock()
     db.__enter__.return_value = db
@@ -104,7 +104,7 @@ def test_refresh_grants_restores_outbox_access_for_existing_login(postgres_runti
     from psycopg.conninfo import conninfo_to_dict
     from psycopg.errors import InsufficientPrivilege
 
-    from app.postgres_roles import refresh_runtime_grants
+    from scripts.database.postgres_roles import refresh_runtime_grants
 
     connect, schema, runtime = postgres_runtime
     role = conninfo_to_dict(runtime)['user']
@@ -140,7 +140,7 @@ def test_refresh_grants_adds_inbox_access_without_destructive_privileges(postgre
     from psycopg.conninfo import conninfo_to_dict
     from psycopg.errors import InsufficientPrivilege
 
-    from app.postgres_roles import refresh_runtime_grants
+    from scripts.database.postgres_roles import refresh_runtime_grants
 
     connect, schema, runtime = postgres_runtime
     role = conninfo_to_dict(runtime)['user']

@@ -3,7 +3,7 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -13,7 +13,7 @@ PATH = '/api/appointments/summary'
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     clock = datetime(2030, 5, 31, 8)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     path = tmp_path / 'analytics.db'
     app = create_app(path, 'demo')
     with TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000)) as client:

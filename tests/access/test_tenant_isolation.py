@@ -23,7 +23,7 @@ PUBLISHABLE_KEY = 'sb_publishable_synthetic_test_key_0123456789'
     '{"one":{"name":"Shop","database_env":"BARBER_TENANT_ONE_DSN","admin_user_ids":["62db9823-64fc-4e18-90d6-298d66d038a1"],"unexpected":true}}',
 ])
 def test_tenant_manifest_rejects_invalid_configuration(tmp_path, monkeypatch, manifest_text):
-    from app.tenants import load_tenants
+    from app.auth.tenants import load_tenants
 
     path = tmp_path / 'tenants.json'
     path.write_text(manifest_text, encoding='utf-8')
@@ -33,7 +33,7 @@ def test_tenant_manifest_rejects_invalid_configuration(tmp_path, monkeypatch, ma
 
 
 def test_tenant_manifest_requires_each_tenant_own_runtime_dsn(tmp_path, monkeypatch):
-    from app.tenants import load_tenants
+    from app.auth.tenants import load_tenants
 
     manifest = {
         'first-shop': {
@@ -67,9 +67,9 @@ def test_tenant_mode_isolates_postgres_sessions_bookings_and_admins(
     from datetime import datetime
 
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
-    from app.postgres_migrations import migrate
-    from app.postgres_roles import provision_runtime_role
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
+    from app.persistence.postgres_migrations import migrate
+    from scripts.database.postgres_roles import provision_runtime_role
 
     connect, _, admin_dsn = postgres
     suffix = uuid4().hex
@@ -119,7 +119,7 @@ def test_tenant_mode_isolates_postgres_sessions_bookings_and_admins(
 
             return httpx.Client(transport=httpx.MockTransport(handler))
 
-        monkeypatch.setattr('app.admin_auth.supabase_client', provider_factory)
+        monkeypatch.setattr('app.auth.admin.supabase_client', provider_factory)
         app = create_application()
         clients = [
             TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000)),

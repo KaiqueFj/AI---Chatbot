@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 TODAY = '2026-11-26'
@@ -52,9 +52,9 @@ def chat(tmp_path, monkeypatch):
         return {'intent': 'book', 'service': 'combo'}
 
     monkeypatch.setattr('app.agent.now', now)
-    monkeypatch.setattr('app.booking.now', now)
+    monkeypatch.setattr('app.booking.store.now', now)
     monkeypatch.setattr('app.agent.parse_turn_plan',
-                        lambda message, mode, **context: __import__('app.turn_plan', fromlist=['TurnPlan']).TurnPlan(
+                        lambda message, mode, **context: __import__('app.ai.turn_plan', fromlist=['TurnPlan']).TurnPlan(
                             actions=[{'kind': 'book'}]))
     store = BookingStore(database)
     with TestClient(create_app(database, 'ollama')) as client:
@@ -246,7 +246,7 @@ def test_mixed_or_instruction_like_messages_do_not_use_exact_phrase_shortcuts(ch
 
     def classify(text, mode, **context):
         calls.append((text, mode))
-        from app.turn_plan import TurnPlan
+        from app.ai.turn_plan import TurnPlan
         return TurnPlan(actions=[{'kind': 'clarify'}])
 
     monkeypatch.setattr('app.agent.parse_turn_plan', classify)

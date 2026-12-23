@@ -4,11 +4,11 @@ from datetime import datetime
 import httpx
 import pytest
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app as create_panel
-from app.whatsapp_outbox import WhatsAppOutbox
+from app.whatsapp.outbox import WhatsAppOutbox
 from app.whatsapp_runtime import WhatsAppSettings, create_app
-from app.whatsapp_webhook_rehearsal import signed_message
+from scripts.simulations.whatsapp_webhook_rehearsal import signed_message
 from .support import recorded_submission, wait_until
 
 
@@ -45,7 +45,7 @@ def runtime_env(tmp_path, monkeypatch):
         return datetime(2030, 6, 3, 8)
 
     monkeypatch.setattr('app.agent.now', monday)
-    monkeypatch.setattr('app.booking.now', monday)
+    monkeypatch.setattr('app.booking.store.now', monday)
     return db_path
 
 
@@ -390,3 +390,96 @@ def test_studio_dashboard_updates_apply_to_signed_whatsapp_after_restart(runtime
         assert (appointment['professional'], appointment['price']) == ('Beatriz', 125)
         assert appointment['start_at'] == '2030-06-04T11:00:00'
         assert appointment['end_at'] == '2030-06-04T11:45:00'
+
+@pytest.mark.parametrize('launcher', [create_panel, create_app])
+def test_selected_postgres_profile_required(runtime_env, monkeypatch, launcher):
+    from unittest.mock import MagicMock
+    from app.business.profile import BusinessProfile
+    from app.business.catalog import load_catalog
+    from app.business.schedule import ScheduleSettings
+
+    monkeypatch.setenv('DB_PATH', '')
+    monkeypatch.setenv('BARBER_POSTGRES_DSN', 'synthetic')
+    monkeypatch.setenv('BARBER_POSTGRES_SCHEMA', 'barber_tenant_my_shop')
+    database = MagicMock()
+    monkeypatch.setattr('app.booking.store.PostgresDatabase', database)
+    db = database.return_value.connect.return_value.__enter__.return_value
+    query = db.execute.return_value.fetchone
+    query.return_value = None
+    with pytest.raises(ValueError, match='saved profile'):
+        launcher()
+    database.assert_called_once_with('synthetic', 'barber_tenant_my_shop')
+
+    profile = BusinessProfile(catalog=load_catalog('examples/barbershop_voice/catalog.json'),
+                              schedule=ScheduleSettings())
+    query.return_value = {'revision': 2, 'profile': profile.model_dump_json()}
+    agent = MagicMock()
+    monkeypatch.setattr('app.business.runtime.Agent', agent)
+    launcher()
+    store = agent.call_args.args[0]
+    assert store.catalog == profile.catalog
+    assert store.business_profile_revision == 2
+
+
+def test_schema_cannot_redirect_sqlite_or_select_arbitrary_schema(runtime_env, monkeypatch):
+    monkeypatch.setenv('BARBER_POSTGRES_SCHEMA', 'public')
+    with pytest.raises(ValueError, match='BARBER_POSTGRES_SCHEMA'):
+        create_app()
+    monkeypatch.setenv('DB_PATH', '')
+    monkeypatch.setenv('BARBER_POSTGRES_DSN', 'synthetic')
+    with pytest.raises(ValueError, match='BARBER_POSTGRES_SCHEMA'):
+        create_app()
+    assert not runtime_env.exists()
+
+
+def test_large_catalog_replies_once_and_oversize_does_not_block_queue(runtime_env, monkeypatch, local_client):
+    from types import SimpleNamespace
+
+    from openai.resources.chat.completions import Completions
+
+    from app.ai.provider import COMPACT_PLANNER_INPUT_LIMIT, planner_input_bound
+
+    catalog = runtime_env.with_suffix('.json')
+    catalog.write_text(json.dumps({
+        'services': {f'service_{i}': {
+            'name': f'Tratamento capilar especial número {i}', 'price': 75, 'minutes': 45,
+            'aliases': [f'hidratação especial {i}', f'serviço alternativo {i}'],
+        } for i in range(24)},
+        'professionals': ['Ana', 'Beatriz'],
+    }), encoding='utf-8')
+    monkeypatch.setenv('BUSINESS_CATALOG_PATH', str(catalog))
+    monkeypatch.setenv('AI_MODE', 'openai')
+    monkeypatch.setenv('AI_MODEL', 'gpt-4.1-mini')
+    monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-key')
+    requests, replies = [], []
+
+    def completion(client, **request):
+        requests.append(request)
+        action = {'kind': 'prices', 'service': 'service_23'}
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(
+            content=json.dumps({'actions': [action]})))])
+
+    def send(request):
+        replies.append(outbound_text(request))
+        return httpx.Response(200, json={'messages': [{'id': f'wamid.reply-{len(replies)}'}]})
+
+    monkeypatch.setattr(Completions, 'create', completion)
+    with local_client(create_app(transport=httpx.MockTransport(send))) as webhook:
+        monkeypatch.setattr('app.agent.COMPACT_PLANNER_INPUT_LIMIT', 5_000)
+        assert post(webhook, 'wamid.long', 'Queria conhecer os tratamentos').status_code == 200
+        wait_until(lambda: len(replies) == 1, timeout=15)
+        assert 'uma pergunta por vez' in replies[0] and not requests
+        monkeypatch.setattr('app.agent.COMPACT_PLANNER_INPUT_LIMIT', COMPACT_PLANNER_INPUT_LIMIT)
+        question = 'Estava pensando na hidratacao especial 23, qual seria o investimento?'
+        assert post(webhook, 'wamid.price', question).status_code == 200
+        wait_until(lambda: len(replies) == 2, timeout=15)
+        assert post(webhook, 'wamid.price', question).status_code == 200
+    request, = requests
+    assert planner_input_bound(request) <= COMPACT_PLANNER_INPUT_LIMIT
+    raw, current = request['messages'][-1]['content'].split('\nPedido atual: ')
+    assert current == question
+    services = json.loads(raw.removeprefix('Contexto: '))['estabelecimento']['services']
+    assert len(services) == 24 and 'hidratação especial 23' in services['service_23']
+    assert len(services['service_2']) == 1
+    assert len(replies) == 2 and 'R$ 75' in replies[1]
+    assert BookingStore(runtime_env).list() == []

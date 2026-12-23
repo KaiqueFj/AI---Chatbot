@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from openai.resources.chat.completions import Completions
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 
@@ -15,7 +15,7 @@ from app.main import create_app
 def simulated_chat(tmp_path, monkeypatch):
     monday = datetime(2030, 6, 3, 8)
     monkeypatch.setattr("app.agent.now", lambda: monday)
-    monkeypatch.setattr("app.booking.now", lambda: monday)
+    monkeypatch.setattr("app.booking.store.now", lambda: monday)
     monkeypatch.setenv("AI_MODEL", "synthetic-model")
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434/v1")
 

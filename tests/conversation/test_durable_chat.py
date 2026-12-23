@@ -7,9 +7,9 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
-from app.turn_plan import TurnPlan
+from app.ai.turn_plan import TurnPlan
 
 
 def planned(intent, **fields):

@@ -12,7 +12,7 @@ import pytest
 from httpx import Request
 from openai import APIConnectionError, APITimeoutError
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 from app.main import create_app
 
 

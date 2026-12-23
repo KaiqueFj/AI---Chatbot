@@ -5,7 +5,7 @@ from time import time
 import httpx
 import pytest
 
-from app.whatsapp_audio import MAX_AUDIO_BYTES, AudioUnavailable, MetaVoiceTranscriber
+from app.whatsapp.audio import MAX_AUDIO_BYTES, AudioUnavailable, MetaVoiceTranscriber
 from app.whatsapp_runtime import WhatsAppSettings, create_whatsapp_service
 from .support import (
     APP_SECRET, IDENTITY_KEY, PHONE_NUMBER_ID, VERIFY_TOKEN, encode, make_webhook, notification,

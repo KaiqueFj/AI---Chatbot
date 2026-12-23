@@ -3,15 +3,15 @@ from datetime import datetime
 import pytest
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.turn_plan import TurnPlan
+from app.booking.store import BookingStore
+from app.ai.turn_plan import TurnPlan
 
 
 @pytest.fixture
 def agent(tmp_path, monkeypatch):
     clock = datetime(2026, 11, 26, 12)
     monkeypatch.setattr('app.agent.now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     return Agent(BookingStore(tmp_path / 'info.db'), 'ollama')
 
 

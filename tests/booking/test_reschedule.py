@@ -4,7 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from app.booking import BookingError, BookingStore
+from app.booking.store import BookingError, BookingStore
 from app.main import create_app
 
 
@@ -15,7 +15,7 @@ FRIDAY = '2030-06-07'
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     clock = datetime(2030, 6, 5, 8)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setattr('app.agent.now', lambda: clock)
     path = tmp_path / 'reschedule.db'
     return path, BookingStore(path)

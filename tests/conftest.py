@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 @pytest.fixture
 def day() -> str:
-    from app.booking import now
+    from app.booking.store import now
 
     candidate = now().date() + timedelta(days=1)
     if candidate.weekday() == 6:
@@ -43,6 +43,7 @@ def pytest_configure(config):
     env = pytest.MonkeyPatch()
     env.setenv('DB_PATH', str(Path(database.name) / 'bootstrap.db'))
     env.setenv('BARBER_POSTGRES_DSN', '')
+    env.setenv('BARBER_POSTGRES_SCHEMA', '')
     env.setenv('BARBER_ADMIN_TOKEN', '')
     env.setenv('BARBER_ADMIN_AUTH_MODE', '')
     env.setenv('BARBER_CUSTOMER_AUTH_MODE', '')
@@ -89,8 +90,8 @@ def postgres_runtime(postgres):
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
 
-    from app.postgres_migrations import migrate
-    from app.postgres_roles import provision_runtime_role
+    from app.persistence.postgres_migrations import migrate
+    from scripts.database.postgres_roles import provision_runtime_role
 
     connect, schema, dsn = postgres
     role = 'barber_test_app_' + uuid4().hex

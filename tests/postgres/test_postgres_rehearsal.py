@@ -3,13 +3,13 @@ from unittest.mock import patch
 
 import pytest
 
-from app.booking import BookingStore
+from app.booking.store import BookingStore
 
 
 @pytest.fixture
 def rehearsal():
     pytest.importorskip('psycopg')
-    from app import postgres_rehearsal
+    from scripts.database import postgres_rehearsal
 
     return postgres_rehearsal
 
@@ -46,7 +46,7 @@ def test_rehearsal_sample_exercises_replay_and_a_pending_quote(rehearsal, tmp_pa
     source = BookingStore(tmp_path / 'source.db')
     restored = BookingStore(tmp_path / 'restored.db')
     clock = datetime(2030, 6, 3, 8)
-    with patch('app.agent.now', return_value=clock), patch('app.booking.now', return_value=clock):
+    with patch('app.agent.now', return_value=clock), patch('app.booking.store.now', return_value=clock):
         sample = rehearsal.seed_sample(source)
         with source.connect() as source_db, restored.connect() as restored_db:
             source_db.backup(restored_db)

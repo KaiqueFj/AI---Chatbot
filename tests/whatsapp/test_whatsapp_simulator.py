@@ -7,9 +7,9 @@ import pytest
 from pydantic import ValidationError
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ChatConflict, ConversationStore
-from app.whatsapp_simulator import InboundMessage, WhatsAppSimulator
+from app.booking.store import BookingStore
+from app.dialogue.conversation import ChatConflict, ConversationStore
+from scripts.simulations.whatsapp_simulator import InboundMessage, WhatsAppSimulator
 
 
 def simulator(path):
@@ -60,7 +60,7 @@ def test_booking_confirmation_and_duplicate_message_ids_are_scoped_by_sender(
     tmp_path, monkeypatch,
 ):
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     path = tmp_path / 'sender-isolation.db'
     whats_app, store = simulator(path)
 
@@ -91,7 +91,7 @@ def test_demo_cli_uses_scratch_storage_and_emits_only_new_replies(tmp_path):
     input_file.write_text(''.join(json.dumps(event, ensure_ascii=False) + '\n' for event in events), encoding='utf-8')
 
     result = subprocess.run(
-        [sys.executable, '-m', 'app.whatsapp_simulator', '--input', str(input_file)],
+        [sys.executable, '-m', 'scripts.simulations.whatsapp_simulator', '--input', str(input_file)],
         capture_output=True,
         text=True,
         check=False,
@@ -110,7 +110,7 @@ def test_cli_returns_nonzero_for_malformed_input(tmp_path):
     input_file.write_text('{invalid-json\n', encoding='utf-8')
 
     result = subprocess.run(
-        [sys.executable, '-m', 'app.whatsapp_simulator', '--input', str(input_file), '--mode', 'demo'],
+        [sys.executable, '-m', 'scripts.simulations.whatsapp_simulator', '--input', str(input_file), '--mode', 'demo'],
         capture_output=True,
         text=True,
         check=False,
@@ -128,7 +128,7 @@ def test_cli_returns_nonzero_for_message_id_conflict_after_emitting_prior_reply(
     ]) + '\n', encoding='utf-8')
 
     result = subprocess.run(
-        [sys.executable, '-m', 'app.whatsapp_simulator', '--input', str(input_file), '--mode', 'demo'],
+        [sys.executable, '-m', 'scripts.simulations.whatsapp_simulator', '--input', str(input_file), '--mode', 'demo'],
         capture_output=True,
         text=True,
         check=False,
@@ -149,7 +149,7 @@ def test_ollama_cli_rejects_non_loopback_url_without_echoing_it(tmp_path):
     environment['OLLAMA_BASE_URL'] = non_loopback_url
 
     result = subprocess.run(
-        [sys.executable, '-m', 'app.whatsapp_simulator', '--input', str(input_file), '--mode', 'ollama'],
+        [sys.executable, '-m', 'scripts.simulations.whatsapp_simulator', '--input', str(input_file), '--mode', 'ollama'],
         capture_output=True,
         text=True,
         check=False,

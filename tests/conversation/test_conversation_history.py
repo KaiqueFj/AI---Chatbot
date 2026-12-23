@@ -3,8 +3,8 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from app.booking import BookingStore
-from app.history import MAX_TURNS, RETENTION_SECONDS
+from app.booking.store import BookingStore
+from app.dialogue.history import MAX_TURNS, RETENTION_SECONDS
 from app.main import create_app
 
 
@@ -68,7 +68,7 @@ def test_history_survives_restart_and_is_scoped_and_deduplicated(tmp_path, monke
 def test_history_is_trimmed_and_expired_turns_are_hidden_and_purged(tmp_path, monkeypatch):
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     timestamp = 2_000_000_000
-    monkeypatch.setattr('app.history.time', lambda: timestamp)
+    monkeypatch.setattr('app.dialogue.history.time', lambda: timestamp)
     path = tmp_path / 'retention.db'
     session = str(uuid4())
     messages = [f'Teste sintético {i}' for i in range(MAX_TURNS + 3)]
@@ -90,7 +90,7 @@ def test_history_is_trimmed_and_expired_turns_are_hidden_and_purged(tmp_path, mo
 def test_booking_and_receipt_roll_back_if_history_cannot_be_saved(tmp_path, monkeypatch):
     monkeypatch.setenv('CONVERSATION_HISTORY_ENABLED', '1')
     clock = datetime(2030, 6, 3, 8)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setattr('app.agent.now', lambda: clock)
     path = tmp_path / 'atomic.db'
     session, request_id = str(uuid4()), str(uuid4())
@@ -102,7 +102,7 @@ def test_booking_and_receipt_roll_back_if_history_cannot_be_saved(tmp_path, monk
         proposal = send(client, session, 'Quero corte amanhã às 10h com Pedro')
         assert '“sim”' in proposal.json()['reply']
         with monkeypatch.context() as fault:
-            fault.setattr('app.history.ConversationHistory.record', unavailable)
+            fault.setattr('app.dialogue.history.ConversationHistory.record', unavailable)
             assert send(client, session, 'sim', request_id).status_code == 502
         assert BookingStore(path).list() == []
         assert len(history(client, session).json()['turns']) == 1

@@ -8,12 +8,12 @@ from openai.resources.chat.completions import Completions
 from pydantic import ValidationError
 
 from app.agent import Agent, PLANNER_INPUT_LIMIT, parse_ai, parse_turn_plan, planner_input_bound
-from app.booking import BookingStore
-from app.business_tools import planning_business_context, resolve_turn_plan
-from app.catalog import DEFAULT_CATALOG
-from app.conversation import ConversationStore
-from app.schedule import ScheduleSettings
-from app.turn_plan import TurnPlan
+from app.booking.store import BookingStore
+from app.business.tools import planning_business_context, resolve_turn_plan
+from app.business.catalog import DEFAULT_CATALOG
+from app.dialogue.conversation import ConversationStore
+from app.business.schedule import ScheduleSettings
+from app.ai.turn_plan import TurnPlan
 
 
 def test_turn_plan_bounds_actions_and_rejects_irrelevant_arguments():
@@ -119,11 +119,11 @@ def test_mandatory_planner_context_budget_boundary():
 @pytest.mark.parametrize(('ordinal', 'use_previous'), [(n, False) for n in range(1, 11)] + [(10, True)])
 def test_hosted_web_options_fit_service_correction_and_keep_ordinal_mapping(tmp_path, monkeypatch, ordinal, use_previous):
     from app import agent
-    from app.catalog import load_catalog
+    from app.business.catalog import load_catalog
 
     clock = datetime(2030, 6, 3, 18)
     monkeypatch.setattr(agent, 'now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
     monkeypatch.setenv('AI_MODEL', 'gpt-6.2-sol')
     monkeypatch.setenv('OPENAI_API_KEY', 'synthetic-key')
     store = BookingStore(tmp_path / 'web-options.db', catalog=load_catalog('examples/barbershop_voice/catalog.json'))
@@ -174,7 +174,7 @@ def test_hosted_web_options_fit_service_correction_and_keep_ordinal_mapping(tmp_
 
     if use_previous:
         with monkeypatch.context() as past:
-            past.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+            past.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
             store.book(customer, 'corte', '2030-06-03', 'Lucas', '09:30')
     initial_slots = offered(chat.reply(customer, opening, 'opening'))
     before = store.list()
@@ -219,7 +219,7 @@ def test_business_tool_resolver_uses_catalog_and_clarifies_unknown_values():
 
 
 def test_conversation_passes_only_bounded_context_to_one_planner_call(tmp_path, monkeypatch):
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
 
     observed = []
 
@@ -248,7 +248,7 @@ def test_conversation_passes_only_bounded_context_to_one_planner_call(tmp_path, 
 
 
 def test_conversation_rejects_plan_when_draft_changes_during_inference(tmp_path, monkeypatch):
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
 
     store = BookingStore(tmp_path / 'stale-plan.db')
     conversation = ConversationStore(store, Agent(store, 'ollama'))
@@ -270,10 +270,10 @@ def test_conversation_rejects_plan_when_draft_changes_during_inference(tmp_path,
 
 def test_reschedule_plan_flows_through_confirmed_bookingstore_proposal(tmp_path, monkeypatch):
     from datetime import datetime
-    from app.turn_plan import TurnPlan
+    from app.ai.turn_plan import TurnPlan
 
     monkeypatch.setattr('app.agent.now', lambda: datetime(2030, 6, 3, 8))
-    monkeypatch.setattr('app.booking.now', lambda: datetime(2030, 6, 3, 8))
+    monkeypatch.setattr('app.booking.store.now', lambda: datetime(2030, 6, 3, 8))
     store = BookingStore(tmp_path / 'planned-reschedule.db')
     customer = 'synthetic-reschedule'
     original = store.book(customer, 'corte', '2030-06-04', 'Pedro', '10:00')
@@ -295,8 +295,8 @@ def test_reschedule_plan_flows_through_confirmed_bookingstore_proposal(tmp_path,
 def integrity_chat(tmp_path, monkeypatch):
     clock = datetime(2030, 6, 3, 8)
     monkeypatch.setattr('app.agent.now', lambda: clock)
-    monkeypatch.setattr('app.booking.now', lambda: clock)
-    from app.catalog import load_catalog
+    monkeypatch.setattr('app.booking.store.now', lambda: clock)
+    from app.business.catalog import load_catalog
     store = BookingStore(tmp_path / 'integrity.db', catalog=load_catalog('examples/barbershop_voice/catalog.json'))
     conversation = ConversationStore(store, Agent(store, 'ollama'))
     customer = 'integrity-customer'
@@ -312,7 +312,7 @@ def integrity_chat(tmp_path, monkeypatch):
 
 
 def test_salon_price_ignores_planner_lookup_and_preserves_booking_context(tmp_path, monkeypatch):
-    from app.catalog import load_catalog
+    from app.business.catalog import load_catalog
 
     store = BookingStore(tmp_path / 'salon.db', catalog=load_catalog('examples/barbershop_profile/catalog.json'))
     agent = Agent(store, 'ollama', whatsapp_format=True)
@@ -647,7 +647,7 @@ def test_benchmark_separates_wrong_model_constraints_from_application_reply(tmp_
     from scripts.benchmark_turn_plan import CLOCK, CORPUS, measure, replay, summarize
 
     monkeypatch.setattr('app.agent.now', lambda: CLOCK)
-    monkeypatch.setattr('app.booking.now', lambda: CLOCK)
+    monkeypatch.setattr('app.booking.store.now', lambda: CLOCK)
     case = next(case for case in CORPUS if case.name == 'price_and_hours')
 
     def synthetic_provider(message, **context):

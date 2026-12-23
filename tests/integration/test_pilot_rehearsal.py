@@ -5,10 +5,10 @@ from datetime import datetime
 import pytest
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.catalog import load_catalog
-from app.conversation import ConversationStore
-from app.whatsapp_simulator import InboundMessage, WhatsAppSimulator
+from app.booking.store import BookingStore
+from app.business.catalog import load_catalog
+from app.dialogue.conversation import ConversationStore
+from scripts.simulations.whatsapp_simulator import InboundMessage, WhatsAppSimulator
 
 
 CATALOG = 'examples/barbershop_voice/catalog.json'
@@ -39,7 +39,7 @@ def test_configured_barbershop_pilot_conversation(tmp_path, monkeypatch, pytestc
         return datetime(2030, 6, 3, 8)
 
     monkeypatch.setattr('app.agent.now', monday)
-    monkeypatch.setattr('app.booking.now', monday)
+    monkeypatch.setattr('app.booking.store.now', monday)
     catalog = load_catalog(CATALOG)
     store = BookingStore(tmp_path / 'pilot.db', catalog=catalog)
     simulator = WhatsAppSimulator(ConversationStore(store, Agent(store, mode)))

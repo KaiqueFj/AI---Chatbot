@@ -9,13 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.agent import Agent
-from app.booking import BookingStore
-from app.conversation import ConversationStore
-from app.whatsapp_http import create_whatsapp_rehearsal_app
-from app.whatsapp_outbox import HELD_READY_AT, RETRY_SECONDS
-from app.whatsapp_sender import MetaWhatsAppSender
-from app.whatsapp_webhook import MAX_WEBHOOK_BYTES, WhatsAppWebhook
-from app.whatsapp_webhook_rehearsal import signed_message
+from app.booking.store import BookingStore
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.http import create_whatsapp_rehearsal_app
+from app.whatsapp.outbox import HELD_READY_AT, RETRY_SECONDS
+from app.whatsapp.sender import MetaWhatsAppSender
+from app.whatsapp.webhook import MAX_WEBHOOK_BYTES, WhatsAppWebhook
+from scripts.simulations.whatsapp_webhook_rehearsal import signed_message
 
 
 PHONE_ID = '990000000000001'
@@ -30,7 +30,7 @@ def channel(tmp_path, monkeypatch):
         return datetime(2030, 6, 3, 8)
 
     monkeypatch.setattr('app.agent.now', monday)
-    monkeypatch.setattr('app.booking.now', monday)
+    monkeypatch.setattr('app.booking.store.now', monday)
     store = BookingStore(tmp_path / 'http.db')
     webhook = WhatsAppWebhook(
         ConversationStore(store, Agent(store)), app_secret=SECRET, verify_token=VERIFY,
