@@ -1,5 +1,11 @@
 # Local configuration
 
+## Single-shop saved profile (2026-12-21)
+
+Set `BARBER_POSTGRES_DSN` and `BARBER_POSTGRES_SCHEMA` in the shared root `.env` for the dashboard and WhatsApp. Use a restricted role for the intended shop, leave `DB_PATH` and `BARBER_TENANTS_PATH` unset, and select `barber` or an existing `barber_tenant_<slug>` schema (hyphens become underscores). An explicit schema requires an existing saved profile with a business name. Without this setting the default remains `barber` with file or demo fallback.
+
+Verify the phone number belongs to that shop before restarting. The selected schema also scopes bookings, conversations, WhatsApp queues and replay records. Nothing is copied between schemas. Check outstanding deliveries before switching. Restart both processes after a profile edit or schema change and verify the active revision in the dashboard.
+
 Configure opening hours, services, storage, and access for AtendeFlow. See [local development](LOCAL_DEVELOPMENT.md) to start the app and run tests.
 
 ## Private web deployment
@@ -92,7 +98,7 @@ For recognized questions about holiday hours and cancellation fees, the assistan
 
 Before upgrading, stop the API and WhatsApp workers and back up the database. Version 7 initially leaves the profile table empty. Single-shop runtimes validate their configured files on startup and use the saved profile when present. Saving from the authenticated dashboard changes the database revision. Restart **both** Python processes together to activate it. Existing files remain required when configured. Use a matching database backup with the previous release for rollback. Keep production credentials out of frontend variables.
 
-The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
+The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/persistence/migrations.py`.
 
 ### Optional PostgreSQL backend
 
@@ -103,8 +109,8 @@ SQLite is the default. To run against a disposable PostgreSQL 17 database, start
 $env:BARBER_POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
 docker compose -f compose.postgres-test.yml up -d --wait
 $env:BARBER_POSTGRES_MIGRATION_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
-.\.venv\Scripts\python.exe -m app.postgres_migrations
-.\.venv\Scripts\python.exe -m app.postgres_roles
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles
 ```
 
 Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The migration command creates or updates the dedicated `barber` schema. The role command prompts for a password and provisions the `barber_app` login, including access to its required tables and identity sequences. Run it once per database.
@@ -112,8 +118,8 @@ Compose binds to loopback. Its database uses temporary storage and loses its con
 Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` login before starting Uvicorn. Keep the migration credential in a separate operator shell. PostgreSQL startup checks the schema version and stops if the schema is missing or incompatible. For an existing runtime login, apply the migration and refresh its grants from the operator shell before starting this release. The refresh keeps the existing password.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_migrations
-.\.venv\Scripts\python.exe -m app.postgres_roles --refresh-grants
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles --refresh-grants
 ```
 
 For a tenant schema, pass the same `--tenant <slug>` to both commands. Schema version 7 adds the singleton business profile and its revision. The runtime needs SELECT, INSERT and UPDATE on this table. Version 6 added the durable pause marker to handoff tickets. Version 5 added the confirmation button ID to the WhatsApp outbox. Earlier queued replies keep their text payloads. Stop the WhatsApp service before migrating or transferring either queue, refresh the restricted runtime grants, and restart the service and dashboard on the same schema. Protect backups containing unresolved message content and delivery identifiers. For the private recovery panel, configure the dashboard with the same `BARBER_WHATSAPP_PHONE_NUMBER_ID` as the single-shop service and enable its existing administrative authentication.
@@ -130,7 +136,7 @@ Keep connection strings out of Git. The integration tests require a disposable l
 Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_MIGRATION_DSN` set for that target, run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db
+.\.venv\Scripts\python.exe -m scripts.database.import_sqlite .\data\appointments-backup.db
 ```
 
 The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, transcripts and available WhatsApp queue records. Both SQLite import and PostgreSQL transfer preserve the saved business profile and revision from schema 7. Earlier schemas have no profile row, so retain the shop configuration files for initial startup. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
@@ -138,7 +144,7 @@ The importer opens the backup read-only and copies appointments, drafts, request
 Before switching the app to the new database, set `BARBER_POSTGRES_DSN` to the target runtime connection and compare the imported data with the same SQLite backup while both databases are idle:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db --verify
+.\.venv\Scripts\python.exe -m scripts.database.import_sqlite .\data\appointments-backup.db --verify
 ```
 
 The verifier reads both databases without making changes. It reports row counts and whether the contents match for each table. A mismatch returns exit code 1, even when both databases have the same number of rows. Run it before app startup can expire old transcripts or create new records.
@@ -150,7 +156,7 @@ The live import and verification tests run with `--postgres tests/postgres/test_
 Run the synthetic PostgreSQL-to-Supabase rehearsal from the project folder:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_rehearsal
+.\.venv\Scripts\python.exe -m scripts.database.postgres_rehearsal
 ```
 
 The source uses `BARBER_POSTGRES_DSN` from `data/postgres-local.env`. Start the local PostgreSQL container first. The destination uses `BARBER_SUPABASE_DEV_DSN` from `data/supabase-dev.env` and verifies its TLS certificate with `data/supabase-dev-ca.crt`. These are the same Git-ignored files used for the local cutover and the Supabase setup.
@@ -203,8 +209,8 @@ Tenant mode serves each configured business at its own `/t/<slug>/` URL. Each bu
 Run the migration and role setup with `BARBER_POSTGRES_MIGRATION_DSN` set for the local PostgreSQL administrator. Repeat for each tenant slug:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_migrations --tenant oficina-a
-.\.venv\Scripts\python.exe -m app.postgres_roles --tenant oficina-a
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations --tenant oficina-a
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles --tenant oficina-a
 ```
 
 For `oficina-a`, these commands create the `barber_tenant_oficina_a` schema and the `barber_tenant_oficina_a_app` login. Put that login's connection string in a Git-ignored `.env` setting such as `BARBER_TENANT_OFICINA_A_DSN`. Give each tenant a separate login and connection setting.

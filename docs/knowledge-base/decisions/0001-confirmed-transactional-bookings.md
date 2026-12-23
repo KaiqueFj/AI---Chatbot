@@ -20,4 +20,4 @@ A failed reschedule preserves the original appointment. Retrying the same keyed 
 
 ## Evidence
 
-[BookingStore](../../../app/booking.py) · [Conversation transaction](../../../app/conversation.py) · [Durable chat tests](../../../tests/test_durable_chat.py) · [Reschedule tests](../../../tests/test_reschedule.py)
+[BookingStore](../../../app/booking/store.py) · [Conversation transaction](../../../app/dialogue/conversation.py) · [Durable chat tests](../../../tests/test_durable_chat.py) · [Reschedule tests](../../../tests/test_reschedule.py)

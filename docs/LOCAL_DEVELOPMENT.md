@@ -79,7 +79,7 @@ Run this from the repository root in PowerShell.
 {"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
 {"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
 {"sender":"cliente-b","message_id":"msg-2","text":"Voces abrem no sabado?"}
-'@ | .\.venv\Scripts\python.exe -m app.whatsapp_simulator
+'@ | .\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator
 ```
 
 Expect two JSON replies. The duplicate second line produces no reply. A reused ID with different text from the same sender stops the run with an error. Use `--input path.jsonl` to read a UTF-8 fixture. To exercise local AI, start Ollama and add `--mode ollama`. A provider error fails the run.
@@ -92,7 +92,7 @@ Use the same simulator with the gym’s catalog and opening hours. This demo run
 
 ```powershell
 $gym = 'examples/martial_arts_gym'
-.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$gym/catalog.json" --schedule "$gym/schedule.json" --input "$gym/messages.jsonl" | ForEach-Object {
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator --catalog "$gym/catalog.json" --schedule "$gym/schedule.json" --input "$gym/messages.jsonl" | ForEach-Object {
     ($_ | ConvertFrom-Json).reply
 }
 ```
@@ -105,7 +105,7 @@ The example uses short Brazilian Portuguese replies, a shop-specific greeting, a
 
 ```powershell
 $profile = 'examples/barbershop_voice'
-.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$profile/catalog.json" --input "$profile/messages.jsonl" | ForEach-Object {
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator --catalog "$profile/catalog.json" --input "$profile/messages.jsonl" | ForEach-Object {
     ($_ | ConvertFrom-Json).reply
 }
 ```
@@ -129,7 +129,7 @@ Before a real pilot, edit a private copy of the [voice catalog](../examples/barb
 Run the local inbound adapter with fictional Meta-format data and a scratch database.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.whatsapp_webhook_rehearsal
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_webhook_rehearsal
 ```
 
 Expect the subscription challenge and a booking proposal, then a mocked Meta rate limit with one saved appointment. The duplicate inbound confirmation produces zero new replies. After recreating the worker, the mock accepts the queued confirmation and the queue is empty. The rehearsal uses scratch SQLite, demo mode, and an in-process HTTP mock.

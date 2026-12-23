@@ -49,7 +49,7 @@ The operator accepted stabilization and reported successful manual handset reval
 
 ## Maintainability and runtime context
 
-Pure temporal rules moved to `app/temporal.py`. The agent retains the São Paulo clock boundary through `now()` and passes the date to the parser. Legacy classification remains available to its application fallback and local benchmark consumers. Named price shortcuts require a complete price question for an exact catalog label or alias. Contextual prices and compound requests continue through the planner and existing safety checks. The SDK boundary still allowlists draft fields once before serialization.
+Pure temporal rules moved to `app/booking/temporal.py`. The agent retains the São Paulo clock boundary through `now()` and passes the date to the parser. Legacy classification remains available to its application fallback and local benchmark consumers. Named price shortcuts require a complete price question for an exact catalog label or alias. Contextual prices and compound requests continue through the planner and existing safety checks. The SDK boundary still allowlists draft fields once before serialization.
 
 The before and after captures used the configured salon catalog and schedule, December 8 in São Paulo, `qwen2.5:3b` request options, the same afternoon request, empty history and draft, and a stubbed SDK. The figures below are additive serialized UTF-8 budget units. Escaping explains the difference from the standalone message byte counts.
 

@@ -4,7 +4,7 @@
 
 December 18, 2026 - `refactor/repository-cleanup` - Windows - baseline `a10022a`
 
-The source tree grew from 151 to 156 files and 26 to 28 directories, counting parent directories below the root and excluding generated or private files. The [provider](../../../app/ai_provider.py) consolidates the classifier and planner transport. The shared agent retains routing and confirmation. Moved 11 WhatsApp and six PostgreSQL modules under their respective test directories. Shared fixtures replace cross-test imports. No test or migration was dropped.
+The source tree grew from 151 to 156 files and 26 to 28 directories, counting parent directories below the root and excluding generated or private files. The [provider](../../../app/ai/provider.py) consolidates the classifier and planner transport. The shared agent retains routing and confirmation. Moved 11 WhatsApp and six PostgreSQL modules under their respective test directories. Shared fixtures replace cross-test imports. No test or migration was dropped.
 
 The launcher still consumes workstream briefs and handoffs. Benchmarks still exercise the legacy classifier. Retain both. At that checkpoint FastAPI still served the dashboard. The follow-up recovered the [Next.js project](../../../frontend/README.md) from `8940927`. See [migration notes](../../knowledge-base/next-dashboard.md).
 

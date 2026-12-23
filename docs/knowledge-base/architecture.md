@@ -1,10 +1,29 @@
 ---
 status: current
 category: architecture
-last_updated: 2026-12-18
+last_updated: 2026-12-22
 ---
 
 # System architecture
+
+## Python packages
+
+Start the dashboard API with `uvicorn app.main:app` and the WhatsApp service with `python -m app.whatsapp_runtime` from the repository root. Follow the [local launch instructions](../LOCAL_DEVELOPMENT.md) for ports and configuration.
+
+| Package | Responsibility |
+| --- | --- |
+| `app.api`, `app.auth` | HTTP routes, schemas, authentication and tenant selection |
+| `app.whatsapp` | Signed webhooks, media, inbox, delivery and recovery |
+| `app.dialogue`, `app.ai` | Conversation state, interpretation, replies, provider calls and turn plans coordinated by `app.agent` |
+| `app.business`, `app.booking` | Profiles, catalog, schedules, time parsing and appointment rules |
+| `app.persistence` | Database connections and migrations |
+| `app.observability` | Metrics, structured logging, application events and HTTP middleware |
+
+Run utilities as modules from the repository root. [Simulations](../../scripts/simulations/) use `scripts.simulations`. [Database tools](../../scripts/database/) use `scripts.database`. The PostgreSQL migration command is `python -m app.persistence.postgres_migrations`. See [database configuration](../CONFIGURATION.md) before running it.
+
+## Runtime boundaries
+
+Single-shop dashboard and WhatsApp processes share the optional [saved PostgreSQL profile selection](../CONFIGURATION.md#single-shop-saved-profile-2026-12-21). Selection happens at startup and scopes the entire store. Manifest tenants retain their own DSNs and schemas.
 
 The local system is a modular monolith with two Python entry points and one Next.js web client. [Next.js](../../frontend/README.md) owns presentation and calls a same-origin [allowlisted proxy](dashboard-api.md). FastAPI owns authentication, AI orchestration, booking rules and PostgreSQL access. The [migration checklist](next-dashboard.md) describes the tenant routes and rollout checks. The browser API and single-shop WhatsApp service share the conversation and booking modules. The WhatsApp process has its own loopback listener and background workers. Both processes use the same shop configuration and database for a single-shop rehearsal.
 
@@ -17,6 +36,7 @@ flowchart LR
     Web --> Conversation["Conversation and session state"]
     Worker --> Conversation
     Conversation --> Agent["Conversation agent"]
+    Agent --> Replies["Business replies and confirmation prompts (app/dialogue/replies.py)"]
     Agent --> Provider["Demo or configured AI provider"]
     Agent --> Facts["Validated catalog and schedule"]
     Conversation --> Booking["BookingStore"]
@@ -32,11 +52,12 @@ flowchart LR
 
 | Boundary | Responsibility and implementation |
 | --- | --- |
-| Browser | Resolve session or authenticated user, enforce access, expose chat and dashboard APIs. [Browser entry point](../../app/main.py) · [Local API guide](../LOCAL_DEVELOPMENT.md) |
-| WhatsApp | Validate signed events, scope sender identity to the shop, accept text into the inbox, and apply delivery status callbacks. The launcher uses one shop and one explicitly selected database. [Runtime](../../app/whatsapp_runtime.py) · [Webhook adapter](../../app/whatsapp_webhook.py) |
-| Conversation | Serialize same-session turns within the process, check keyed request receipts, and persist drafts and replies. WhatsApp supplies claim, confirmation, and delivery hooks. [Conversation store](../../app/conversation.py) |
-| Interpretation | The [agent](../../app/agent.py) handles dialogue, proposal binding and confirmations. [Temporal parsing](../../app/temporal.py) interprets dates and times. The [provider](../../app/ai_provider.py) bounds history, calls the SDK and validates responses. [TurnPlan](../../app/turn_plan.py) defines the schema and [business tools](../../app/business_tools.py) resolve allowed actions. |
-| Domain and data | Apply availability, ownership, and booking rules through BookingStore. Tenant-mounted browser rehearsals use separate PostgreSQL schemas and runtime roles. [Booking store](../../app/booking.py) · [Database and access configuration](../CONFIGURATION.md) |
+| Browser | The [application factory](../../app/main.py) wires services and mounts tenants. [Routes](../../app/api/routes.py) enforce access and resolve sessions or authenticated users. [Request models](../../app/api/schemas.py) validate input. [Local API guide](../LOCAL_DEVELOPMENT.md) |
+| WhatsApp | Validate signed events, scope sender identity to the shop, accept text into the inbox, and apply delivery status callbacks. The launcher uses one shop and one explicitly selected database. [Runtime](../../app/whatsapp_runtime.py) · [Webhook adapter](../../app/whatsapp/webhook.py) |
+| Conversation | Serialize same-session turns within the process, check keyed request receipts, and persist drafts and replies. WhatsApp supplies claim, confirmation, and delivery hooks. [Conversation store](../../app/dialogue/conversation.py) |
+| Interpretation | The [agent](../../app/agent.py) supplies the [interpreter](../../app/dialogue/intents.py) with catalog, schedule, date and provider callbacks. [Message parsing](../../app/dialogue/parsing.py) uses [temporal parsing](../../app/booking/temporal.py) for dates and times. The [provider](../../app/ai/provider.py) bounds history, calls the SDK and validates responses. [TurnPlan](../../app/ai/turn_plan.py) defines the schema and [business tools](../../app/business/tools.py) resolve allowed actions. |
+| Appointment decisions | The agent manages draft state and proposal binding. [Appointment handlers](../../app/dialogue/appointments.py) prepare bookings, rescheduling and cancellations and apply explicit confirmations within the caller's transaction. [Slot helpers](../../app/dialogue/slots.py) validate earlier choices and capture appointment snapshots. |
+| Domain and data | Apply availability, ownership, and booking rules through BookingStore. Tenant-mounted browser rehearsals use separate PostgreSQL schemas and runtime roles. [Booking store](../../app/booking/store.py) · [Database and access configuration](../CONFIGURATION.md) |
 | Telemetry | Emit structured events and process-local metrics for API, inference, conversation, booking, and WhatsApp outcomes. [Observability guide](../OBSERVABILITY.md) |
 
 ## Durable WhatsApp turn

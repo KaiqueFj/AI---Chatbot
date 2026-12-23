@@ -26,22 +26,23 @@ Today the database saves the service, professional, appointment date and time, q
 
 ## Run locally
 
-Use Python 3.11 or newer. The demo requires SQLite 3.35 or newer. Run these commands from a fresh checkout in Windows PowerShell.
+Use Python 3.11 or newer, Node.js 24 and npm 11. The demo requires SQLite 3.35 or newer. Run this setup once from the repository root in Windows PowerShell.
 
 ```powershell
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+npm ci
+npm --prefix frontend ci
 ```
 
-In another PowerShell terminal with Node.js 24 and npm 11, start the [Next.js frontend](frontend/README.md).
+Start FastAPI and the [Next.js frontend](frontend/README.md) together from the repository root.
 
 ```powershell
-Set-Location frontend
-npm ci
 npm run dev
 ```
+
+For separate terminals, run `npm run backend` in one and `npm run frontend` in the other, both from the repository root. Press Ctrl+C to stop. Inside `frontend/`, `npm run dev` still starts only Next.js.
 
 Open [the local chat and agenda](http://127.0.0.1:3000/) and ask `Quais são os preços?`. Use [PostgreSQL for the shared deployment](docs/CONFIGURATION.md#private-web-deployment). The default demo uses SQLite and runs without API credentials after setup. Use [Ollama mode](docs/LOCAL_DEVELOPMENT.md#modes) to test local AI interpretation. FastAPI uses the same booking engine and database for the browser and WhatsApp channels.
 
@@ -49,7 +50,7 @@ Run the offline tests with `.\.venv\Scripts\python.exe -m pytest -q -p no:cachep
 
 ## Repository map
 
-- [Next.js and TypeScript](frontend/) serve chat and administration through the [FastAPI backend](app/main.py). See the [tenant routing and migration checklist](docs/knowledge-base/next-dashboard.md). The [WhatsApp service](app/whatsapp_runtime.py) runs separately. Both use the same [conversation store](app/conversation.py) and [booking rules](app/booking.py).
+- [Next.js and TypeScript](frontend/) serve chat and administration through the [FastAPI backend](app/main.py). See the [tenant routing and migration checklist](docs/knowledge-base/next-dashboard.md). The [WhatsApp service](app/whatsapp_runtime.py) runs separately. Both use the same [conversation store](app/dialogue/conversation.py) and [booking rules](app/booking/store.py).
 - [Examples](examples/) hold business profiles. [Scripts](scripts/) contain benchmarks and the development workspace launcher.
 - [Tests](tests/) cover the shared engine and browser, with dedicated WhatsApp and PostgreSQL suites. See the [test guide](docs/knowledge-base/testing.md) for coverage and the [architecture guide](docs/knowledge-base/architecture.md) for module responsibilities.
 
