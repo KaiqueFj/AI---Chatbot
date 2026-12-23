@@ -15,7 +15,7 @@ from app.tenants import load_tenants
 
 
 PROFILE = Path('examples/barbershop_profile')
-CATALOG = Path(__file__).with_name('fixtures') / 'barbershop_catalog.json'
+CATALOG = Path(__file__).parents[1] / 'fixtures' / 'barbershop_catalog.json'
 SENDER = 'synthetic-profile-customer'
 
 
