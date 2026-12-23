@@ -82,7 +82,7 @@ def check_tenant_roles(tenants: list[Tenant]) -> None:
     try:
         import psycopg
     except ImportError:
-        raise RuntimeError('Install requirements-postgres.txt to use tenant mode.') from None
+        raise RuntimeError('Install requirements.txt to use tenant mode.') from None
 
     from app.persistence.postgres_migrations import check_schema
 

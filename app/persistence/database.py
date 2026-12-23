@@ -71,7 +71,7 @@ class PostgresDatabase:
         try:
             import psycopg
         except ImportError:
-            raise RuntimeError('Install requirements-postgres.txt to use PostgreSQL.') from None
+            raise RuntimeError('Install requirements.txt to use PostgreSQL.') from None
         from app.persistence.postgres_migrations import check_schema
 
         try:

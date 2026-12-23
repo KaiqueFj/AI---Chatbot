@@ -90,7 +90,7 @@ def local_voice_transcriber(model_path: Path) -> Callable[[bytes], str]:
         import numpy as np
         from faster_whisper import WhisperModel
     except ImportError:
-        raise ValueError('Install requirements-whatsapp-audio.txt to enable voice notes.') from None
+        raise ValueError('Install requirements.txt to enable voice notes.') from None
 
     model = WhisperModel(str(model_path.resolve()), device='cpu', compute_type='int8', cpu_threads=2,
                          local_files_only=True)

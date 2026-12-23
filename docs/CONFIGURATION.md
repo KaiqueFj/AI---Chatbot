@@ -105,7 +105,7 @@ The local app applies versioned SQLite migrations on startup. The baseline adopt
 SQLite is the default. To run against a disposable PostgreSQL 17 database, start the test service from PowerShell. If you already have a disposable local PostgreSQL container, use its connection string and skip the Compose command.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-postgres.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:BARBER_POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
 docker compose -f compose.postgres-test.yml up -d --wait
 $env:BARBER_POSTGRES_MIGRATION_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
