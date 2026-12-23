@@ -1,7 +1,7 @@
 ---
 status: current
 category: architecture
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # System architecture
@@ -81,7 +81,7 @@ sequenceDiagram
     Webhook->>Store: Correlate and update delivery state
 ```
 
-Appointment writes require explicit confirmation, with WhatsApp confirmation tied to the current proposal. Replay and transaction guarantees are described in the [booking integrity ADR](decisions/0001-confirmed-transactional-bookings.md) and the [WhatsApp runtime ADR](decisions/0002-isolated-whatsapp-runtime.md).
+Appointment writes require explicit confirmation, with WhatsApp confirmation tied to the current proposal. Replay and transaction guarantees are described in the [booking integrity ADR](architecture.md#adr-0001) and the [WhatsApp runtime ADR](architecture.md#adr-0002).
 
 The WhatsApp outbox stores a random button ID with each eligible proposal so retries send the same button. The signed button callback is scoped to the configured shop and sender. In the appointment transaction, the inbox checks that the button ID belongs to the reply bound to the current draft. A stale tap leaves the current draft intact. The inbound Meta message ID deduplicates webhook retries. SQLite import and PostgreSQL transfer preserve button IDs from schema version 5 onward.
 
@@ -91,4 +91,68 @@ The voice-note inbox stores the signed event's media ID, then the worker request
 
 ## Turn planning
 
-TurnPlan uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. The WhatsApp renderer uses conversational sentences for individual prices, duration, weekday hours, and staff. Exact confirmations and protocol handling use application rules. [TurnPlan ADR](decisions/0003-bounded-turn-planning.md) · [Pilot blockers](pilot-blockers.md)
+TurnPlan uses a bounded, validated plan for ordinary AI-backed turns. The application grounds facts from the configured catalog and schedule, resolves plan actions through allowlisted operations, and composes responses deterministically. The WhatsApp renderer uses conversational sentences for individual prices, duration, weekday hours, and staff. Exact confirmations and protocol handling use application rules. [TurnPlan ADR](architecture.md#adr-0003) · [Pilot blockers](pilot-blockers.md)
+
+## Architecture decision records
+
+### ADR 0001
+
+**Confirmed transactional bookings** (accepted, 2026-12-23)
+
+**Context**
+
+Chat turns can be ambiguous, retried, or concurrent. Availability may change after an offer.
+
+**Decision**
+
+Require explicit confirmation before booking, rescheduling, or cancellation. Apply writes with BookingStore after checking ownership and current availability. Persist the appointment change, draft update, and keyed request receipt in the same transaction.
+
+**Consequences**
+
+A failed reschedule preserves the original appointment. Retrying the same keyed request can replay the original reply after restart. Professional and customer conflicts are checked again at commit, so a proposed slot may become unavailable.
+
+**Evidence**
+
+[BookingStore](../../app/booking/store.py) · [Conversation transaction](../../app/dialogue/conversation.py) · [Durable chat tests](../../tests/conversation/test_durable_chat.py) · [Reschedule tests](../../tests/booking/test_reschedule.py)
+
+### ADR 0002
+
+**Isolated WhatsApp runtime** (accepted, 2026-12-07)
+
+**Context**
+
+The WhatsApp callback needs a narrow ingress surface and timely acknowledgment, while inference and reply delivery can take longer or fail.
+
+**Decision**
+
+Run the single-shop webhook and workers in a separate loopback process. Keep the dashboard private. Acknowledge inbound text after durable inbox acceptance, then process it in order per conversation. Commit inbox completion and the pending reply alongside the conversation and booking changes. Dispatch replies from the outbox.
+
+**Consequences**
+
+The private dashboard and WhatsApp service must share the intended shop configuration and database. Retry and recovery depend on persisted queue state. Live use requires a separately verified HTTPS ingress and operator rehearsal.
+
+**Evidence**
+
+[WhatsApp launcher](../../app/whatsapp_runtime.py) · [HTTP service and workers](../../app/whatsapp/http.py) · [Signed ingress and delivery tests](../../tests/whatsapp/test_whatsapp_http.py) · [Operations](runbooks.md)
+
+### ADR 0003
+
+**Bounded turn planning** (in-progress, 2026-12-07)
+
+**Context**
+
+A single-intent classifier can miss part of a mixed request, such as a price question followed by an opening-hours question.
+
+**Decision**
+
+Interpret ordinary AI-backed turns as a validated TurnPlan with up to four actions and at most one stateful action. Resolve actions through an application allowlist. Keep identity, authorization, confirmation, writes, and response composition in application code. Recheck the draft before applying a plan prepared during inference.
+
+Expose only each action's allowable arguments in the provider schema. A correction is a partial update whose omitted fields preserve the current draft. Dates and time preferences that affect a booking come from the current customer's explicit terms or from an existing validated draft. When the application cannot resolve a correction, it clears the affected draft and its confirmation before asking again. Appointment lookup requires an affirmative request in the current turn.
+
+**Consequences**
+
+Ordinary catalog and opening-hours questions in Ollama mode now exercise the planner. Earlier bypass timing samples describe the former routing. Invalid or ambiguous plans can request clarification. Evaluation of grounded response composition is a future roadmap item.
+
+**Evidence and status**
+
+Implemented and verified through scripted replay and the scoped hosted ten-slot sequence. The application continues to compose responses deterministically. Grounded response composition and pilot release have separate acceptance criteria. [Plan schema](../../app/ai/turn_plan.py) · [Business tool resolver](../../app/business/tools.py) · [Evaluation evidence](ai-evaluation.md#hosted-ten-slot-revalidation)
