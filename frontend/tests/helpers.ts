@@ -6,6 +6,9 @@ export const fixtureToken = "dashboard_acceptance_fictional_token_2026";
 export const demoSession = "6dcaf51a-dc06-409e-b515-b087d3292df7";
 export const listen = { backend: "http://127.0.0.1:8765", dashboard: "http://127.0.0.1:3100" };
 
+export const auth = { Authorization: "Bearer " + fixtureToken };
+export const proxy = listen.dashboard + "/api/dashboard";
+
 export async function unlock(page: Page) {
   await page.goto(listen.dashboard);
   await page.getByLabel("Token de acesso").fill(fixtureToken);

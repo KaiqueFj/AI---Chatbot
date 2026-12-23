@@ -15,9 +15,9 @@ TOKEN = 'dashboard_acceptance_fictional_token_2026'
 
 
 def seed(path: str) -> None:
-    from app.booking import BookingStore, now
-    from app.handoff import HandoffStore
-    from app.whatsapp_outbox import HELD_READY_AT
+    from app.booking.store import BookingStore, now
+    from app.dialogue.handoff import HandoffStore
+    from app.whatsapp.outbox import HELD_READY_AT
 
     today = now().date()
     monday = today - timedelta(days=today.weekday())
@@ -34,9 +34,9 @@ def seed(path: str) -> None:
             '''INSERT INTO appointments(customer_id, service, professional, start_at, end_at, price, status)
                VALUES (?, ?, ?, ?, ?, ?, ?)''',
             [
-                appointment(today, 10, 60, 'corte_feminino', 'Ana', 95, 'confirmed'),
-                appointment(today, 13, 30, 'franja', 'Rui', 35, 'cancelled'),
-                appointment(monday + timedelta(days=(today.weekday() + 2) % 7), 15, 30, 'franja', 'Rui', 35, 'confirmed'),
+                appointment(today, 10, 60, 'corte_feminino', 'Camila', 95, 'confirmed'),
+                appointment(today, 13, 30, 'franja', 'Bruna', 35, 'cancelled'),
+                appointment(monday + timedelta(days=(today.weekday() + 2) % 7), 15, 30, 'franja', 'Bruna', 35, 'confirmed'),
             ],
         )
         for index, (session, state, ready, failure) in enumerate([
