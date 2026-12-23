@@ -28,6 +28,9 @@ test("local API enforces backend authorization and the frontend origin and route
 test("agenda, themes, and database-backed overview at the reference viewport", async ({ page }, { project }) => {
   const issues: string[] = [];
   page.on("pageerror", (error) => issues.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("flushSync was called from inside a lifecycle method")) issues.push(message.text());
+  });
   await unlock(page);
   const shellWidth = await page.locator("body").evaluate((element) => element.scrollWidth);
   expect(shellWidth).toBeLessThanOrEqual(page.viewportSize()!.width);
@@ -44,8 +47,11 @@ test("agenda, themes, and database-backed overview at the reference viewport", a
   const week = await title.textContent();
   await page.getByRole("button", { name: "Próximo período" }).click();
   await expect(title).not.toHaveText(week!);
+  await expect(page.locator(".calendar-date[aria-pressed=true]")).toBeVisible();
+  await expect(today).toHaveCount(0);
   await page.getByRole("button", { name: "Período anterior" }).click();
   await expect(title).toHaveText(week!);
+  await expect(today).toBeVisible();
   await page.getByRole("button", { name: "Mês", exact: true }).click();
   await expect(page.locator(".calendar-date")).toHaveCount(await page.locator(".fc-daygrid-day").count());
   await expect(today).toBeVisible();

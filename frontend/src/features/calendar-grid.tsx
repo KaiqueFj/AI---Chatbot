@@ -18,7 +18,12 @@ export function CalendarGrid({ view, day, today, grouped, ready, services, onSel
   useEffect(() => {
     const instance = calendar.current?.getApi();
     if (instance && (day < dateKey(instance.view.currentStart) || day >= dateKey(instance.view.currentEnd))) {
-      instance.gotoDate(day);
+      // FullCalendar can call flushSync during navigation. Wait for React's commit to finish.
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled) instance.gotoDate(day);
+      });
+      return () => { cancelled = true; };
     }
   }, [day, view]);
 
