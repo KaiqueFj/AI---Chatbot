@@ -4,21 +4,7 @@ The Next.js App Router application is the private dashboard. FastAPI runs as a s
 
 ## Start locally on Windows
 
-Use Node.js 24 and npm 11 (verified with 24.13.1 and 11.10.1), and prepare the Python environment with the [local development guide](../docs/LOCAL_DEVELOPMENT.md). Run these commands in separate PowerShell terminals.
-
-From the repository root, start the private FastAPI process with the shop's existing local dashboard configuration.
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-From the repository root, start Next.js.
-
-```powershell
-Set-Location frontend
-npm ci
-npm run dev
-```
+Follow the [Windows setup](../README.md#run-locally) with Node.js 24 and npm 11. From the repository root, run `npm run dev` for both servers or use `npm run backend` and `npm run frontend` in separate PowerShell terminals. Inside `frontend/`, `npm run dev` starts only Next.js.
 
 Open [Next.js](http://127.0.0.1:3000/) and sign in with the backend's existing admin method. Both processes bind to loopback. The Next.js proxy targets `http://127.0.0.1:8000` by default. For another local port, copy `.env.example` to `.env.local` and set `ATENDEFLOW_BACKEND_URL` before starting Next.js. This variable is server-side. Keep backend credentials out of the frontend's environment. Keep the WhatsApp webhook and any public tunnel on their existing callback route and port.
 

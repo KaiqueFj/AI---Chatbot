@@ -17,6 +17,7 @@ data/
 
 # Local frontend build, dependency and browser test output
 /frontend/.next/
+/node_modules/
 /frontend/node_modules/
 /frontend/next-env.d.ts
 /frontend/*.tsbuildinfo
