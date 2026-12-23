@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import { capture, fixtureToken, navigate, unlock } from "./helpers";
+
+test("agenda, themes, and database-backed overview at the reference viewport", async ({ page }, { project }) => {
+  const issues: string[] = [];
+  page.on("pageerror", (error) => issues.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("flushSync was called from inside a lifecycle method")) issues.push(message.text());
+  });
+  await unlock(page);
+  const shellWidth = await page.locator("body").evaluate((element) => element.scrollWidth);
+  expect(shellWidth).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await capture(page, "next-" + project.name + "-agenda-light");
+  const theme = page.getByRole("button", { name: "Tema escuro" });
+  await theme.click();
+  await expect(theme).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await capture(page, "next-" + project.name + "-agenda-dark");
+  await theme.click();
+  const today = page.getByRole("button").and(page.locator('[aria-current="date"]'));
+  await expect(today).toHaveCount(1);
+  const title = page.locator(".calendar-heading h2");
+  const week = await title.textContent();
+  await page.getByRole("button", { name: "Próximo período" }).click();
+  await expect(title).not.toHaveText(week!);
+  await expect(page.locator(".calendar-date[aria-pressed=true]")).toBeVisible();
+  await expect(today).toHaveCount(0);
+  await page.getByRole("button", { name: "Período anterior" }).click();
+  await expect(title).toHaveText(week!);
+  await expect(today).toBeVisible();
+  await page.getByRole("button", { name: "Mês", exact: true }).click();
+  await expect(page.locator(".calendar-date")).toHaveCount(await page.locator(".fc-daygrid-day").count());
+  await expect(today).toBeVisible();
+  await page.getByRole("button", { name: "Dia", exact: true }).click();
+  await page.getByRole("button", { name: "Próximo período" }).click();
+  await page.getByRole("button", { name: "Hoje", exact: true }).click();
+  const daily = page.locator("#day-agenda");
+  await expect(daily.getByText("Corte feminino", { exact: true })).toBeVisible();
+  await expect(daily.getByText("Cancelado", { exact: true })).toBeVisible();
+  await page.getByLabel("Profissional", { exact: true }).selectOption("Camila");
+  await expect(daily.getByText("Cancelado", { exact: true })).toHaveCount(0);
+  const appointment = daily.getByRole("button", { name: /Corte feminino/ });
+  await appointment.focus();
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("dialog", { name: "Detalhes do agendamento" });
+  await expect(details).toContainText("11:00");
+  await expect(details).toContainText("Confirmado");
+  await page.keyboard.press("Escape");
+  await expect(details).toBeHidden();
+  await expect(appointment).toBeFocused();
+  await page.getByLabel("Profissional", { exact: true }).selectOption("");
+  await navigate(page, "Visão geral");
+  await expect(page.getByText("R$ 130,00", { exact: true })).toBeVisible();
+  await expect(page.locator(".stats strong")).toHaveText(["2", "1", /130,00/]);
+  await expect(page.getByRole("heading", { name: "Movimento da semana" })).toBeVisible();
+  const totals = page.locator(".chart-totals strong");
+  await expect(totals).toHaveCount(7);
+  expect((await totals.allTextContents()).map(Number).sort((a, b) => a - b)).toEqual([0, 0, 0, 0, 0, 1, 2]);
+  await expect(page.locator(".team-row")).toHaveCount(2);
+  await capture(page, "next-" + project.name + "-overview");
+  await page.getByRole("button", { name: /Abrir agenda/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Agenda" })).toBeVisible();
+  expect(issues).toEqual([]);
+});
+
+test("agenda handles loading, an error, and an empty retry", async ({ page }) => {
+  let continueRequest: () => void = () => {};
+  const firstResponse = new Promise<void>((resolve) => { continueRequest = resolve; });
+  let requests = 0;
+  await page.route("**/api/dashboard/appointments", async (route) => {
+    if (++requests === 1) {
+      await firstResponse;
+      await route.fulfill({ status: 503, json: { detail: "Indisponível" } });
+    } else await route.fulfill({ json: { appointments: [] } });
+  });
+  await page.goto("/");
+  await page.getByLabel("Token de acesso").fill(fixtureToken);
+  await page.getByRole("button", { name: "Desbloquear painel" }).click();
+  await expect(page.getByText("Carregando agenda…")).toBeVisible();
+  continueRequest();
+  await expect(page.getByText(/Não foi possível atualizar a agenda/)).toBeVisible();
+  await page.getByRole("button", { name: "Atualizar agenda" }).click();
+  await expect(page.getByText("Nenhum agendamento neste dia.")).toBeVisible();
+});

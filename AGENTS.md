@@ -5,9 +5,14 @@ AtendeFlow is a Brazilian Portuguese appointment receptionist with a private das
 ## Start and resume
 
 - Check Git status and branch first. Preserve local changes and stashes. Explicit user tasks take precedence over the backlog.
-- For a continuation, read [CURRENT_STATE.md](CURRENT_STATE.md) for the checkpoint and [ACTIVE_TASK.md](ACTIVE_TASK.md) for scope, limits, and acceptance. Resume that milestone or, if none is active, select the highest-priority actionable item in [ROADMAP.md](ROADMAP.md) and establish its contract. Use the [knowledge base index](docs/knowledge-base/index.md) to find specific evidence and procedures. Inspect code and Git before relying on older notes.
+- For a continuation, read [CURRENT_STATE.md](CURRENT_STATE.md) for the checkpoint. Resume that milestone or, if none is active, select the highest-priority actionable item in [ROADMAP.md](ROADMAP.md) and establish its contract. Use the [knowledge base index](docs/knowledge-base/index.md) to find specific evidence and procedures. Inspect code and Git before relying on older notes.
 - Implement the smallest justified change. Use a bounded plan for complex work and reproduce documented defects before changing behavior. Use one primary agent by default. Delegate bounded, independent work only when it materially helps and is authorized, with at most two specialists and no recursive delegation.
-- Use targeted searches and bounded output. Reuse evidence when its revision, scope, and environment still apply. Diagnose failures before retrying. Use moderate reasoning by default and keep progress updates concise. Codex usage and AtendeFlow provider spend are separate budgets. See the [workflow guide](docs/CODEX_WORKFLOW.md).
+- Use targeted searches and bounded output. Reuse evidence when its revision, scope, and environment still apply. Diagnose failures before retrying. Use moderate reasoning by default and keep progress updates concise. Codex usage and AtendeFlow provider spend are separate budgets. See the [launcher guide](docs/LOCAL_DEVELOPMENT.md#windows-terminal-workspace).
+
+## Workspace coordination
+
+- Use the [task registry](docs/workspace/TASKS.md) for dependencies and assignments. Read the selected [workstream](docs/workspace/WORKSTREAMS.md) and its [handoff](docs/workspace/HANDOFF.md) when continuing work. Treat historical checks as dated evidence. Keep the latest scope, verification and blockers in [current state](CURRENT_STATE.md).
+- For authorized parallel work, record separate checkouts and non-overlapping file scopes in the registry first. Keep provider costs separate from Codex usage. Record the model, usage, rate basis and approved cap for paid evaluations.
 
 ## Integrity and security
 

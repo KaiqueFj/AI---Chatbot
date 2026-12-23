@@ -1,0 +1,12 @@
+{
+  "name": "atendeflow",
+  "private": true,
+  "scripts": {
+    "backend": ".\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app --no-access-log",
+    "frontend": "npm --prefix frontend run dev",
+    "dev": "concurrently --kill-others --names api,web npm:backend npm:frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5"
+  }
+}

@@ -1,6 +1,18 @@
 # Local configuration
 
-Configure opening hours, services, storage, and access for Barber AI. See [local development](LOCAL_DEVELOPMENT.md) to start the app and run tests.
+## Single-shop saved profile (2026-12-21)
+
+Set `BARBER_POSTGRES_DSN` and `BARBER_POSTGRES_SCHEMA` in the shared root `.env` for the dashboard and WhatsApp. Use a restricted role for the intended shop, leave `DB_PATH` and `BARBER_TENANTS_PATH` unset, and select `barber` or an existing `barber_tenant_<slug>` schema (hyphens become underscores). An explicit schema requires an existing saved profile with a business name. Without this setting the default remains `barber` with file or demo fallback.
+
+Verify the phone number belongs to that shop before restarting. The selected schema also scopes bookings, conversations, WhatsApp queues and replay records. Nothing is copied between schemas. Check outstanding deliveries before switching. Restart both processes after a profile edit or schema change and verify the active revision in the dashboard.
+
+Configure opening hours, services, storage, and access for AtendeFlow. See [local development](LOCAL_DEVELOPMENT.md) to start the app and run tests.
+
+## Private web deployment
+
+Run FastAPI on loopback port 8000 with the intended migrated PostgreSQL database. Keep WhatsApp on its separate listener and configure both Python processes for the same single shop. SQLite is available for offline demos. In `frontend/` run `npm ci`, `npm run build`, then `npm run start` on the same host. Check FastAPI at `/api/health`, then verify login, agenda and chat at `http://127.0.0.1:3000/`. See [frontend setup](../frontend/README.md).
+
+Set server-only `ATENDEFLOW_BACKEND_URL` in the Next.js environment for a different HTTP loopback port. It defaults to `http://127.0.0.1:8000`. Use the same-origin [dashboard proxy](knowledge-base/dashboard-api.md). No cross-origin browser access to FastAPI is required. Keep both private ports out of the webhook tunnel. Public dashboard hosting and remote proxy targets are unsupported.
 
 ## Hosted TurnPlan provider
 
@@ -84,19 +96,21 @@ For recognized questions about holiday hours and cancellation fees, the assistan
 
 ## Database schema
 
-The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/migrations.py`.
+Before upgrading, stop the API and WhatsApp workers and back up the database. Version 7 initially leaves the profile table empty. Single-shop runtimes validate their configured files on startup and use the saved profile when present. Saving from the authenticated dashboard changes the database revision. Restart **both** Python processes together to activate it. Existing files remain required when configured. Use a matching database backup with the previous release for rollback. Keep production credentials out of frontend variables.
+
+The local app applies versioned SQLite migrations on startup. The baseline adopts existing unversioned MVP databases and creates any missing feature tables while preserving existing records. Migration statements and the version update commit together. Startup rejects schema versions newer than the application supports. Migration definitions are in `app/persistence/migrations.py`.
 
 ### Optional PostgreSQL backend
 
 SQLite is the default. To run against a disposable PostgreSQL 17 database, start the test service from PowerShell. If you already have a disposable local PostgreSQL container, use its connection string and skip the Compose command.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-postgres.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:BARBER_POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
 docker compose -f compose.postgres-test.yml up -d --wait
 $env:BARBER_POSTGRES_MIGRATION_DSN = "postgresql://barber_test:${env:BARBER_POSTGRES_PASSWORD}@127.0.0.1:55432/barber_test"
-.\.venv\Scripts\python.exe -m app.postgres_migrations
-.\.venv\Scripts\python.exe -m app.postgres_roles
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles
 ```
 
 Compose binds to loopback. Its database uses temporary storage and loses its contents when the container stops. If port 55432 is already in use, set `BARBER_POSTGRES_PORT` and use the same port in the connection string. The migration command creates or updates the dedicated `barber` schema. The role command prompts for a password and provisions the `barber_app` login, including access to its required tables and identity sequences. Run it once per database.
@@ -104,15 +118,15 @@ Compose binds to loopback. Its database uses temporary storage and loses its con
 Configure `BARBER_POSTGRES_DSN` in the Git-ignored `.env` with the `barber_app` login before starting Uvicorn. Keep the migration credential in a separate operator shell. PostgreSQL startup checks the schema version and stops if the schema is missing or incompatible. For an existing runtime login, apply the migration and refresh its grants from the operator shell before starting this release. The refresh keeps the existing password.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_migrations
-.\.venv\Scripts\python.exe -m app.postgres_roles --refresh-grants
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles --refresh-grants
 ```
 
-For a tenant schema, pass the same `--tenant <slug>` to both commands. Schema version 6 adds the durable pause marker to handoff tickets. Version 5 added the confirmation button ID to the WhatsApp outbox. Earlier queued replies keep their text payloads. Stop the WhatsApp service before migrating or transferring either queue, refresh the restricted runtime grants, and restart the service and dashboard on the same schema. Protect backups containing unresolved message content and delivery identifiers. For the private recovery panel, configure the dashboard with the same `BARBER_WHATSAPP_PHONE_NUMBER_ID` as the single-shop service and enable its existing administrative authentication.
+For a tenant schema, pass the same `--tenant <slug>` to both commands. Schema version 7 adds the singleton business profile and its revision. The runtime needs SELECT, INSERT and UPDATE on this table. Version 6 added the durable pause marker to handoff tickets. Version 5 added the confirmation button ID to the WhatsApp outbox. Earlier queued replies keep their text payloads. Stop the WhatsApp service before migrating or transferring either queue, refresh the restricted runtime grants, and restart the service and dashboard on the same schema. Protect backups containing unresolved message content and delivery identifiers. For the private recovery panel, configure the dashboard with the same `BARBER_WHATSAPP_PHONE_NUMBER_ID` as the single-shop service and enable its existing administrative authentication.
 
 ```powershell
 $env:BARBER_TEST_POSTGRES_DSN = $env:BARBER_POSTGRES_MIGRATION_DSN
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_postgres_migrations.py tests/test_postgres_app.py tests/test_postgres_runtime.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/postgres/test_postgres_migrations.py tests/postgres/test_postgres_app.py tests/postgres/test_postgres_runtime.py
 ```
 
 Keep connection strings out of Git. The integration tests require a disposable loopback database with a test administrator that can create roles and schemas. They create temporary schemas and restricted app logins. PostgreSQL keeps appointment times as São Paulo wall-clock values. A transaction-scoped lock serializes app writes while provider inference runs outside the transaction. Keep appointment writers behind the app so they follow its overlap checks. Switching backends starts with the data already in the selected database.
@@ -122,34 +136,34 @@ Keep connection strings out of Git. The integration tests require a disposable l
 Stop the app before taking a SQLite backup so the backup captures the intended cutover state. Use a PostgreSQL target whose `barber` schema has no application rows. With `BARBER_POSTGRES_MIGRATION_DSN` set for that target, run:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db
+.\.venv\Scripts\python.exe -m scripts.database.import_sqlite .\data\appointments-backup.db
 ```
 
-The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, and transcript rows. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
+The importer opens the backup read-only and copies appointments, drafts, request receipts, handoffs, transcripts and available WhatsApp queue records. Both SQLite import and PostgreSQL transfer preserve the saved business profile and revision from schema 7. Earlier schemas have no profile row, so retain the shop configuration files for initial startup. It verifies row counts and advances generated IDs before committing. A failed data import rolls back the copied rows and ID updates. The initialized schema may remain. Transcript expiry still applies on application startup. Keep the SQLite backup until you've checked the PostgreSQL results. A disposable Compose database is suitable for rehearsals and loses its data when stopped.
 
 Before switching the app to the new database, set `BARBER_POSTGRES_DSN` to the target runtime connection and compare the imported data with the same SQLite backup while both databases are idle:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.import_sqlite .\data\appointments-backup.db --verify
+.\.venv\Scripts\python.exe -m scripts.database.import_sqlite .\data\appointments-backup.db --verify
 ```
 
 The verifier reads both databases without making changes. It reports row counts and whether the contents match for each table. A mismatch returns exit code 1, even when both databases have the same number of rows. Run it before app startup can expire old transcripts or create new records.
 
-The live import and verification tests run with `--postgres tests/test_postgres_import.py`.
+The live import and verification tests run with `--postgres tests/postgres/test_postgres_import.py`.
 
 ### Rehearse PostgreSQL data transfer
 
 Run the synthetic PostgreSQL-to-Supabase rehearsal from the project folder:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_rehearsal
+.\.venv\Scripts\python.exe -m scripts.database.postgres_rehearsal
 ```
 
 The source uses `BARBER_POSTGRES_DSN` from `data/postgres-local.env`. Start the local PostgreSQL container first. The destination uses `BARBER_SUPABASE_DEV_DSN` from `data/supabase-dev.env` and verifies its TLS certificate with `data/supabase-dev-ca.crt`. These are the same Git-ignored files used for the local cutover and the Supabase setup.
 
 The command creates two temporary schemas, generates fresh synthetic data, compares the copied contents of the application tables, and checks that a copied request receipt can replay and a copied pending quote can be confirmed. It removes the temporary schemas when it finishes. The active local and hosted `barber` schemas stay outside the rehearsal. The output contains table counts and test statuses.
 
-Use `--local-only` to run the same rehearsal between two temporary schemas on the local server. Use `--source-config` to select a different Git-ignored loopback connection file. The live transfer tests run with `--postgres tests/test_postgres_transfer.py`.
+Use `--local-only` to run the same rehearsal between two temporary schemas on the local server. Use `--source-config` to select a different Git-ignored loopback connection file. The live transfer tests run with `--postgres tests/postgres/test_postgres_transfer.py`.
 
 ## Local admin access
 
@@ -195,8 +209,8 @@ Tenant mode serves each configured business at its own `/t/<slug>/` URL. Each bu
 Run the migration and role setup with `BARBER_POSTGRES_MIGRATION_DSN` set for the local PostgreSQL administrator. Repeat for each tenant slug:
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.postgres_migrations --tenant oficina-a
-.\.venv\Scripts\python.exe -m app.postgres_roles --tenant oficina-a
+.\.venv\Scripts\python.exe -m app.persistence.postgres_migrations --tenant oficina-a
+.\.venv\Scripts\python.exe -m scripts.database.postgres_roles --tenant oficina-a
 ```
 
 For `oficina-a`, these commands create the `barber_tenant_oficina_a` schema and the `barber_tenant_oficina_a_app` login. Put that login's connection string in a Git-ignored `.env` setting such as `BARBER_TENANT_OFICINA_A_DSN`. Give each tenant a separate login and connection setting.
@@ -218,9 +232,9 @@ Save a manifest such as `data/tenants.json`:
 }
 ```
 
-Set `BARBER_TENANTS_PATH=./data/tenants.json` alongside the existing Supabase Auth URL, publishable key, and mode. Use each business's real dev Auth UUID in its own list. Optional `schedule_path` and `catalog_path` entries resolve from the manifest directory and use the same JSON formats described above. Restart and open `http://127.0.0.1:8000/t/oficina-a/` or the corresponding URL for your tenant.
+Set `BARBER_TENANTS_PATH=./data/tenants.json` alongside the existing Supabase Auth URL, publishable key, and mode. Use each business's real dev Auth UUID in its own list. Optional `schedule_path` and `catalog_path` entries resolve from the manifest directory and use the same JSON formats described above. Restart and open `http://127.0.0.1:3000/t/oficina-a` or the corresponding URL for your tenant.
 
-Tenant mode serves application API routes only beneath configured tenant mounts. The existing single-business database stays available through the normal root app when you run without a tenant manifest. The browser keeps separate chat session IDs for different mounts. Keep this setup on loopback and use synthetic records.
+Keep `ATENDEFLOW_BACKEND_URL` at the FastAPI origin without a path. Next.js forwards the validated tenant prefix to FastAPI. Tenant profile configuration remains file-based. Tenant mode serves application API routes only beneath configured tenant mounts. The existing single-business database stays available through the normal root app when you run without a tenant manifest. The browser keeps separate chat session IDs for different mounts. Keep this setup on loopback and use synthetic records.
 
 ### Invite-only customer access
 

@@ -12,13 +12,13 @@ import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI
 
-from .business_runtime import ROOT, create_conversations, load_business_profile
-from .conversation import ConversationStore
-from .whatsapp_audio import MetaVoiceTranscriber, local_voice_transcriber
-from .whatsapp_http import create_whatsapp_http_app
-from .whatsapp_outbox import Delivery
-from .whatsapp_sender import MetaWhatsAppSender
-from .whatsapp_webhook import WhatsAppWebhook
+from app.business.runtime import ROOT, create_conversations, load_business_profile
+from app.dialogue.conversation import ConversationStore
+from app.whatsapp.audio import MetaVoiceTranscriber, local_voice_transcriber
+from app.whatsapp.http import create_whatsapp_http_app
+from app.whatsapp.outbox import Delivery
+from app.whatsapp.sender import MetaWhatsAppSender
+from app.whatsapp.webhook import WhatsAppWebhook
 
 
 @dataclass(frozen=True)
@@ -91,7 +91,7 @@ def create_app(*, transport: httpx.BaseTransport | None = None) -> FastAPI:
     if bool(os.getenv('DB_PATH')) == bool(os.getenv('BARBER_POSTGRES_DSN')):
         raise ValueError('Set exactly one of DB_PATH or BARBER_POSTGRES_DSN for the WhatsApp service.')
     schedule, catalog = load_business_profile()
-    conversations = create_conversations(schedule=schedule, catalog=catalog, whatsapp_format=True)
+    conversations = create_conversations(schedule=schedule, catalog=catalog, whatsapp_format=True, use_saved_profile=True)
     return create_whatsapp_service(settings, conversations, transport=transport)
 
 

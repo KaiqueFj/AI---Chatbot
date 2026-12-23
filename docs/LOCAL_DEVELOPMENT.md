@@ -1,19 +1,12 @@
 # Local development
 
-Run Barber AI on loopback, try the demo, and run the test suites. See [configuration](CONFIGURATION.md) for the business catalog, database, and sign-in settings.
+Run AtendeFlow on loopback, try the demo, and run the test suites. See [configuration](CONFIGURATION.md) for the business catalog, database, and sign-in settings.
 
 ## Run on Windows (PowerShell)
 
-Requires Python 3.11+, SQLite 3.35+ when using SQLite, and pip. Open the extracted project folder in your terminal.
+Follow the [Windows quick start](../README.md#run-locally) for prerequisites, environment setup and the loopback launch command.
 
-```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
-```
-
-Open http://127.0.0.1:8000 (chat and agenda) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
+Open http://127.0.0.1:3000 (Next.js chat and agenda, [frontend setup and tests](../frontend/README.md)) or http://127.0.0.1:8000/docs (Swagger). Stop with Ctrl+C. No PowerShell execution policy change needed.
 
 ## Modes
 
@@ -75,6 +68,20 @@ These standalone phrases are handled locally.
 
 The application reads appointment history for the current browser session or verified account from the configured store.
 
+## Business examples
+
+Use UTF-8 for all files. Set `BUSINESS_CATALOG_PATH` to a catalog and, when supplied, `BUSINESS_SCHEDULE_PATH` to the schedule in the same directory.
+
+| Directory | Purpose | Files |
+| --- | --- | --- |
+| barbershop_profile | Profile editor and booking rehearsal | [Catalog](../examples/barbershop_profile/catalog.json), [schedule](../examples/barbershop_profile/schedule.json), [policy review checklist](../examples/barbershop_profile/policies_to_review.json) |
+| barbershop_voice | Conversation rehearsal with the default schedule | [Catalog](../examples/barbershop_voice/catalog.json), [messages](../examples/barbershop_voice/messages.jsonl) |
+| martial_arts_gym | Exercise another business type | [Catalog](../examples/martial_arts_gym/catalog.json), [schedule](../examples/martial_arts_gym/schedule.json), [messages](../examples/martial_arts_gym/messages.jsonl) |
+
+The checklist records questions for an operator. Only confirmed policies belong in a deployed catalog. Keep the [test catalog](../tests/fixtures/barbershop_catalog.json) independent so example edits do not change test expectations.
+
+Each simulator line contains one fictional event with `sender`, `message_id` and `text`. Reuse an ID for the same sender only to replay identical text.
+
 ## Simulate WhatsApp messages locally
 
 The simulator runs the same conversation engine as the web chat. The default catalog is a fictional barbershop. It uses a temporary SQLite database per run and uses demo mode by default. Each fictional sender has a separate conversation and appointment scope.
@@ -86,7 +93,7 @@ Run this from the repository root in PowerShell.
 {"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
 {"sender":"cliente-a","message_id":"msg-1","text":"Quais sao os precos?"}
 {"sender":"cliente-b","message_id":"msg-2","text":"Voces abrem no sabado?"}
-'@ | .\.venv\Scripts\python.exe -m app.whatsapp_simulator
+'@ | .\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator
 ```
 
 Expect two JSON replies. The duplicate second line produces no reply. A reused ID with different text from the same sender stops the run with an error. Use `--input path.jsonl` to read a UTF-8 fixture. To exercise local AI, start Ollama and add `--mode ollama`. A provider error fails the run.
@@ -99,7 +106,7 @@ Use the same simulator with the gym’s catalog and opening hours. This demo run
 
 ```powershell
 $gym = 'examples/martial_arts_gym'
-.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$gym/catalog.json" --schedule "$gym/schedule.json" --input "$gym/messages.jsonl" | ForEach-Object {
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator --catalog "$gym/catalog.json" --schedule "$gym/schedule.json" --input "$gym/messages.jsonl" | ForEach-Object {
     ($_ | ConvertFrom-Json).reply
 }
 ```
@@ -112,7 +119,7 @@ The example uses short Brazilian Portuguese replies, a shop-specific greeting, a
 
 ```powershell
 $profile = 'examples/barbershop_voice'
-.\.venv\Scripts\python.exe -m app.whatsapp_simulator --catalog "$profile/catalog.json" --input "$profile/messages.jsonl" | ForEach-Object {
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_simulator --catalog "$profile/catalog.json" --input "$profile/messages.jsonl" | ForEach-Object {
     ($_ | ConvertFrom-Json).reply
 }
 ```
@@ -124,7 +131,7 @@ You should see the shop greeting, only the requested haircut price, a direct ans
 Run the configured voice through booking, a day correction, rescheduling, and cancellation. The transcript uses fictional customers, a fixed São Paulo date, and a temporary database. The test checks the saved record before and after each confirmation.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/test_pilot_rehearsal.py -k demo
+.\.venv\Scripts\python.exe -X utf8 -m pytest -q -s -p no:cacheprovider tests/integration/test_pilot_rehearsal.py -k demo
 ```
 
 With Ollama running and `qwen2.5:3b` available, replace `-k demo` with `--live-ollama -k ollama` to repeat the flow through local inference. The test traces the provider calls.
@@ -136,7 +143,7 @@ Before a real pilot, edit a private copy of the [voice catalog](../examples/barb
 Run the local inbound adapter with fictional Meta-format data and a scratch database.
 
 ```powershell
-.\.venv\Scripts\python.exe -m app.whatsapp_webhook_rehearsal
+.\.venv\Scripts\python.exe -m scripts.simulations.whatsapp_webhook_rehearsal
 ```
 
 Expect the subscription challenge and a booking proposal, then a mocked Meta rate limit with one saved appointment. The duplicate inbound confirmation produces zero new replies. After recreating the worker, the mock accepts the queued confirmation and the queue is empty. The rehearsal uses scratch SQLite, demo mode, and an in-process HTTP mock.
@@ -162,22 +169,22 @@ The local deadline for free-form replies is 24 hours from the triggering message
 Run the loopback HTTP rehearsal with a mocked Meta sender.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/test_whatsapp_http.py tests/test_whatsapp_runtime.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider tests/whatsapp/test_whatsapp_http.py tests/whatsapp/test_whatsapp_runtime.py
 ```
 
 These tests exercise the service factory with a mock Graph API transport and scratch SQLite. They verify acknowledgment while inference is blocked, a failed inbox write, outbound retry and holds, a booking visible in the private panel, and replay after restart. The webhook and worker use the same settings and lifecycle as the [WhatsApp launcher](#launch-the-whatsapp-service-for-a-meta-test).
 
-Run `tests/test_whatsapp_inbox.py` for concurrent deduplication, ordering, interrupted transactions, and retry recovery. With the [disposable loopback PostgreSQL test setup](CONFIGURATION.md#optional-postgresql-backend), run the PostgreSQL variants under the restricted runtime role. The lock-loss test terminates only the advisory-lock session in its own disposable schema.
+Run `tests/whatsapp/test_whatsapp_inbox.py` for concurrent deduplication, ordering, interrupted transactions, and retry recovery. With the [disposable loopback PostgreSQL test setup](CONFIGURATION.md#optional-postgresql-backend), run the PostgreSQL variants under the restricted runtime role. The lock-loss test terminates only the advisory-lock session in its own disposable schema.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/test_whatsapp_inbox.py tests/test_whatsapp_outbox.py tests/test_whatsapp_delivery_lifecycle.py tests/test_postgres_migrations.py tests/test_postgres_runtime.py tests/test_postgres_import.py tests/test_postgres_transfer.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --postgres tests/whatsapp/test_whatsapp_inbox.py tests/whatsapp/test_whatsapp_outbox.py tests/whatsapp/test_whatsapp_delivery_lifecycle.py tests/postgres/test_postgres_migrations.py tests/postgres/test_postgres_runtime.py tests/postgres/test_postgres_import.py tests/postgres/test_postgres_transfer.py
 ```
 
 These checks exercise real database transactions and mocked WhatsApp delivery. Use the separate test-phone procedure for live Meta ingress and device delivery.
 
 ### Review and recover WhatsApp messages
 
-Sign in to the private dashboard and open **Mensagens do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
+Sign in to the private dashboard and open **Administração** then **Fila do WhatsApp**. Use **Atualizar** to see pending inbound messages, blocked conversations, held outbound replies, and the bounded lists of inbound failures and outbound states. Held replies appear first. The panel shows internal queue IDs, timestamps in São Paulo time, failure categories, and attempt counts. It does not show recipients, text or Meta message IDs.
 
 After fixing a recoverable cause, choose **Reenfileirar** and confirm. The action keeps the original message and position and starts a fresh attempt budget. The running service picks it up without a pause. An action from a stale view returns a conflict. Refresh to see the current state.
 
@@ -186,7 +193,7 @@ After fixing a recoverable cause, choose **Reenfileirar** and confirm. The actio
 
 ### Launch the WhatsApp service for a Meta test
 
-Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 6 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
+Use a test number, a dedicated rehearsal database, and one WhatsApp service process. Configure the dashboard and service with the same `BUSINESS_CATALOG_PATH`, `BUSINESS_SCHEDULE_PATH`, `AI_MODE`, `BARBER_WHATSAPP_PHONE_NUMBER_ID`, and database. Set exactly one of `DB_PATH` or `BARBER_POSTGRES_DSN` explicitly. Use a stable absolute path or start both processes from the repository root. SQLite applies schema version 7 on startup. Keep SQLite on a local filesystem with write access to the database directory, and leave its `-inbox-*.lock` and `-wa-send-*.lock` files in place while the service runs. For PostgreSQL, apply schema version 6, refresh the restricted runtime grants, and use a direct or session-pooled connection for the worker's advisory locks. The WhatsApp launcher requires single-shop configuration. It loads the workspace `.env` and accepts environment variables injected by the process manager.
 
 | Setting | Value |
 | --- | --- |
@@ -216,10 +223,10 @@ A standalone `sim` requires a signed delivery or read timestamp strictly earlier
 
 ### WhatsApp voice notes
 
-To enable local Brazilian Portuguese transcription, install the optional dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
+To enable local Brazilian Portuguese transcription, install the project dependencies and download a multilingual CTranslate2 Whisper model once. Start the WhatsApp service from the same PowerShell session so it can read the model setting. [Faster Whisper setup](https://github.com/SYSTRAN/faster-whisper) · [Multilingual model files](https://huggingface.co/Systran/faster-whisper-base)
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-whatsapp-audio.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -c "from huggingface_hub import snapshot_download; snapshot_download('Systran/faster-whisper-base', local_dir='data/whisper-base', token=False)"
 $env:BARBER_WHATSAPP_WHISPER_MODEL_PATH = (Resolve-Path 'data/whisper-base').Path
 ```
@@ -261,24 +268,27 @@ Use PowerShell to run the offline suite.
 
 The suite uses synthetic customers and temporary SQLite databases, including the database initialized when FastAPI is imported. The Portuguese conversation tests exercise the HTTP API and provider-response validation with scripted model replies. They check the replies and persisted rows after corrections, ambiguous requests, malformed responses, and repeated confirmations.
 
-Use Node.js to run the standalone calendar checks.
+After installing the [frontend dependencies](../frontend/README.md), run the calendar regressions from the repository root.
 
 ```powershell
-node --test tests/test_calendar.mjs
+Set-Location frontend
+npm run build
+npm test -- calendar.spec.ts
+Set-Location ..
 ```
 
 To run the live conversation evaluation, start Ollama locally and make sure `qwen2.5:3b` is installed.
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/test_live_ollama.py
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider --live-ollama tests/ai/test_live_ollama.py
 ```
 
-The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
+The live tests use `http://127.0.0.1:11434/v1` and a fixed São Paulo calendar date. They trace provider calls and verify conversation replies and SQLite state after booking, cancellation, corrections, and follow-up requests. `tests/conversation/test_turn_plan.py` also compares structured planner actions with the legacy single-intent classifier using actual model inference. When explicitly enabled, a provider or model failure fails the test. Ordinary natural-language turns use one planning call; exact confirmations and protocol handling remain deterministic.
 
 Run the provider benchmark from the repository root. It uses fictional messages, a fixed São Paulo clock and disposable SQLite databases.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmark_turn_plan --mode ollama --model qwen2.5:3b
+.\.venv\Scripts\python.exe -X utf8 -m scripts.benchmarks.turn_plan --mode ollama --model qwen2.5:3b
 ```
 
 Use `--corpus-only` for the original 11 requests. To evaluate a configured OpenAI model, supply `--mode openai` and its model ID. The command emits one JSON line per request and a final summary. Model scores come from the raw validated actions. The application then replays those actions against seeded appointments, checks mutations and disclosures, and records the reply. Offline regression tests exercise confirmation and persistence with controlled provider outputs.
@@ -336,8 +346,6 @@ The local start command disables Uvicorn access logs so the structured applicati
 
 ## Local validation
 
-The audited Windows workspace is `C:\dev\coding\barber-ai-mvp`. The installed virtual environment used Python 3.14.5. `pip check` reported no broken requirements.
-
 With the SQLite backend selected, use a separate database file for manual conversations. The FastAPI module initializes the configured SQLite database at import time.
 
 ```powershell
@@ -359,3 +367,27 @@ For a weekday such as **sexta**, the assistant selects the next matching calenda
 The assistant uses heuristics for ambiguous language. Reminders and external handoff routing are planned in the [roadmap](../ROADMAP.md).
 
 The initial traced Ollama run used the former classifier flow and is retained as historical data, not a latency baseline for the planner. The bounded planner comparison was later exercised against local `qwen2.5:3b`; planner and legacy calls together took 81.61 seconds for the 11-case test corpus. This is total test duration, not per-call inference latency. Collect fresh per-call latency samples before using them for capacity planning.
+
+## Windows Terminal workspace
+
+From a standalone PowerShell prompt at the repository root, run the launcher with the installed Codex CLI and Windows Terminal on PATH.
+
+```powershell
+.\scripts\AtendeFlow.ps1 Open -Preview
+.\scripts\AtendeFlow.ps1 Open
+```
+
+Each open creates a dedicated window with six idle tabs for Project Control, WhatsApp Integration, Conversation Reliability, Testing and Quality, Security, and Deployment Readiness. Select a tab and run one of the commands it prints. These examples target the WhatsApp workstream from the primary checkout.
+
+```powershell
+.\scripts\AtendeFlow.ps1 Start -Workstream 01 -Effort low
+.\scripts\AtendeFlow.ps1 Resume -Workstream 01 -Session 'YOUR_SESSION_ID' -Effort medium
+# Optional model override using an ID supported by your account
+.\scripts\AtendeFlow.ps1 Start -Workstream 01 -Model 'YOUR_MODEL_ID' -Effort high
+```
+
+Omit model and effort flags to use normal Codex settings. Use a lightweight available model and low effort for routine work. Choose a stronger model and more effort for complex reliability or security work. Add `-Preview` to inspect the arguments for either action without starting Codex.
+
+Use the [workstream list](workspace/WORKSTREAMS.md) to choose a number. For a fresh session, adapt the suggested first message. Resume with the same checkout, workstream and exact saved session ID or unique name. The launcher locks each checkout for one session at a time. Close other writers first.
+
+For authorized parallel work, give each writer a separate Git worktree and file scope. Pass its path with -Checkout to Open, Start or Resume. The target checkout must contain the shared workspace files and repository instructions. Use -Preview to inspect commands without opening a terminal or starting Codex.
