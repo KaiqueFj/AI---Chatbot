@@ -9,8 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Intro, Panel } from "@/components/dashboard-ui";
 import { api } from "@/lib/api";
 import { useAdmin } from "@/lib/admin";
-import type { Appointment, BusinessInfo, Service } from "@/lib/contracts";
+import type { Appointment, BusinessInfo } from "@/lib/contracts";
 import { addDays, appointmentsByDay, businessToday, formatDay, formatMonth, formatWeek, money, moveMonth, weekDays } from "@/lib/dates";
+import { AppointmentButton, appointmentStatus, serviceName } from "./appointment-button";
 
 const CalendarGrid = dynamic(() => import("./calendar-grid").then((module) => module.CalendarGrid), {
   ssr: false,
@@ -34,22 +35,6 @@ export function useAgenda() {
 const labels = { day: "Dia", week: "Semana", month: "Mês" };
 type View = keyof typeof labels;
 const views: View[] = ["day", "week", "month"];
-export const appointmentStatus = (row: Appointment) => row.status === "cancelled" ? "Cancelado" : "Confirmado";
-const serviceName = (row: Appointment, services: Record<string, Service>) =>
-  Object.hasOwn(services, row.service) ? services[row.service].name : row.service;
-
-export function AppointmentButton({ row, services, onOpen, showEnd = false }: {
-  row: Appointment; services: Record<string, Service>; onOpen: (row: Appointment) => void; showEnd?: boolean;
-}) {
-  const time = row.start_at.slice(11, 16);
-  const name = serviceName(row, services);
-  const status = appointmentStatus(row);
-  return <Button className="appointment" data-status={row.status}
-    aria-label={[name, row.professional, time, status].join(", ")} aria-haspopup="dialog" onClick={() => onOpen(row)}>
-    <span className="appointment-time">{time}{showEnd && " – " + row.end_at.slice(11, 16)}</span>
-    <strong>{name}</strong><small>{row.professional}</small><small className="appointment-status">{status}</small>
-  </Button>;
-}
 
 export function Agenda({ config }: { config: BusinessInfo }) {
   const query = useAgenda();

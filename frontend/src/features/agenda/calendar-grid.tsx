@@ -7,7 +7,7 @@ import ptBr from "@fullcalendar/core/locales/pt-br";
 import { Button } from "@/components/ui/button";
 import type { Appointment, Service } from "@/lib/contracts";
 import { dateKey, formatDay, utcDay, weekdays } from "@/lib/dates";
-import { AppointmentButton } from "./agenda";
+import { AppointmentButton } from "./appointment-button";
 
 const plugins = [dayGrid];
 export function CalendarGrid({ view, day, today, grouped, ready, services, onSelect, onOpen }: {

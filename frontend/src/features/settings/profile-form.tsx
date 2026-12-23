@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useAdmin } from "@/lib/admin";
 import { api, errorText } from "@/lib/api";
 import { voiceLabels, type FAQ, type Profile, type ProfileDocument, type Revision, type VoiceField } from "@/lib/contracts";
-import { ProfileDetails, type ProfileSection } from "./settings";
+import { ProfileDetails, type ProfileSection } from "./profile-sections";
 
 type DraftService = { serviceId: string; name: string; price: number; minutes: number; aliases: string };
 type DraftFAQ = { questions: string; source: "literal" | "hours" | "duration"; answer: string; service: string };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Intro, Item, Panel } from "@/components/dashboard-ui";
 import { Button } from "@/components/ui/button";
@@ -10,24 +10,7 @@ import { api, errorText } from "@/lib/api";
 import type { BusinessInfo } from "@/lib/contracts";
 import { money } from "@/lib/dates";
 import { ProfileForm } from "./profile-form";
-
-const cards = {
-  settings: ["Estabelecimento e horários", "Nome, endereço e regras de disponibilidade."],
-  services: ["Serviços e preços", "Catálogo, duração e valor dos atendimentos."],
-  professionals: ["Profissionais", "Equipe que aparece nas opções de agendamento."],
-  faq: ["Perguntas frequentes e políticas", "Respostas aprovadas para as dúvidas dos clientes."],
-  voice: ["Assistente e mensagens", "Saudação, confirmações e estilo de resposta."],
-} as const;
-export type ProfileSection = keyof typeof cards;
-
-export function ProfileDetails({ section, title, open, children }: {
-  section?: ProfileSection; title?: string; open?: boolean; children: ReactNode;
-}) {
-  return <details open={open}>
-    <summary>{section ? cards[section][0] : title}</summary>
-    <div className="profile-section">{children}</div>
-  </details>;
-}
+import { cards, type ProfileSection } from "./profile-sections";
 
 function Editor({ selected, close, onSaved }: { selected: ProfileSection; close: () => void; onSaved: (feedback: string) => void }) {
   const admin = useAdmin();

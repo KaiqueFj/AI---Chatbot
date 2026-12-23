@@ -4,7 +4,7 @@ import { Bar, BarChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { Intro, Panel } from "@/components/dashboard-ui";
 import { Button } from "@/components/ui/button";
 import { businessToday, formatWeek, money, weekdays, weekDays } from "@/lib/dates";
-import { useAgenda } from "./agenda";
+import { useAgenda } from "./agenda/agenda";
 
 export function Overview({ openAgenda }: { openAgenda: () => void }) {
   const appointments = useAgenda();

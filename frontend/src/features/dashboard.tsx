@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { CredentialsForm } from "@/components/credentials";
 import { api } from "@/lib/api";
 import { AdminAccess } from "@/lib/admin";
-import { AgendaProvider, Agenda } from "./agenda";
+import { AgendaProvider, Agenda } from "./agenda/agenda";
 import { TestChat } from "./chat";
 
 const loading = () => <p className="panel" role="status">Carregando…</p>;
 const Overview = dynamic(() => import("./overview").then((module) => module.Overview), { loading });
 const HandoffQueue = dynamic(() => import("./handoffs").then((module) => module.HandoffQueue), { loading });
-const BusinessSettings = dynamic(() => import("./settings").then((module) => module.BusinessSettings), { loading });
+const BusinessSettings = dynamic(() => import("./settings/settings").then((module) => module.BusinessSettings), { loading });
 const Administration = dynamic(() => import("./administration").then((module) => module.Administration), { loading });
 
 const sections = {
