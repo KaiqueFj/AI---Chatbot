@@ -1,6 +1,10 @@
 # Current state
 
-**2026-12-23** Windows, refactor/repository-cleanup. Shared [workstreams](docs/workspace/WORKSTREAMS.md) and [handoffs](docs/workspace/HANDOFF.md) replace the numbered folders. See [local development](docs/LOCAL_DEVELOPMENT.md#windows-terminal-workspace) for the launcher and [architecture](docs/knowledge-base/architecture.md#architecture-decision-records) for decisions.
+**2026-12-23** Windows, refactor/repository-cleanup. The dashboard now groups agenda and settings components by feature. The Playwright fixture uses current Python modules and seeds appointments with professionals from the example catalog.
+
+In `frontend/`, `npm run lint`, `npm run typecheck`, `npm run build` and `npm test` passed. Local Chrome ran 12 desktop and 9 mobile checks with 3 intentional mobile skips on disposable SQLite. Playwright needed manual shutdown of its two local servers after the checks. Live services were outside scope.
+
+Shared [workstreams](docs/workspace/WORKSTREAMS.md) and [handoffs](docs/workspace/HANDOFF.md) replace the numbered folders. See [local development](docs/LOCAL_DEVELOPMENT.md#windows-terminal-workspace) for the launcher and [architecture](docs/knowledge-base/architecture.md#architecture-decision-records) for decisions.
 
 Documentation checks passed for all 20 non-frontend Markdown files, including local links and section targets. PowerShell Open, Start (00 through 05) and Resume previews passed. Windows virtualenv Python ran pytest on tests/business/test_examples.py with four passes and one Starlette warning.
 
