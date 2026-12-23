@@ -3,8 +3,8 @@ from datetime import datetime
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
 
+from tests.clients import local_client
 from app.booking.store import BookingStore
 from app.main import create_app
 
@@ -15,10 +15,6 @@ def chat(client, session, message, request_id=None):
     })
     assert response.status_code == 200
     return response.json()['reply']
-
-
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
 def test_import_preserves_bookings_quotes_replays_and_history(postgres, tmp_path, monkeypatch):

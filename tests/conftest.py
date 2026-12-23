@@ -5,7 +5,8 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
-from fastapi.testclient import TestClient
+
+from tests.clients import local_client as create_client
 
 
 @pytest.fixture
@@ -20,14 +21,6 @@ def day() -> str:
 
 @pytest.fixture
 def local_client():
-    def create_client(app, *, raise_server_exceptions=True):
-        return TestClient(
-            app,
-            base_url='http://127.0.0.1',
-            client=('127.0.0.1', 50000),
-            raise_server_exceptions=raise_server_exceptions,
-        )
-
     return create_client
 
 

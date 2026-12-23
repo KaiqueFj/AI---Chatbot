@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.clients import local_client
 from app.main import create_app
 
 
@@ -21,10 +22,6 @@ ADMIN_ROUTES = [
 def make_app(tmp_path, monkeypatch, token):
     monkeypatch.setenv('BARBER_ADMIN_TOKEN', token)
     return create_app(tmp_path / 'admin.db', 'demo')
-
-
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
 def request(client, method, path, body=None, headers=None):

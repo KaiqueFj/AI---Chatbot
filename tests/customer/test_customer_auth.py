@@ -3,8 +3,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
+from tests.clients import local_client
 from app.auth import admin as admin_auth
 from app.booking.store import BookingStore
 from app.main import create_app
@@ -63,10 +63,6 @@ def customer_provider(monkeypatch, *, fail_user=False):
 
     monkeypatch.setattr(admin_auth, 'supabase_client', lambda: httpx.Client(transport=httpx.MockTransport(handler)))
     return requests
-
-
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
 def sign_in(client, email='one@example.test'):

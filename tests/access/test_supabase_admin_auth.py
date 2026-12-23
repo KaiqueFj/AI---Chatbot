@@ -1,7 +1,7 @@
 import httpx
 import pytest
-from fastapi.testclient import TestClient
 
+from tests.clients import local_client
 from app.auth import admin as admin_auth
 from app.main import create_app
 
@@ -19,10 +19,6 @@ def configure_supabase(monkeypatch, user_ids=ADMIN_USER_ID):
     monkeypatch.setenv('BARBER_SUPABASE_AUTH_KEY', PUBLISHABLE_KEY)
     monkeypatch.setenv('BARBER_ADMIN_USER_IDS', user_ids)
     monkeypatch.setenv('BARBER_ADMIN_TOKEN', '')
-
-
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
 def mock_supabase(monkeypatch, *, user_id=ADMIN_USER_ID, signin_status=200,

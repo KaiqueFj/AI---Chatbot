@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.clients import local_client
 from app.booking.store import BookingStore
 from app.main import create_app
 
@@ -17,10 +18,6 @@ def setup(tmp_path, monkeypatch):
     monkeypatch.setattr('app.booking.store.now', lambda: clock)
     path = tmp_path / 'history.db'
     return create_app(path, 'demo'), BookingStore(path)
-
-
-def local_client(app):
-    return TestClient(app, base_url='http://127.0.0.1', client=('127.0.0.1', 50000))
 
 
 def test_history_is_scoped_to_session_and_preserves_cancelled_appointments(setup):
